@@ -45,26 +45,34 @@ class LoginOptionsResponse(BaseModel):
 class RegisterUserRequest(BaseModel):
     """Request schema for registering a user."""
 
-    username_hash: Annotated[str, Field("User hash used for identification")]
+    username_hash: Annotated[
+        str, Field(description="User hash used for identification")
+    ]
     server_auth_hash: Annotated[
         str,
-        Field("Server stored hash (used for authentication)", regex=_ARGON2ID_PATTERN),
+        Field(
+            description="Server stored hash (used for authentication)",
+            pattern=_ARGON2ID_PATTERN,
+        ),
     ]
     salt: Annotated[
         str,
         Field(
-            "Salt used for the authentication KDF",
+            description="Salt used for the authentication KDF",
             min_length=_MIN_SALT_LENGTH,
-            regex=_BASE64_PATTERN,
+            pattern=_BASE64_PATTERN,
         ),
     ]
     kdf_memory_cost: Annotated[
-        int, Field("Memory cost for the KDF", ge=_MIN_MEMORY_KB, le=_MAX_MEMORY_KB)
+        int,
+        Field(
+            description="Memory cost for the KDF", ge=_MIN_MEMORY_KB, le=_MAX_MEMORY_KB
+        ),
     ]
     kdf_time_cost: Annotated[
         int,
         Field(
-            "Time cost for the KDF (number of iterations)",
+            description="Time cost for the KDF (number of iterations)",
             ge=_MIN_ITERATIONS,
             le=_MAX_ITERATIONS,
         ),
@@ -72,7 +80,9 @@ class RegisterUserRequest(BaseModel):
     kdf_parallelism: Annotated[
         int,
         Field(
-            "Parallelism level for the KDF", ge=_MIN_PARALLELISM, le=_MAX_PARALLELISM
+            description="Parallelism level for the KDF",
+            ge=_MIN_PARALLELISM,
+            le=_MAX_PARALLELISM,
         ),
     ]
 
@@ -80,40 +90,50 @@ class RegisterUserRequest(BaseModel):
 class RegisterUserResponse(BaseModel):
     """Response schema for registering a user."""
 
-    user_id: Annotated[str, Field("Unique identifier for the newly registered user")]
+    user_id: Annotated[
+        str, Field(description="Unique identifier for the newly registered user")
+    ]
 
 
 class RotateCredentialsRequest(BaseModel):
     """Request schema for credential rotations."""
 
+    user_id: Annotated[str, Field(description="Unique identifier for the user.")]
+
     currrent_server_auth_hash: Annotated[
         str,
         Field(
-            "Current server authentication hash (used for authentication)",
-            regex=_ARGON2ID_PATTERN,
+            description="Current server authentication hash (used for authentication)",
+            pattern=_ARGON2ID_PATTERN,
         ),
     ]
     new_server_auth_hash: Annotated[
         str,
         Field(
-            "New server stored hash (used for authentication)", regex=_ARGON2ID_PATTERN
+            description="New server stored hash (used for authentication)",
+            pattern=_ARGON2ID_PATTERN,
         ),
     ]
     new_salt: Annotated[
         str,
         Field(
-            "New salt used for the authentication KDF",
+            description="New salt used for the authentication KDF",
             min_length=_MIN_SALT_LENGTH,
-            regex=_BASE64_PATTERN,
+            pattern=_BASE64_PATTERN,
         ),
     ]
     new_kdf_memory_cost: Annotated[
-        int, Field("New memory cost for the KDF", ge=_MIN_MEMORY_KB, le=_MAX_MEMORY_KB)
+        int,
+        Field(
+            description="New memory cost for the KDF",
+            ge=_MIN_MEMORY_KB,
+            le=_MAX_MEMORY_KB,
+        ),
     ]
     new_kdf_time_cost: Annotated[
         int,
         Field(
-            "New time cost for the KDF (number of iterations)",
+            description="New time cost for the KDF (number of iterations)",
             ge=_MIN_ITERATIONS,
             le=_MAX_ITERATIONS,
         ),
@@ -121,7 +141,7 @@ class RotateCredentialsRequest(BaseModel):
     new_kdf_parallelism: Annotated[
         int,
         Field(
-            "New parallelism level for the KDF",
+            description="New parallelism level for the KDF",
             ge=_MIN_PARALLELISM,
             le=_MAX_PARALLELISM,
         ),
@@ -134,18 +154,23 @@ class LoginRequest(BaseModel):
     username_hash: Annotated[
         str,
         Field(
-            "User hash used for identification",
+            description="User hash used for identification",
             min_length=_HASHED_USERNAME_LENGTH,
             max_length=_HASHED_USERNAME_LENGTH,
         ),
     ]
     server_auth_hash: Annotated[
         str,
-        Field("Server stored hash (used for authentication)", regex=_ARGON2ID_PATTERN),
+        Field(
+            description="Server stored hash (used for authentication)",
+            pattern=_ARGON2ID_PATTERN,
+        ),
     ]
 
 
 class LoginResponse(BaseModel):
     """Response schema for user login."""
 
-    user_id: Annotated[str, Field("Unique identifier for the authenticated user")]
+    user_id: Annotated[
+        str, Field(description="Unique identifier for the authenticated user")
+    ]
