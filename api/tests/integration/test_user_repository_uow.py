@@ -27,7 +27,7 @@ from .factories import UserFactory
 
 @pytest.fixture
 def session_factory(connection: AsyncConnection) -> async_sessionmaker[AsyncSession]:
-    """Factory per generare sessioni asincrone pulite agganciate all'engine di test."""
+    """Provide a function-scoped AsyncSession factory for the test database."""
     return async_sessionmaker(
         bind=connection,
         expire_on_commit=False,
@@ -37,7 +37,7 @@ def session_factory(connection: AsyncConnection) -> async_sessionmaker[AsyncSess
 
 @pytest.fixture
 def uow(session_factory: async_sessionmaker[AsyncSession]) -> SqlAlchemyUnitOfWork:
-    """Fixture standard per i test che necessitano di una UoW ordinaria."""
+    """Provide a function-scoped SqlAlchemyUnitOfWork for the test database."""
     return SqlAlchemyUnitOfWork(session_factory=session_factory)
 
 
