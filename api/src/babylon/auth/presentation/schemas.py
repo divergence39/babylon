@@ -37,8 +37,10 @@ class LoginOptionsResponse(BaseModel):
     """Response schema for retrieving login options for a user."""
 
     salt: Annotated[str, Field("Salt to use for the KDF generation")]
-    kdf_memory_cost: Annotated[int, Field("Memory cost for the KDF")]
-    kdf_time_cost: Annotated[int, Field("Time cost for the KDF (number of iterations)")]
+    kdf_memory_kb: Annotated[int, Field("Memory cost for the KDF")]
+    kdf_iterations: Annotated[
+        int, Field("Time cost for the KDF (number of iterations)")
+    ]
     kdf_parallelism: Annotated[int, Field("Parallelism level for the KDF")]
 
 
@@ -63,13 +65,13 @@ class RegisterUserRequest(BaseModel):
             pattern=_BASE64_PATTERN,
         ),
     ]
-    kdf_memory_cost: Annotated[
+    kdf_memory_kb: Annotated[
         int,
         Field(
             description="Memory cost for the KDF", ge=_MIN_MEMORY_KB, le=_MAX_MEMORY_KB
         ),
     ]
-    kdf_time_cost: Annotated[
+    kdf_iterations: Annotated[
         int,
         Field(
             description="Time cost for the KDF (number of iterations)",
@@ -122,7 +124,7 @@ class RotateCredentialsRequest(BaseModel):
             pattern=_BASE64_PATTERN,
         ),
     ]
-    new_kdf_memory_cost: Annotated[
+    new_kdf_memory_kb: Annotated[
         int,
         Field(
             description="New memory cost for the KDF",
@@ -130,7 +132,7 @@ class RotateCredentialsRequest(BaseModel):
             le=_MAX_MEMORY_KB,
         ),
     ]
-    new_kdf_time_cost: Annotated[
+    new_kdf_iterations: Annotated[
         int,
         Field(
             description="New time cost for the KDF (number of iterations)",
