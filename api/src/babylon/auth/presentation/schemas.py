@@ -100,7 +100,7 @@ class RotateCredentialsRequest(BaseModel):
 
     user_id: Annotated[str, Field(description="Unique identifier for the user.")]
 
-    currrent_server_auth_hash: Annotated[
+    current_server_auth_hash: Annotated[
         str,
         Field(
             description="Current server authentication hash (used for authentication)",
