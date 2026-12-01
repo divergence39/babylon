@@ -48,7 +48,12 @@ class RegisterUserRequest(BaseModel):
     """Request schema for registering a user."""
 
     username_hash: Annotated[
-        str, Field(description="User hash used for identification")
+        str,
+        Field(
+            description="User hash used for identification",
+            min_length=_HASHED_USERNAME_LENGTH,
+            max_length=_HASHED_USERNAME_LENGTH,
+        ),
     ]
     server_auth_hash: Annotated[
         str,
