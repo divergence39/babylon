@@ -19,8 +19,8 @@ class GetLoginOptionsResponseDTO:
     """Output Data Transfer Object for retrieving login options."""
 
     salt: str
-    kdf_memory_cost: int
-    kdf_time_cost: int
+    kdf_memory_kb: int
+    kdf_iterations: int
     kdf_parallelism: int
 
 
@@ -42,8 +42,8 @@ class GetLoginOptions:
             if user:
                 return GetLoginOptionsResponseDTO(
                     salt=user.salt.value,
-                    kdf_memory_cost=user.kdf_configuration.memory_kb,
-                    kdf_time_cost=user.kdf_configuration.iterations,
+                    kdf_memory_kb=user.kdf_configuration.memory_kb,
+                    kdf_iterations=user.kdf_configuration.iterations,
                     kdf_parallelism=user.kdf_configuration.parallelism,
                 )
 
@@ -51,7 +51,7 @@ class GetLoginOptions:
             fake_salt = self._salt_generator.generate_fallback_salt(dto.username_hash)
             return GetLoginOptionsResponseDTO(
                 salt=fake_salt,
-                kdf_memory_cost=65536,
-                kdf_time_cost=3,
+                kdf_memory_kb=65536,
+                kdf_iterations=3,
                 kdf_parallelism=4,
             )

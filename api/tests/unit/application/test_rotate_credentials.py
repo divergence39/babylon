@@ -33,8 +33,8 @@ class TestRotateCredentials:
             current_server_auth_hash=valid_phc_hash,
             new_salt="Y29ycmVjdF9zYWx0X3ZhbHVlX2hlcmU=",
             new_server_auth_hash=new_valid_phc_hash,
-            new_kdf_memory_cost=100000,
-            new_kdf_time_cost=4,
+            new_kdf_memory_kb=100000,
+            new_kdf_iterations=4,
             new_kdf_parallelism=2,
         )
 
@@ -58,8 +58,8 @@ class TestRotateCredentials:
             current_server_auth_hash=valid_phc_hash,
             new_salt="Y29ycmVjdF9zYWx0X3ZhbHVlX2hlcmU=",
             new_server_auth_hash=valid_phc_hash,
-            new_kdf_memory_cost=100000,
-            new_kdf_time_cost=4,
+            new_kdf_memory_kb=100000,
+            new_kdf_iterations=4,
             new_kdf_parallelism=2,
         )
 
@@ -85,8 +85,8 @@ class TestRotateCredentials:
             current_server_auth_hash=new_valid_phc_hash,
             new_salt="Y29ycmVjdF9zYWx0X3ZhbHVlX2hlcmU=",
             new_server_auth_hash=valid_phc_hash,
-            new_kdf_memory_cost=100000,
-            new_kdf_time_cost=4,
+            new_kdf_memory_kb=100000,
+            new_kdf_iterations=4,
             new_kdf_parallelism=2,
         )
 

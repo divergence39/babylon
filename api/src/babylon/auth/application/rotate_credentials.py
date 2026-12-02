@@ -21,8 +21,8 @@ class RotateCredentialsCommandDTO:
     current_server_auth_hash: str
     new_salt: str
     new_server_auth_hash: str
-    new_kdf_memory_cost: int
-    new_kdf_time_cost: int
+    new_kdf_memory_kb: int
+    new_kdf_iterations: int
     new_kdf_parallelism: int
 
 
@@ -47,8 +47,8 @@ class RotateCredentials:
             new_auth_hash = ServerAuthHash(dto.new_server_auth_hash)
             new_kdf = KdfConfiguration(
                 algorithm="argon2id",
-                memory_kb=dto.new_kdf_memory_cost,
-                iterations=dto.new_kdf_time_cost,
+                memory_kb=dto.new_kdf_memory_kb,
+                iterations=dto.new_kdf_iterations,
                 parallelism=dto.new_kdf_parallelism,
             )
 
