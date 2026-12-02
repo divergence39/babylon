@@ -22,8 +22,8 @@ class RegisterUserCommandDTO:
     username_hash: str
     server_auth_hash: str
     salt: str
-    kdf_memory_cost: int
-    kdf_time_cost: int
+    kdf_memory_kb: int
+    kdf_iterations: int
     kdf_parallelism: int
 
 
@@ -50,8 +50,8 @@ class RegisterUser:
             server_authentication_hash=ServerAuthHash(dto.server_auth_hash),
             kdf_configuration=KdfConfiguration(
                 algorithm="argon2id",
-                memory_kb=dto.kdf_memory_cost,
-                iterations=dto.kdf_time_cost,
+                memory_kb=dto.kdf_memory_kb,
+                iterations=dto.kdf_iterations,
                 parallelism=dto.kdf_parallelism,
             ),
         )

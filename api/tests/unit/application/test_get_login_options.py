@@ -25,8 +25,8 @@ class TestGetLoginOptions:
         response = await use_case(dto)
         assert isinstance(response, GetLoginOptionsResponseDTO)
         assert response.salt == valid_base64_salt
-        assert response.kdf_memory_cost == 100000
-        assert response.kdf_time_cost == 3
+        assert response.kdf_memory_kb == 100000
+        assert response.kdf_iterations == 3
         assert response.kdf_parallelism == 4
         assert not uow.committed
 
@@ -42,8 +42,8 @@ class TestGetLoginOptions:
         # Should use the fake generator
         assert response.salt == "fake_salt_MpY6dddb+ipakoYR7mxT69OdERLt+aocCgrztICn9X8="
         # Should use some safe defaults
-        assert response.kdf_memory_cost > 0
-        assert response.kdf_time_cost > 0
+        assert response.kdf_memory_kb > 0
+        assert response.kdf_iterations > 0
         assert response.kdf_parallelism > 0
         assert not uow.committed
         assert uow.rolled_back
