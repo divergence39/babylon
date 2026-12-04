@@ -15,6 +15,8 @@ from sqlalchemy.ext.asyncio import (
 )
 from testcontainers.postgres import PostgresContainer
 
+from babylon.auth.infrastructure.database.uow import SqlAlchemyUnitOfWork
+
 from .factories import UserFactory
 
 _TEST_DB_USER = os.getenv("TEST_DB_USER", "zk_admin")
@@ -53,13 +55,12 @@ def test_database_url() -> Generator[str]:
 def apply_migrations(
     alembic_config: Config,
     test_database_url: str,
-) -> Generator[None]:
+) -> None:
     """Apply and rollback migrations for the test database."""
     alembic_config.set_main_option("sqlalchemy.url", test_database_url)
 
     command.upgrade(alembic_config, "head")
-    yield
-    command.downgrade(alembic_config, "base")
+    return
 
 
 @pytest.fixture(scope="session")
@@ -87,14 +88,28 @@ async def connection(engine: AsyncEngine) -> AsyncGenerator[AsyncConnection]:
 
 
 @pytest.fixture
-async def db_session(connection: AsyncConnection) -> AsyncGenerator[AsyncSession]:
-    """Provide a function-scoped SQLAlchemy AsyncSession for the test database."""
-    async_session = async_sessionmaker(
+def session_factory(connection: AsyncConnection) -> async_sessionmaker[AsyncSession]:
+    """Provide a function-scoped AsyncSession factory for the test database."""
+    return async_sessionmaker(
         bind=connection,
         expire_on_commit=False,
         join_transaction_mode="create_savepoint",
     )
-    async with async_session() as session:
+
+
+@pytest.fixture
+def uow(session_factory: async_sessionmaker[AsyncSession]) -> SqlAlchemyUnitOfWork:
+    """Provide a function-scoped SqlAlchemyUnitOfWork for the test database."""
+    return SqlAlchemyUnitOfWork(session_factory=session_factory)
+
+
+@pytest.fixture
+async def db_session(
+    session_factory: async_sessionmaker[AsyncSession],
+) -> AsyncGenerator[AsyncSession]:
+    """Provide a function-scoped SQLAlchemy AsyncSession for the test database."""
+
+    async with session_factory() as session:
         yield session
 
 

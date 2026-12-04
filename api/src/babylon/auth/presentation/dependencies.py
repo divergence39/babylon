@@ -2,8 +2,7 @@
 
 from typing import Annotated
 
-from fastapi import Depends
-from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+from fastapi import Depends, Request
 
 from babylon.auth.application.authenticate import AuthenticateUser
 from babylon.auth.application.get_login_options import GetLoginOptions
@@ -12,27 +11,15 @@ from babylon.auth.application.rotate_credentials import RotateCredentials
 from babylon.auth.infrastructure.crypto.salt_generator import FakeSaltGenerator
 from babylon.auth.infrastructure.database.uow import SqlAlchemyUnitOfWork
 
-engine = create_async_engine(
-    "postgresql+asyncpg://user:password@localhost/dbname",
-    pool_pre_ping=True,
-    echo=False,
-)
-
-AsyncSessionFactory = async_sessionmaker(
-    bind=engine,
-    expire_on_commit=False,
-    autoflush=False,
-)
-
 
 def get_salt_generator() -> FakeSaltGenerator:
     """Dependency injection for the FakeSaltGenerator."""
     return FakeSaltGenerator()
 
 
-def get_uow() -> SqlAlchemyUnitOfWork:
+def get_uow(request: Request) -> SqlAlchemyUnitOfWork:
     """Dependency injection for the SqlAlchemyUnitOfWork."""
-    return SqlAlchemyUnitOfWork(session_factory=AsyncSessionFactory)
+    return SqlAlchemyUnitOfWork(session_factory=request.app.state.session_factory)
 
 
 def get_login_options_use_case(

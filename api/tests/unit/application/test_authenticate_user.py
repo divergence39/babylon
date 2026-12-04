@@ -26,7 +26,7 @@ class TestAuthenticateUser:
 
         response = await use_case(dto)
         assert isinstance(response, AuthenticateUserResponseDTO)
-        assert response.user_id == str(existing_user.id.value)
+        assert response.user_id == existing_user.id.value
         assert not uow.committed
 
     @pytest.mark.asyncio

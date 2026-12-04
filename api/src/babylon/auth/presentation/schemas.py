@@ -1,6 +1,7 @@
 """Pydantic I/O Schemas for the auth module."""
 
 from typing import Annotated
+from uuid import UUID
 
 from pydantic import BaseModel, Field
 
@@ -23,10 +24,10 @@ from babylon.auth.domain.value_objects.username import _HASHED_USERNAME_LENGTH
 class LoginOptionsRequest(BaseModel):
     """Request schema for retrieving login options for a user."""
 
-    user_hash: Annotated[
+    username_hash: Annotated[
         str,
         Field(
-            "User hash for identification",
+            description="User hash for identification",
             min_length=_HASHED_USERNAME_LENGTH,
             max_length=_HASHED_USERNAME_LENGTH,
         ),
@@ -98,14 +99,14 @@ class RegisterUserResponse(BaseModel):
     """Response schema for registering a user."""
 
     user_id: Annotated[
-        str, Field(description="Unique identifier for the newly registered user")
+        UUID, Field(description="Unique identifier for the newly registered user")
     ]
 
 
 class RotateCredentialsRequest(BaseModel):
     """Request schema for credential rotations."""
 
-    user_id: Annotated[str, Field(description="Unique identifier for the user.")]
+    user_id: Annotated[UUID, Field(description="Unique identifier for the user.")]
 
     current_server_auth_hash: Annotated[
         str,
@@ -179,5 +180,5 @@ class LoginResponse(BaseModel):
     """Response schema for user login."""
 
     user_id: Annotated[
-        str, Field(description="Unique identifier for the authenticated user")
+        UUID, Field(description="Unique identifier for the authenticated user")
     ]
