@@ -1,6 +1,7 @@
 """AuthenticateUser Use Case."""
 
 from dataclasses import dataclass
+from uuid import UUID
 
 from babylon.auth.domain.exceptions import InvalidCredentialsError
 from babylon.auth.domain.ports import IUnitOfWork
@@ -19,7 +20,7 @@ class AuthenticateUserQueryDTO:
 class AuthenticateUserResponseDTO:
     """Output Data Transfer Object for authenticating a user."""
 
-    user_id: str
+    user_id: UUID
 
 
 class AuthenticateUser:
@@ -44,4 +45,4 @@ class AuthenticateUser:
             if user.server_authentication_hash != provided_hash:
                 raise InvalidCredentialsError()
 
-            return AuthenticateUserResponseDTO(user_id=str(user.id.value))
+            return AuthenticateUserResponseDTO(user_id=user.id.value)
