@@ -64,7 +64,7 @@ def register_exception_handlers(app: FastAPI) -> None:
         )
 
         return _error_response(
-            status_code=status.HTTP_422_UNPROCESSABLE_ENTITY,
+            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
             code="VALIDATION_ERROR",
             detail=errors,
         )

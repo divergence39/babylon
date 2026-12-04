@@ -4,7 +4,6 @@ import base64
 import pytest
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import (
-    AsyncConnection,
     AsyncSession,
     async_sessionmaker,
 )
@@ -23,22 +22,6 @@ from babylon.auth.infrastructure.database.models import UserModel
 from babylon.auth.infrastructure.database.uow import SqlAlchemyUnitOfWork
 
 from .factories import UserFactory
-
-
-@pytest.fixture
-def session_factory(connection: AsyncConnection) -> async_sessionmaker[AsyncSession]:
-    """Provide a function-scoped AsyncSession factory for the test database."""
-    return async_sessionmaker(
-        bind=connection,
-        expire_on_commit=False,
-        join_transaction_mode="create_savepoint",
-    )
-
-
-@pytest.fixture
-def uow(session_factory: async_sessionmaker[AsyncSession]) -> SqlAlchemyUnitOfWork:
-    """Provide a function-scoped SqlAlchemyUnitOfWork for the test database."""
-    return SqlAlchemyUnitOfWork(session_factory=session_factory)
 
 
 @pytest.mark.asyncio

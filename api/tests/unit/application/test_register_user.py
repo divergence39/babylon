@@ -30,7 +30,7 @@ class TestRegisterUser:
         assert uow.committed
         user = await uow.users.find_by_username_hash(UsernameHash(username_hash))
         assert user is not None
-        assert str(user.id.value) == response.user_id
+        assert user.id.value == response.user_id
 
     @pytest.mark.asyncio
     async def test_register_user_username_already_exists(
