@@ -1,7 +1,7 @@
 """RotateCredentials Use Case."""
 
-import uuid
 from dataclasses import dataclass
+from uuid import UUID
 
 from babylon.auth.application.exceptions import UserNotFoundError
 from babylon.auth.domain.ports import IUnitOfWork
@@ -17,7 +17,7 @@ from babylon.auth.domain.value_objects import (
 class RotateCredentialsCommandDTO:
     """Input Data Transfer Object for rotating user credentials."""
 
-    user_id: str
+    user_id: UUID
     current_server_auth_hash: str
     new_salt: str
     new_server_auth_hash: str
@@ -34,13 +34,13 @@ class RotateCredentials:
 
     async def __call__(self, dto: RotateCredentialsCommandDTO) -> None:
         """Rotate user credentials based on provided information."""
-        user_id = UserId(uuid.UUID(dto.user_id))
+        user_id = UserId(dto.user_id)
 
         async with self._uow as uow:
             user = await uow.users.find_by_id(user_id)
 
             if user is None:
-                raise UserNotFoundError(dto.user_id)
+                raise UserNotFoundError(str(dto.user_id))
 
             current_auth_hash = ServerAuthHash(dto.current_server_auth_hash)
             new_salt = MasterPasswordSalt(dto.new_salt)

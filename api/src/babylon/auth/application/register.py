@@ -1,7 +1,7 @@
 """RegisterUser Use Case."""
 
-import uuid
 from dataclasses import dataclass
+from uuid import UUID, uuid7
 
 from babylon.auth.domain.entities import User
 from babylon.auth.domain.ports import IUnitOfWork
@@ -31,7 +31,7 @@ class RegisterUserCommandDTO:
 class RegisterUserResponseDTO:
     """Output Data Transfer Object for registering a new user."""
 
-    user_id: str
+    user_id: UUID
 
 
 class RegisterUser:
@@ -43,7 +43,7 @@ class RegisterUser:
     async def __call__(self, dto: RegisterUserCommandDTO) -> RegisterUserResponseDTO:
         """Register a new user based on provided information."""
         user = User(
-            id=UserId(uuid.uuid7()),
+            id=UserId(uuid7()),
             version=AggregateVersion(1),
             username_hash=UsernameHash(dto.username_hash),
             salt=MasterPasswordSalt(dto.salt),
@@ -60,4 +60,4 @@ class RegisterUser:
             await uow.users.add(user)
             await uow.commit()
 
-        return RegisterUserResponseDTO(user_id=str(user.id.value))
+        return RegisterUserResponseDTO(user_id=user.id.value)
