@@ -14,8 +14,13 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
     """Manage the lifespan of the FastAPI application."""
     settings = Settings()
 
+    # Bound parameters may hold credential hashes: keep them out of SQLAlchemy
+    # exception messages, and therefore out of logs.
     engine = create_async_engine(
-        str(settings.database_url), pool_pre_ping=True, echo=False
+        str(settings.database_url),
+        pool_pre_ping=True,
+        echo=False,
+        hide_parameters=True,
     )
 
     app.state.session_factory = async_sessionmaker(
