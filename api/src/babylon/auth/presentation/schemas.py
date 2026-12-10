@@ -37,12 +37,12 @@ class LoginOptionsRequest(BaseModel):
 class LoginOptionsResponse(BaseModel):
     """Response schema for retrieving login options for a user."""
 
-    salt: Annotated[str, Field("Salt to use for the KDF generation")]
-    kdf_memory_kb: Annotated[int, Field("Memory cost for the KDF")]
+    salt: Annotated[str, Field(description="Salt to use for the KDF generation")]
+    kdf_memory_kb: Annotated[int, Field(description="Memory cost for the KDF")]
     kdf_iterations: Annotated[
-        int, Field("Time cost for the KDF (number of iterations)")
+        int, Field(description="Time cost for the KDF (number of iterations)")
     ]
-    kdf_parallelism: Annotated[int, Field("Parallelism level for the KDF")]
+    kdf_parallelism: Annotated[int, Field(description="Parallelism level for the KDF")]
 
 
 class RegisterUserRequest(BaseModel):
