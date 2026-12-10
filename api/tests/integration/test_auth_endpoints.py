@@ -1,3 +1,4 @@
+import logging
 from collections.abc import AsyncGenerator, Awaitable, Callable
 from http import HTTPStatus
 from typing import Any, cast
@@ -42,6 +43,30 @@ async def client(
 
     async with AsyncClient(
         transport=ASGITransport(app=app), base_url="http://testserver"
+    ) as test_client:
+        yield test_client
+
+    app.dependency_overrides.clear()
+
+
+@pytest.fixture
+async def non_raising_client(
+    session_factory: async_sessionmaker[AsyncSession],
+) -> AsyncGenerator[AsyncClient]:
+    """Provide a client that returns the 500 response instead of re-raising.
+
+    Starlette re-raises unhandled exceptions after sending the 500 response, which
+    the default ASGITransport would propagate into the test.
+    """
+
+    def override_get_uow() -> SqlAlchemyUnitOfWork:
+        return SqlAlchemyUnitOfWork(session_factory=session_factory)
+
+    app.dependency_overrides[get_uow] = override_get_uow
+
+    async with AsyncClient(
+        transport=ASGITransport(app=app, raise_app_exceptions=False),
+        base_url="http://testserver",
     ) as test_client:
         yield test_client
 
@@ -644,6 +669,32 @@ class TestConcurrentModification:
         assert response.status_code == HTTPStatus.CONFLICT
         assert response.json()["code"] == "USER_CONCURRENT_MODIFICATION"
         assert str(existing_user.id.value) not in response.text
+
+
+class TestCorruptedRecord:
+    """A stored row that violates domain rules is a server fault, not a client one."""
+
+    async def test_login_options_returns_500_and_logs_when_stored_user_is_corrupted(
+        self,
+        non_raising_client: AsyncClient,
+        create_registered_user: Callable[..., Awaitable[User]],
+        corrupt_user_record: Callable[[UserId], Awaitable[None]],
+        caplog: pytest.LogCaptureFixture,
+    ) -> None:
+        existing_user = await create_registered_user()
+        await corrupt_user_record(existing_user.id)
+
+        with caplog.at_level(logging.ERROR):
+            response = await non_raising_client.post(
+                "/auth/login-options",
+                json={"username_hash": existing_user.username_hash.value},
+            )
+
+        assert response.status_code == HTTPStatus.INTERNAL_SERVER_ERROR
+        assert response.json()["code"] == "INTERNAL_SERVER_ERROR"
+        assert "KdfConfiguration" not in response.text
+        error_records = [r for r in caplog.records if r.levelno == logging.ERROR]
+        assert len(error_records) == 1
 
 
 class TestDatabaseUnavailable:

@@ -1,11 +1,11 @@
 import os
-from collections.abc import AsyncGenerator, Generator
+from collections.abc import AsyncGenerator, Awaitable, Callable, Generator
 from pathlib import Path
 
 import pytest
 from alembic import command
 from alembic.config import Config
-from sqlalchemy import NullPool
+from sqlalchemy import NullPool, text
 from sqlalchemy.ext.asyncio import (
     AsyncConnection,
     AsyncEngine,
@@ -15,6 +15,7 @@ from sqlalchemy.ext.asyncio import (
 )
 from testcontainers.postgres import PostgresContainer
 
+from babylon.auth.domain.value_objects import UserId
 from babylon.auth.infrastructure.database.uow import SqlAlchemyUnitOfWork
 
 from .factories import UserFactory
@@ -111,6 +112,27 @@ async def db_session(
 
     async with session_factory() as session:
         yield session
+
+
+@pytest.fixture
+def corrupt_user_record(
+    session_factory: async_sessionmaker[AsyncSession],
+) -> Callable[[UserId], Awaitable[None]]:
+    """Provide a helper that makes one stored user violate the domain KDF rules."""
+
+    async def _corrupt(user_id: UserId) -> None:
+        async with session_factory() as session:
+            await session.execute(
+                text(
+                    "UPDATE users SET kdf_configuration = "
+                    "jsonb_set(kdf_configuration, '{memory_kb}', '1024') "
+                    "WHERE id = :id"
+                ),
+                {"id": user_id.value},
+            )
+            await session.commit()
+
+    return _corrupt
 
 
 @pytest.fixture

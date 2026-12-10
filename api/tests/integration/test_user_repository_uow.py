@@ -1,5 +1,6 @@
 import asyncio
 import base64
+from collections.abc import Awaitable, Callable
 
 import pytest
 from sqlalchemy import select
@@ -17,9 +18,12 @@ from babylon.auth.domain.value_objects import (
     KdfConfiguration,
     MasterPasswordSalt,
     ServerAuthHash,
+    UserId,
 )
 from babylon.auth.infrastructure.database.models import UserModel
 from babylon.auth.infrastructure.database.uow import SqlAlchemyUnitOfWork
+from babylon.shared.domain.exceptions import DomainValidationError
+from babylon.shared.infrastructure.database.exceptions import CorruptedRecordError
 
 from .factories import UserFactory
 
@@ -314,6 +318,47 @@ async def test_update_existing_user(
     assert updated_user.server_authentication_hash == new_auth_hash
     assert updated_user.kdf_configuration == new_kdf
     assert updated_user.version == user.version
+
+
+@pytest.mark.asyncio
+async def test_find_by_id_reports_invalid_stored_row_as_corrupted(
+    uow: SqlAlchemyUnitOfWork,
+    user_factory: type[UserFactory],
+    corrupt_user_record: Callable[[UserId], Awaitable[None]],
+) -> None:
+    """Asserts a stored row that breaks domain rules is reported as corrupted."""
+    user = user_factory.build()
+    async with uow:
+        await uow.users.add(user)
+        await uow.commit()
+    await corrupt_user_record(user.id)
+
+    with pytest.raises(CorruptedRecordError) as error_info:
+        async with uow:
+            await uow.users.find_by_id(user.id)
+
+    assert isinstance(error_info.value.__cause__, DomainValidationError)
+    assert str(user.id.value) in str(error_info.value)
+
+
+@pytest.mark.asyncio
+async def test_find_by_username_hash_reports_invalid_stored_row_as_corrupted(
+    uow: SqlAlchemyUnitOfWork,
+    user_factory: type[UserFactory],
+    corrupt_user_record: Callable[[UserId], Awaitable[None]],
+) -> None:
+    """Asserts a stored row that breaks domain rules is reported as corrupted."""
+    user = user_factory.build()
+    async with uow:
+        await uow.users.add(user)
+        await uow.commit()
+    await corrupt_user_record(user.id)
+
+    with pytest.raises(CorruptedRecordError) as error_info:
+        async with uow:
+            await uow.users.find_by_username_hash(user.username_hash)
+
+    assert isinstance(error_info.value.__cause__, DomainValidationError)
 
 
 @pytest.mark.asyncio
