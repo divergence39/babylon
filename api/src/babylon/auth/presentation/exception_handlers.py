@@ -5,7 +5,10 @@ from fastapi.responses import JSONResponse
 
 from babylon.auth.application.exceptions import UserNotFoundError
 from babylon.auth.domain.exceptions import InvalidCredentialsError
-from babylon.auth.domain.ports.user_repository import UserAlreadyExistsError
+from babylon.auth.domain.ports.user_repository import (
+    UserAlreadyExistsError,
+    UserConcurrencyError,
+)
 from babylon.shared.presentation.error_response import error_response
 
 
@@ -40,4 +43,14 @@ def register_auth_exception_handlers(app: FastAPI) -> None:
             status_code=status.HTTP_409_CONFLICT,
             code="USER_ALREADY_EXISTS",
             detail="User with given username already exists.",
+        )
+
+    @app.exception_handler(UserConcurrencyError)
+    async def user_concurrency_exception_handler(
+        _request: Request, _exc: UserConcurrencyError
+    ) -> JSONResponse:
+        return error_response(
+            status_code=status.HTTP_409_CONFLICT,
+            code="USER_CONCURRENT_MODIFICATION",
+            detail="User was modified concurrently. Reload and retry the operation.",
         )

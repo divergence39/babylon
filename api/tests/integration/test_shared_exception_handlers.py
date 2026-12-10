@@ -7,9 +7,13 @@ from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
 from pydantic import BaseModel
 
+from babylon.shared.domain.exceptions import DomainValidationError
+from babylon.shared.infrastructure.database.exceptions import DatabaseUnavailableError
 from babylon.shared.presentation.exception_handlers import (
     register_shared_exception_handlers,
 )
+
+_DATABASE_DRIVER_DIAGNOSTIC = "SELECT ... WHERE server_auth_hash = 'leaky-hash-value'"
 
 
 class _DummyPayload(BaseModel):
@@ -18,6 +22,10 @@ class _DummyPayload(BaseModel):
 
 class _UnexpectedError(Exception):
     """A custom exception to simulate unexpected errors in tests."""
+
+
+class _DriverError(Exception):
+    """Simulates a driver error whose message embeds SQL parameters."""
 
 
 @pytest.fixture
@@ -33,6 +41,14 @@ def dummy_app() -> FastAPI:
     @app.get("/test/unexpected-error")
     def raise_unexpected_error():
         raise _UnexpectedError()
+
+    @app.get("/test/domain-validation-error")
+    def raise_domain_validation_error():
+        raise DomainValidationError("Widget", "must be shiny.")
+
+    @app.get("/test/database-unavailable")
+    def raise_database_unavailable():
+        raise DatabaseUnavailableError() from _DriverError(_DATABASE_DRIVER_DIAGNOSTIC)
 
     return app
 
@@ -59,12 +75,54 @@ class TestSharedExceptionHandlers:
             json={"value": "not-an-integer"},
         )
 
-        assert response.status_code == HTTPStatus.UNPROCESSABLE_ENTITY
+        assert response.status_code == HTTPStatus.UNPROCESSABLE_CONTENT
         body = response.json()
         assert body["code"] == "VALIDATION_ERROR"
         assert isinstance(body["detail"], str)
         assert len(body["detail"]) > 0
         assert "body.value" in body["detail"]
+
+    async def test_domain_validation_error_returns_422_with_reason(
+        self,
+        async_client: AsyncClient,
+    ) -> None:
+        response = await async_client.get("/test/domain-validation-error")
+
+        assert response.status_code == HTTPStatus.UNPROCESSABLE_CONTENT
+        body = response.json()
+        assert body["code"] == "VALIDATION_ERROR"
+        assert "Widget" in body["detail"]
+        assert "must be shiny." in body["detail"]
+
+    async def test_database_unavailable_returns_503_without_internals(
+        self,
+        async_client: AsyncClient,
+    ) -> None:
+        response = await async_client.get("/test/database-unavailable")
+
+        assert response.status_code == HTTPStatus.SERVICE_UNAVAILABLE
+        body = response.json()
+        assert body["code"] == "DATABASE_UNAVAILABLE"
+        assert isinstance(body["detail"], str)
+        assert len(body["detail"]) > 0
+        assert _DATABASE_DRIVER_DIAGNOSTIC not in response.text
+
+    async def test_database_unavailable_is_logged_without_driver_diagnostics(
+        self,
+        async_client: AsyncClient,
+        caplog: pytest.LogCaptureFixture,
+    ) -> None:
+        # DEBUG level so that a leak through any log statement is caught.
+        with caplog.at_level(logging.DEBUG):
+            await async_client.get("/test/database-unavailable")
+
+        error_records = [r for r in caplog.records if r.levelno == logging.ERROR]
+        assert len(error_records) == 1
+        message = error_records[0].getMessage()
+        assert "GET /test/database-unavailable" in message
+        assert "_DriverError" in message
+        # Driver messages embed SQL parameters, which may contain credential hashes.
+        assert _DATABASE_DRIVER_DIAGNOSTIC not in caplog.text
 
     async def test_unexpected_error_returns_500(
         self,

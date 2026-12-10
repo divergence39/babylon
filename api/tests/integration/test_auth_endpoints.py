@@ -1,13 +1,18 @@
 from collections.abc import AsyncGenerator, Awaitable, Callable
 from http import HTTPStatus
-from typing import Any
-from uuid import uuid7
+from typing import Any, cast
+from uuid import UUID, uuid7
 
 import pytest
 from httpx import ASGITransport, AsyncClient
+from sqlalchemy import update
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from babylon.auth.domain.entities import User
+from babylon.auth.domain.value_objects import UserId
+from babylon.auth.infrastructure.database.models import UserModel
+from babylon.auth.infrastructure.database.repositories import SqlAlchemyUserRepository
 from babylon.auth.infrastructure.database.uow import SqlAlchemyUnitOfWork
 from babylon.auth.presentation.dependencies import get_uow
 from babylon.auth.presentation.schemas import (
@@ -32,6 +37,73 @@ async def client(
     def override_get_uow() -> SqlAlchemyUnitOfWork:
         """Dependency injection for the SqlAlchemyUnitOfWork."""
         return SqlAlchemyUnitOfWork(session_factory=session_factory)
+
+    app.dependency_overrides[get_uow] = override_get_uow
+
+    async with AsyncClient(
+        transport=ASGITransport(app=app), base_url="http://testserver"
+    ) as test_client:
+        yield test_client
+
+    app.dependency_overrides.clear()
+
+
+class _UnreachableDatabaseSession:
+    """Session stand-in whose every database round-trip fails like a lost link."""
+
+    def add(self, _instance: object) -> None:
+        """Accept the instance: adding to a session never touches the network."""
+
+    async def get(self, *_args: Any, **_kwargs: Any) -> None:
+        raise _connection_lost()
+
+    async def execute(self, *_args: Any, **_kwargs: Any) -> None:
+        raise _connection_lost()
+
+    async def flush(self) -> None:
+        raise _connection_lost()
+
+    async def commit(self) -> None:
+        raise _connection_lost()
+
+    async def rollback(self) -> None:
+        raise _connection_lost()
+
+    async def close(self) -> None:
+        """Closing a session that never connected is a no-op."""
+
+    def __getattr__(self, name: str) -> Any:
+        # Fail loudly if the repository starts using a session method this
+        # stand-in does not simulate, instead of surfacing a misleading 500.
+        message = f"_UnreachableDatabaseSession does not simulate session.{name}"
+        raise AssertionError(message)
+
+
+def _connection_lost() -> OperationalError:
+    return OperationalError("SELECT 1", {}, Exception("connection lost"))
+
+
+async def _commit_competing_write(
+    session_factory: async_sessionmaker[AsyncSession], user_id: UUID
+) -> None:
+    """Bump the user version from another session, as a concurrent request would."""
+    async with session_factory() as competing_session:
+        await competing_session.execute(
+            update(UserModel)
+            .where(UserModel.id == user_id)
+            .values(version=UserModel.version + 1)
+        )
+        await competing_session.commit()
+
+
+@pytest.fixture
+async def unreachable_database_client() -> AsyncGenerator[AsyncClient]:
+    """Provide a client whose unit of work cannot reach the database."""
+
+    def override_get_uow() -> SqlAlchemyUnitOfWork:
+        return SqlAlchemyUnitOfWork(
+            session_factory=lambda: cast(AsyncSession, _UnreachableDatabaseSession())
+        )
 
     app.dependency_overrides[get_uow] = override_get_uow
 
@@ -456,3 +528,153 @@ class TestRotateCredentials:
 
         assert response.status_code == HTTPStatus.UNPROCESSABLE_CONTENT
         assert response.json()["code"] == "VALIDATION_ERROR"
+
+
+class TestDomainValidationErrors:
+    """Inputs accepted by the Pydantic schemas but rejected by the domain."""
+
+    @pytest.mark.parametrize(
+        "payload",
+        [
+            # Length passes the schema, but Base64 requires a multiple of four.
+            pytest.param(
+                _valid_register_payload(salt="a" * 33), id="salt-not-base64-aligned"
+            ),
+            # The Argon2id pattern accepts any digits; the domain bounds the cost.
+            pytest.param(
+                _valid_register_payload(
+                    server_auth_hash="$argon2id$v=19$m=1,t=3,p=4$c29tZXNhbHQ$YQ"
+                ),
+                id="memory-cost-too-low",
+            ),
+            pytest.param(
+                _valid_register_payload(
+                    server_auth_hash="$argon2id$v=19$m=65536,t=99,p=4$c29tZXNhbHQ$YQ"
+                ),
+                id="time-cost-too-high",
+            ),
+        ],
+    )
+    async def test_register_user_rejects_domain_invalid_values_with_422(
+        self, client: AsyncClient, payload: dict[str, Any]
+    ) -> None:
+        response = await client.post("/users", json=payload)
+
+        assert response.status_code == HTTPStatus.UNPROCESSABLE_CONTENT
+        assert response.json()["code"] == "VALIDATION_ERROR"
+
+    async def test_domain_validation_response_does_not_echo_submitted_credentials(
+        self, client: AsyncClient
+    ) -> None:
+        rejected_hash = "$argon2id$v=19$m=1,t=3,p=4$c29tZXNhbHQ$YQ"
+
+        response = await client.post(
+            "/users", json=_valid_register_payload(server_auth_hash=rejected_hash)
+        )
+
+        assert response.status_code == HTTPStatus.UNPROCESSABLE_CONTENT
+        assert rejected_hash not in response.text
+
+    @pytest.mark.parametrize(
+        "overrides",
+        [
+            {"new_salt": "b" * 33},
+            {
+                "new_server_auth_hash": "$argon2id$v=19$m=1,t=3,p=4$c29tZXNhbHQ$YQ",
+            },
+        ],
+    )
+    async def test_rotate_credentials_rejects_domain_invalid_values_with_422(
+        self,
+        client: AsyncClient,
+        create_registered_user: Callable[..., Awaitable[User]],
+        overrides: dict[str, Any],
+    ) -> None:
+        existing_user = await create_registered_user()
+
+        payload = _valid_rotate_payload(
+            user_id=str(existing_user.id.value),
+            current_server_auth_hash=existing_user.server_authentication_hash.value,
+            **overrides,
+        )
+        response = await client.put("/users/me/credentials", json=payload)
+
+        assert response.status_code == HTTPStatus.UNPROCESSABLE_CONTENT
+        assert response.json()["code"] == "VALIDATION_ERROR"
+
+
+class TestConcurrentModification:
+    """Optimistic-locking conflicts surfaced through the HTTP API."""
+
+    async def test_rotate_credentials_returns_409_when_user_changed_concurrently(
+        self,
+        client: AsyncClient,
+        session_factory: async_sessionmaker[AsyncSession],
+        create_registered_user: Callable[..., Awaitable[User]],
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """Inject a competing write between the use case's read and its update.
+
+        Relies on the use case reading through ``find_by_id``, and on
+        ``session_factory`` sharing one connection (savepoint mode), so the
+        competing session sees the user created by the fixture.
+        """
+        existing_user = await create_registered_user()
+        original_find_by_id = SqlAlchemyUserRepository.find_by_id
+
+        async def find_then_lose_the_race(
+            repository: SqlAlchemyUserRepository, user_id: UserId
+        ) -> User | None:
+            user = await original_find_by_id(repository, user_id)
+            await _commit_competing_write(session_factory, user_id.value)
+            return user
+
+        monkeypatch.setattr(
+            SqlAlchemyUserRepository, "find_by_id", find_then_lose_the_race
+        )
+
+        response = await client.put(
+            "/users/me/credentials",
+            json=_valid_rotate_payload(
+                user_id=str(existing_user.id.value),
+                current_server_auth_hash=existing_user.server_authentication_hash.value,
+            ),
+        )
+
+        assert response.status_code == HTTPStatus.CONFLICT
+        assert response.json()["code"] == "USER_CONCURRENT_MODIFICATION"
+        assert str(existing_user.id.value) not in response.text
+
+
+class TestDatabaseUnavailable:
+    """Every endpoint reports a lost database as 503, not as a generic 500."""
+
+    @pytest.mark.parametrize(
+        ("method", "path", "payload"),
+        [
+            ("POST", "/auth/login-options", {"username_hash": "a" * 44}),
+            (
+                "POST",
+                "/auth/login",
+                {
+                    "username_hash": "a" * 44,
+                    "server_auth_hash": "$argon2id$v=19$m=65536,t=3,p=4$c29tZXNhbHQ$YQ",
+                },
+            ),
+            ("POST", "/users", _valid_register_payload()),
+            ("PUT", "/users/me/credentials", _valid_rotate_payload()),
+        ],
+    )
+    async def test_endpoint_returns_503_when_database_is_unreachable(
+        self,
+        unreachable_database_client: AsyncClient,
+        method: str,
+        path: str,
+        payload: dict[str, Any],
+    ) -> None:
+        response = await unreachable_database_client.request(method, path, json=payload)
+
+        assert response.status_code == HTTPStatus.SERVICE_UNAVAILABLE
+        assert response.json()["code"] == "DATABASE_UNAVAILABLE"
+        assert "SELECT 1" not in response.text
+        assert "connection lost" not in response.text
