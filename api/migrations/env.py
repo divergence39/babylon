@@ -22,7 +22,8 @@ class MissingDatabaseUrlError(ValueError):
 config = context.config
 
 if config.config_file_name is not None:
-    fileConfig(config.config_file_name)
+    # Do not silence application loggers created before migrations run in-process.
+    fileConfig(config.config_file_name, disable_existing_loggers=False)
 
 db_url = config.get_main_option("sqlalchemy.url")
 
