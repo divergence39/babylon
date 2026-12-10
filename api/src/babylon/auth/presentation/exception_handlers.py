@@ -74,9 +74,9 @@ def register_exception_handlers(app: FastAPI) -> None:
         request: Request, exc: Exception
     ) -> JSONResponse:
         logger.error(
-            "Unhandled exception occurred: %d %s",
+            "Unhandled exception occurred: %s %s",
             request.method,
-            request.url,
+            request.url.path,
             exc_info=exc,
         )
         return _error_response(

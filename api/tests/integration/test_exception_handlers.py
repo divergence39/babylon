@@ -1,3 +1,4 @@
+import logging
 from collections.abc import AsyncGenerator
 from http import HTTPStatus
 
@@ -126,3 +127,22 @@ class TestExceptionHandlers:
         assert body["code"] == "INTERNAL_SERVER_ERROR"
         assert isinstance(body["detail"], str)
         assert len(body["detail"]) > 0
+
+    async def test_unexpected_error_is_logged_with_request_and_traceback(
+        self,
+        dummy_app: FastAPI,
+        caplog: pytest.LogCaptureFixture,
+    ) -> None:
+        async with AsyncClient(
+            base_url="http://testserver",
+            transport=ASGITransport(app=dummy_app, raise_app_exceptions=False),
+        ) as async_client:
+            with caplog.at_level(logging.ERROR):
+                await async_client.get("/test/unexpected-error")
+
+        record = next(r for r in caplog.records if r.levelno == logging.ERROR)
+        assert record.getMessage() == (
+            "Unhandled exception occurred: GET /test/unexpected-error"
+        )
+        assert record.exc_info is not None
+        assert isinstance(record.exc_info[1], _UnexpectedError)
