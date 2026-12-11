@@ -26,7 +26,7 @@ from babylon.auth.presentation.schemas import (
 )
 from babylon.main import app
 
-from .factories import UserFactory
+from .factories import UserFactory, sensitive_values
 
 
 @pytest.fixture
@@ -695,6 +695,9 @@ class TestCorruptedRecord:
         assert "KdfConfiguration" not in response.text
         error_records = [r for r in caplog.records if r.levelno == logging.ERROR]
         assert len(error_records) == 1
+        # The log carries the full traceback, including the chained cause.
+        for sensitive_value in sensitive_values(existing_user):
+            assert sensitive_value not in caplog.text
 
 
 class TestDatabaseUnavailable:

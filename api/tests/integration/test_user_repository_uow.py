@@ -25,7 +25,7 @@ from babylon.auth.infrastructure.database.uow import SqlAlchemyUnitOfWork
 from babylon.shared.domain.exceptions import DomainValidationError
 from babylon.shared.infrastructure.database.exceptions import CorruptedRecordError
 
-from .factories import UserFactory
+from .factories import UserFactory, sensitive_values
 
 
 @pytest.mark.asyncio
@@ -339,6 +339,8 @@ async def test_find_by_id_reports_invalid_stored_row_as_corrupted(
 
     assert isinstance(error_info.value.__cause__, DomainValidationError)
     assert str(user.id.value) in str(error_info.value)
+    for sensitive_value in sensitive_values(user):
+        assert sensitive_value not in str(error_info.value)
 
 
 @pytest.mark.asyncio
@@ -359,6 +361,9 @@ async def test_find_by_username_hash_reports_invalid_stored_row_as_corrupted(
             await uow.users.find_by_username_hash(user.username_hash)
 
     assert isinstance(error_info.value.__cause__, DomainValidationError)
+    assert str(user.id.value) in str(error_info.value)
+    for sensitive_value in sensitive_values(user):
+        assert sensitive_value not in str(error_info.value)
 
 
 @pytest.mark.asyncio
