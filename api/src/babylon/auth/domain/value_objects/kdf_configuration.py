@@ -53,3 +53,14 @@ class KdfConfiguration:
                 reason=f"KDF parallelism must be between "
                 f"{MIN_PARALLELISM} and {MAX_PARALLELISM}.",
             )
+
+
+# Single source of truth for the parameters clients should use at registration and
+# for the anti-enumeration fallback: unknown users must get the same parameters
+# that real users get, or the response reveals which accounts exist.
+DEFAULT_KDF_CONFIGURATION: Final = KdfConfiguration(
+    algorithm="argon2id",
+    memory_kb=65_536,
+    iterations=3,
+    parallelism=4,
+)

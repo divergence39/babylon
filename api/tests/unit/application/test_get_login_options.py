@@ -5,6 +5,7 @@ from babylon.auth.application.get_login_options import (
     GetLoginOptionsQueryDTO,
     GetLoginOptionsResponseDTO,
 )
+from babylon.auth.domain.value_objects import DEFAULT_KDF_CONFIGURATION
 
 
 class TestGetLoginOptions:
@@ -41,9 +42,8 @@ class TestGetLoginOptions:
         assert isinstance(response, GetLoginOptionsResponseDTO)
         # Should use the fake generator
         assert response.salt == "fake_salt_MpY6dddb+ipakoYR7mxT69OdERLt+aocCgrztICn9X8="
-        # Should use some safe defaults
-        assert response.kdf_memory_kb > 0
-        assert response.kdf_iterations > 0
-        assert response.kdf_parallelism > 0
+        assert response.kdf_memory_kb == DEFAULT_KDF_CONFIGURATION.memory_kb
+        assert response.kdf_iterations == DEFAULT_KDF_CONFIGURATION.iterations
+        assert response.kdf_parallelism == DEFAULT_KDF_CONFIGURATION.parallelism
         assert not uow.committed
         assert uow.rolled_back

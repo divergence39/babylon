@@ -4,7 +4,7 @@ from dataclasses import dataclass
 
 from babylon.auth.application.ports import IFakeSaltGenerator
 from babylon.auth.domain.ports import IUnitOfWork
-from babylon.auth.domain.value_objects import UsernameHash
+from babylon.auth.domain.value_objects import DEFAULT_KDF_CONFIGURATION, UsernameHash
 
 
 @dataclass(frozen=True)
@@ -51,7 +51,7 @@ class GetLoginOptions:
             fake_salt = self._salt_generator.generate_fallback_salt(dto.username_hash)
             return GetLoginOptionsResponseDTO(
                 salt=fake_salt,
-                kdf_memory_kb=65536,
-                kdf_iterations=3,
-                kdf_parallelism=4,
+                kdf_memory_kb=DEFAULT_KDF_CONFIGURATION.memory_kb,
+                kdf_iterations=DEFAULT_KDF_CONFIGURATION.iterations,
+                kdf_parallelism=DEFAULT_KDF_CONFIGURATION.parallelism,
             )
