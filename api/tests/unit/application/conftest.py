@@ -13,7 +13,7 @@ from babylon.auth.domain.value_objects import (
     UsernameHash,
 )
 
-from .fakes import FakeSaltGenerator, FakeUnitOfWork
+from .fakes import FakeUnitOfWork, StubFallbackSaltGenerator
 
 VALID_PHC_HASH_CONSTANT = (
     "$argon2id$v=19$m=65536,t=3,p=4$c29tZXNhbHQ$bm90YWhhc2h0aGF0aXNsb25nZW5vdWdoMTIzNA"
@@ -31,8 +31,8 @@ def uow() -> FakeUnitOfWork:
 
 
 @pytest.fixture
-def salt_generator() -> FakeSaltGenerator:
-    return FakeSaltGenerator()
+def salt_generator() -> StubFallbackSaltGenerator:
+    return StubFallbackSaltGenerator()
 
 
 @pytest.fixture

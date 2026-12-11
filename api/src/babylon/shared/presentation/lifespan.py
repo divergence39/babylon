@@ -13,6 +13,7 @@ from babylon.shared.infrastructure.config import Settings
 async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
     """Manage the lifespan of the FastAPI application."""
     settings = Settings()
+    app.state.settings = settings
 
     # Bound parameters may hold credential hashes: keep them out of SQLAlchemy
     # exception messages, and therefore out of logs.

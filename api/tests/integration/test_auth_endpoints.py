@@ -1,3 +1,4 @@
+import base64
 import logging
 from collections.abc import AsyncGenerator, Awaitable, Callable
 from http import HTTPStatus
@@ -5,17 +6,23 @@ from typing import Any, cast
 from uuid import UUID, uuid7
 
 import pytest
-from httpx import ASGITransport, AsyncClient
+from httpx import ASGITransport, AsyncClient, Response
 from sqlalchemy import update
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from babylon.auth.domain.entities import User
 from babylon.auth.domain.value_objects import UserId
+from babylon.auth.infrastructure.crypto.hmac_fallback_salt_generator import (
+    HmacFallbackSaltGenerator,
+)
 from babylon.auth.infrastructure.database.models import UserModel
 from babylon.auth.infrastructure.database.repositories import SqlAlchemyUserRepository
 from babylon.auth.infrastructure.database.uow import SqlAlchemyUnitOfWork
-from babylon.auth.presentation.dependencies import get_uow
+from babylon.auth.presentation.dependencies import (
+    get_fallback_salt_generator,
+    get_uow,
+)
 from babylon.auth.presentation.schemas import (
     LoginOptionsRequest,
     LoginOptionsResponse,
@@ -28,6 +35,20 @@ from babylon.main import app
 
 from .factories import UserFactory, sensitive_values
 
+UNKNOWN_USERNAME_HASH = "a" * 44
+OTHER_UNKNOWN_USERNAME_HASH = "b" * 44
+TEST_FALLBACK_SALT_KEY = b"k" * 32
+
+
+def _override_dependencies(
+    unit_of_work_factory: Callable[[], SqlAlchemyUnitOfWork],
+) -> None:
+    """Replace the dependencies that need the lifespan, which ASGITransport skips."""
+    app.dependency_overrides[get_uow] = unit_of_work_factory
+    app.dependency_overrides[get_fallback_salt_generator] = lambda: (
+        HmacFallbackSaltGenerator(key=TEST_FALLBACK_SALT_KEY)
+    )
+
 
 @pytest.fixture
 async def client(
@@ -39,7 +60,7 @@ async def client(
         """Dependency injection for the SqlAlchemyUnitOfWork."""
         return SqlAlchemyUnitOfWork(session_factory=session_factory)
 
-    app.dependency_overrides[get_uow] = override_get_uow
+    _override_dependencies(override_get_uow)
 
     async with AsyncClient(
         transport=ASGITransport(app=app), base_url="http://testserver"
@@ -62,7 +83,7 @@ async def non_raising_client(
     def override_get_uow() -> SqlAlchemyUnitOfWork:
         return SqlAlchemyUnitOfWork(session_factory=session_factory)
 
-    app.dependency_overrides[get_uow] = override_get_uow
+    _override_dependencies(override_get_uow)
 
     async with AsyncClient(
         transport=ASGITransport(app=app, raise_app_exceptions=False),
@@ -130,7 +151,7 @@ async def unreachable_database_client() -> AsyncGenerator[AsyncClient]:
             session_factory=lambda: cast(AsyncSession, _UnreachableDatabaseSession())
         )
 
-    app.dependency_overrides[get_uow] = override_get_uow
+    _override_dependencies(override_get_uow)
 
     async with AsyncClient(
         transport=ASGITransport(app=app), base_url="http://testserver"
@@ -184,6 +205,13 @@ def _valid_rotate_payload(**overrides: Any) -> dict[str, Any]:
     }
 
 
+async def _post_login_options(client: AsyncClient, username_hash: str) -> Response:
+    return await client.post(
+        "/auth/login-options",
+        json=LoginOptionsRequest(username_hash=username_hash).model_dump(mode="json"),
+    )
+
+
 class TestGetLoginOptions:
     """Integration tests for the /auth/login-options endpoint."""
 
@@ -216,25 +244,43 @@ class TestGetLoginOptions:
             ).model_dump()
         )
 
-    async def test_get_login_options_for_nonexistent_user(
+    async def test_unknown_user_options_are_indistinguishable_from_real_ones(
         self,
         client: AsyncClient,
+        create_registered_user: Callable[..., Awaitable[User]],
     ) -> None:
-        """Test the /auth/login-options endpoint for a non-existent user."""
+        """An observer must not be able to tell real and decoy responses apart."""
+        existing_user = await create_registered_user()
 
-        request_data = LoginOptionsRequest(username_hash="a" * 44)
+        real = await _post_login_options(client, existing_user.username_hash.value)
+        decoy = await _post_login_options(client, UNKNOWN_USERNAME_HASH)
 
-        response = await client.post(
-            "/auth/login-options", json=request_data.model_dump(mode="json")
-        )
+        assert real.status_code == decoy.status_code == HTTPStatus.OK
+        real_body, decoy_body = real.json(), decoy.json()
+        assert real_body.keys() == decoy_body.keys()
+        assert len(real_body["salt"]) == len(decoy_body["salt"])
+        for body in (real_body, decoy_body):
+            assert len(base64.b64decode(body["salt"], validate=True)) == 32
+        kdf_fields = ("kdf_memory_kb", "kdf_iterations", "kdf_parallelism")
+        assert [real_body[field] for field in kdf_fields] == [
+            decoy_body[field] for field in kdf_fields
+        ]
 
-        # It must return a plausible response to avoid user enumeration
-        assert response.status_code == HTTPStatus.OK
-        parsed = LoginOptionsResponse(**(response.json()))
-        assert len(parsed.salt) > 0
-        assert parsed.kdf_memory_kb > 0
-        assert parsed.kdf_iterations > 0
-        assert parsed.kdf_parallelism > 0
+    async def test_unknown_user_gets_the_same_salt_on_every_request(
+        self, client: AsyncClient
+    ) -> None:
+        first = await _post_login_options(client, UNKNOWN_USERNAME_HASH)
+        second = await _post_login_options(client, UNKNOWN_USERNAME_HASH)
+
+        assert first.json()["salt"] == second.json()["salt"]
+
+    async def test_different_unknown_users_get_different_salts(
+        self, client: AsyncClient
+    ) -> None:
+        first = await _post_login_options(client, UNKNOWN_USERNAME_HASH)
+        second = await _post_login_options(client, OTHER_UNKNOWN_USERNAME_HASH)
+
+        assert first.json()["salt"] != second.json()["salt"]
 
     @pytest.mark.parametrize(
         "invalid_request_data",

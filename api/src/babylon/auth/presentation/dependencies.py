@@ -8,13 +8,19 @@ from babylon.auth.application.authenticate import AuthenticateUser
 from babylon.auth.application.get_login_options import GetLoginOptions
 from babylon.auth.application.register import RegisterUser
 from babylon.auth.application.rotate_credentials import RotateCredentials
-from babylon.auth.infrastructure.crypto.salt_generator import FakeSaltGenerator
+from babylon.auth.infrastructure.crypto.hmac_fallback_salt_generator import (
+    HmacFallbackSaltGenerator,
+)
 from babylon.auth.infrastructure.database.uow import SqlAlchemyUnitOfWork
+from babylon.shared.infrastructure.config import Settings
 
 
-def get_salt_generator() -> FakeSaltGenerator:
-    """Dependency injection for the FakeSaltGenerator."""
-    return FakeSaltGenerator()
+def get_fallback_salt_generator(request: Request) -> HmacFallbackSaltGenerator:
+    """Dependency injection for the HmacFallbackSaltGenerator."""
+    settings: Settings = request.app.state.settings
+    return HmacFallbackSaltGenerator(
+        key=settings.fallback_salt_key.get_secret_value().encode()
+    )
 
 
 def get_uow(request: Request) -> SqlAlchemyUnitOfWork:
@@ -24,7 +30,9 @@ def get_uow(request: Request) -> SqlAlchemyUnitOfWork:
 
 def get_login_options_use_case(
     uow: Annotated[SqlAlchemyUnitOfWork, Depends(get_uow)],
-    salt_generator: Annotated[FakeSaltGenerator, Depends(get_salt_generator)],
+    salt_generator: Annotated[
+        HmacFallbackSaltGenerator, Depends(get_fallback_salt_generator)
+    ],
 ) -> GetLoginOptions:
     """Dependency injection for the GetLoginOptions use case."""
     return GetLoginOptions(uow=uow, salt_generator=salt_generator)

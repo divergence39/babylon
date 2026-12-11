@@ -2,7 +2,7 @@
 
 from dataclasses import dataclass
 
-from babylon.auth.application.ports import IFakeSaltGenerator
+from babylon.auth.application.ports import IFallbackSaltGenerator
 from babylon.auth.domain.ports import IUnitOfWork
 from babylon.auth.domain.value_objects import DEFAULT_KDF_CONFIGURATION, UsernameHash
 
@@ -27,7 +27,7 @@ class GetLoginOptionsResponseDTO:
 class GetLoginOptions:
     """Use case for retrieving login options for a given username."""
 
-    def __init__(self, uow: IUnitOfWork, salt_generator: IFakeSaltGenerator):
+    def __init__(self, uow: IUnitOfWork, salt_generator: IFallbackSaltGenerator):
         self._uow = uow
         self._salt_generator = salt_generator
 
@@ -48,9 +48,9 @@ class GetLoginOptions:
                 )
 
             # Security requirement: Prevent user enumeration
-            fake_salt = self._salt_generator.generate_fallback_salt(dto.username_hash)
+            fallback_salt = self._salt_generator.generate_fallback_salt(username_hash)
             return GetLoginOptionsResponseDTO(
-                salt=fake_salt,
+                salt=fallback_salt.value,
                 kdf_memory_kb=DEFAULT_KDF_CONFIGURATION.memory_kb,
                 kdf_iterations=DEFAULT_KDF_CONFIGURATION.iterations,
                 kdf_parallelism=DEFAULT_KDF_CONFIGURATION.parallelism,
