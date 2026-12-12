@@ -27,6 +27,7 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
     app.state.session_factory = async_sessionmaker(
         bind=engine, expire_on_commit=False, autoflush=False
     )
-    yield
-
-    await engine.dispose()
+    try:
+        yield
+    finally:
+        await engine.dispose()
