@@ -700,6 +700,31 @@ class TestDomainValidationErrors:
         assert response.status_code == HTTPStatus.UNPROCESSABLE_CONTENT
         assert response.json()["code"] == "VALIDATION_ERROR"
 
+    async def test_rotation_rejection_of_out_of_range_hash_does_not_reveal_user_id(
+        self,
+        client: AsyncClient,
+        create_registered_user: Callable[..., Awaitable[User]],
+    ) -> None:
+        """Input the domain rejects must fail the same way for any user id."""
+        existing_user = await create_registered_user()
+        out_of_range_hash = "$argon2id$v=19$m=1,t=1,p=1$c29tZXNhbHQ$YQ"
+
+        for_existing_user = await client.put(
+            "/users/me/credentials",
+            json=_valid_rotate_payload(
+                user_id=str(existing_user.id.value),
+                current_server_auth_hash=existing_user.server_authentication_hash.value,
+                new_server_auth_hash=out_of_range_hash,
+            ),
+        )
+        for_unknown_user = await client.put(
+            "/users/me/credentials",
+            json=_valid_rotate_payload(new_server_auth_hash=out_of_range_hash),
+        )
+
+        assert for_existing_user.status_code == for_unknown_user.status_code
+        assert for_existing_user.json() == for_unknown_user.json()
+
 
 class TestConcurrentModification:
     """Optimistic-locking conflicts surfaced through the HTTP API."""

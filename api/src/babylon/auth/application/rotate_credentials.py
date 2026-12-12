@@ -34,23 +34,25 @@ class RotateCredentials:
 
     async def __call__(self, dto: RotateCredentialsCommandDTO) -> None:
         """Rotate user credentials based on provided information."""
+        # Every value object that can reject client input is built before the
+        # lookup: a validation error raised afterwards would reveal that the
+        # user exists.
         user_id = UserId(dto.user_id)
+        current_auth_hash = ServerAuthHash(dto.current_server_auth_hash)
+        new_salt = MasterPasswordSalt(dto.new_salt)
+        new_auth_hash = ServerAuthHash(dto.new_server_auth_hash)
+        new_kdf = KdfConfiguration(
+            algorithm="argon2id",
+            memory_kb=dto.new_kdf_memory_kb,
+            iterations=dto.new_kdf_iterations,
+            parallelism=dto.new_kdf_parallelism,
+        )
 
         async with self._uow as uow:
             user = await uow.users.find_by_id(user_id)
 
             if user is None:
                 raise UserNotFoundError(str(dto.user_id))
-
-            current_auth_hash = ServerAuthHash(dto.current_server_auth_hash)
-            new_salt = MasterPasswordSalt(dto.new_salt)
-            new_auth_hash = ServerAuthHash(dto.new_server_auth_hash)
-            new_kdf = KdfConfiguration(
-                algorithm="argon2id",
-                memory_kb=dto.new_kdf_memory_kb,
-                iterations=dto.new_kdf_iterations,
-                parallelism=dto.new_kdf_parallelism,
-            )
 
             user.rotate_credentials(current_auth_hash, new_salt, new_auth_hash, new_kdf)
 
