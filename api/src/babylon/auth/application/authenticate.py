@@ -33,16 +33,16 @@ class AuthenticateUser:
         self, dto: AuthenticateUserQueryDTO
     ) -> AuthenticateUserResponseDTO:
         """Authenticate a user based on provided credentials."""
+        # Every value object that can reject client input is built before the
+        # lookup: a validation error raised afterwards would reveal that the
+        # username exists.
+        username_hash = UsernameHash(dto.username_hash)
+        provided_hash = ServerAuthHash(dto.server_auth_hash)
+
         async with self._uow as uow:
-            username_hash = UsernameHash(dto.username_hash)
             user = await uow.users.find_by_username_hash(username_hash)
 
-            if user is None:
-                raise InvalidCredentialsError()
-
-            provided_hash = ServerAuthHash(dto.server_auth_hash)
-
-            if user.server_authentication_hash != provided_hash:
+            if user is None or user.server_authentication_hash != provided_hash:
                 raise InvalidCredentialsError()
 
             return AuthenticateUserResponseDTO(user_id=user.id.value)

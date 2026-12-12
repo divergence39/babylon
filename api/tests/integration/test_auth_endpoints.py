@@ -380,6 +380,33 @@ class TestLogin:
         assert response.status_code == HTTPStatus.UNAUTHORIZED
         assert response.json()["code"] == "INVALID_CREDENTIALS"
 
+    async def test_login_rejection_of_out_of_range_hash_does_not_reveal_user_existence(
+        self,
+        client: AsyncClient,
+        create_registered_user: Callable[..., Awaitable[User]],
+    ) -> None:
+        """Input the domain rejects must fail the same way for any username."""
+        existing_user = await create_registered_user()
+        out_of_range_hash = "$argon2id$v=19$m=1,t=1,p=1$c29tZXNhbHQ$YQ"
+
+        for_existing_user = await client.post(
+            "/auth/login",
+            json={
+                "username_hash": existing_user.username_hash.value,
+                "server_auth_hash": out_of_range_hash,
+            },
+        )
+        for_unknown_user = await client.post(
+            "/auth/login",
+            json={
+                "username_hash": UNKNOWN_USERNAME_HASH,
+                "server_auth_hash": out_of_range_hash,
+            },
+        )
+
+        assert for_existing_user.status_code == for_unknown_user.status_code
+        assert for_existing_user.json() == for_unknown_user.json()
+
     @pytest.mark.parametrize(
         "invalid_request_data",
         [
