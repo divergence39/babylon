@@ -212,6 +212,17 @@ async def _post_login_options(client: AsyncClient, username_hash: str) -> Respon
     )
 
 
+async def _post_login(
+    client: AsyncClient, username_hash: str, server_auth_hash: str
+) -> Response:
+    return await client.post(
+        "/auth/login",
+        json=LoginRequest(
+            username_hash=username_hash, server_auth_hash=server_auth_hash
+        ).model_dump(mode="json"),
+    )
+
+
 class TestGetLoginOptions:
     """Integration tests for the /auth/login-options endpoint."""
 
@@ -460,6 +471,18 @@ class TestRegisterUser:
         assert "user_id" in body
         assert isinstance(body["user_id"], str)
         assert len(body["user_id"]) > 0
+        login = await _post_login(
+            client, request_data.username_hash, request_data.server_auth_hash
+        )
+        assert login.status_code == HTTPStatus.OK
+        assert login.json()["user_id"] == body["user_id"]
+        options = await _post_login_options(client, request_data.username_hash)
+        assert options.json() == LoginOptionsResponse(
+            salt=request_data.salt,
+            kdf_memory_kb=request_data.kdf_memory_kb,
+            kdf_iterations=request_data.kdf_iterations,
+            kdf_parallelism=request_data.kdf_parallelism,
+        ).model_dump(mode="json")
 
     async def test_register_user_with_existing_username(
         self,
@@ -545,6 +568,23 @@ class TestRotateCredentials:
         )
 
         assert response.status_code == HTTPStatus.NO_CONTENT
+        username_hash = existing_user.username_hash.value
+        old_login = await _post_login(
+            client, username_hash, request_data.current_server_auth_hash
+        )
+        new_login = await _post_login(
+            client, username_hash, request_data.new_server_auth_hash
+        )
+        assert old_login.status_code == HTTPStatus.UNAUTHORIZED
+        assert new_login.status_code == HTTPStatus.OK
+        assert new_login.json()["user_id"] == str(existing_user.id.value)
+        options = await _post_login_options(client, username_hash)
+        assert options.json() == LoginOptionsResponse(
+            salt=request_data.new_salt,
+            kdf_memory_kb=request_data.new_kdf_memory_kb,
+            kdf_iterations=request_data.new_kdf_iterations,
+            kdf_parallelism=request_data.new_kdf_parallelism,
+        ).model_dump(mode="json")
 
     async def test_rotate_credentials_with_invalid_data(
         self,
