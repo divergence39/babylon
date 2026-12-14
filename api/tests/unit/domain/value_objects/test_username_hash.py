@@ -1,3 +1,5 @@
+import base64
+import hashlib
 from typing import cast
 
 import pytest
@@ -36,6 +38,30 @@ class TestUsernameHash:
     ) -> None:
         with pytest.raises(UsernameHashValidationError):
             UsernameHash(cast(str, invalid_name))
+
+    def test_accepts_the_base64_encoding_of_a_sha256_digest(self) -> None:
+        digest = base64.b64encode(hashlib.sha256(b"spike.spiegel").digest()).decode()
+
+        assert UsernameHash(digest).value == digest
+
+    @pytest.mark.parametrize(
+        "invalid_hash",
+        [
+            "!" * 44,  # right length, not Base64
+            " " * 44,  # right length, only whitespace
+            chr(0x1F600) * 44,  # right length, not even ASCII
+            "a" * 44,  # Base64 alphabet but no padding: decodes to 33 bytes
+            "a" * 42 + "==",  # two padding characters: decodes to 31 bytes
+            "a" * 20 + "=" + "a" * 23,  # padding in the middle
+            "MpY6dddb-ipakoYR7mxT69OdERLt_aocCgrztICn9X8=",  # URL-safe alphabet
+            "MpY6dddb+ipakoYR7mxT69OdERLt+aocCgrztICn9X8=\n",  # trailing newline
+        ],
+    )
+    def test_rejects_values_that_are_not_a_base64_sha256_digest(
+        self, invalid_hash: str
+    ) -> None:
+        with pytest.raises(UsernameHashValidationError):
+            UsernameHash(invalid_hash)
 
     def test_username_hashes_are_equatable(self) -> None:
         user1 = UsernameHash("MpY6dddb+ipakoYR7mxT69OdERLt+aocCgrztICn9X8=")

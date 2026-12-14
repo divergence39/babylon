@@ -8,7 +8,7 @@ from babylon.auth.infrastructure.crypto.hmac_fallback_salt_generator import (
 
 KEY = b"k" * 32
 USERNAME_HASH = UsernameHash("MpY6dddb+ipakoYR7mxT69OdERLt+aocCgrztICn9X8=")
-OTHER_USERNAME_HASH = UsernameHash("a" * 44)
+OTHER_USERNAME_HASH = UsernameHash("a" * 43 + "=")
 
 
 class TestHmacFallbackSaltGenerator:

@@ -1,11 +1,15 @@
 """Hashed-username value object identifying a user without storing the username."""
 
+import re
 from dataclasses import dataclass
 from typing import Final
 
 from babylon.auth.domain.exceptions import UsernameHashValidationError
 
 HASHED_USERNAME_LENGTH: Final[int] = 44  # Length of a SHA-256 hash in base64 encoding
+
+# 32 bytes encode to 43 Base64 characters plus exactly one padding character.
+_SHA256_BASE64_PATTERN: Final = re.compile(r"[A-Za-z0-9+/]{43}=")
 
 
 @dataclass(frozen=True)
@@ -22,8 +26,8 @@ class UsernameHash:
         if not isinstance(self.value, str):
             raise UsernameHashValidationError(reason="must be a string.")
 
-        if len(self.value) != HASHED_USERNAME_LENGTH:
+        if not _SHA256_BASE64_PATTERN.fullmatch(self.value):
             raise UsernameHashValidationError(
-                reason=f"must be a valid hashed username of exactly"
-                f" {HASHED_USERNAME_LENGTH} characters."
+                reason=f"must be the Base64 encoding of a SHA-256 digest "
+                f"({HASHED_USERNAME_LENGTH} characters, one trailing '=')."
             )

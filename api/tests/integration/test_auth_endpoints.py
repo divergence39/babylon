@@ -35,8 +35,8 @@ from babylon.main import app
 
 from .factories import UserFactory, sensitive_values
 
-UNKNOWN_USERNAME_HASH = "a" * 44
-OTHER_UNKNOWN_USERNAME_HASH = "b" * 44
+UNKNOWN_USERNAME_HASH = "a" * 43 + "="
+OTHER_UNKNOWN_USERNAME_HASH = "b" * 43 + "="
 TEST_FALLBACK_SALT_KEY = b"k" * 32
 
 
@@ -181,7 +181,7 @@ def create_registered_user(
 def _valid_register_payload(**overrides: Any) -> dict[str, Any]:
     """Provide a valid payload for registering a user."""
     return {
-        "username_hash": "a" * 44,
+        "username_hash": "a" * 43 + "=",
         "server_auth_hash": "$argon2id$v=19$m=65536,t=3,p=4$c29tZXNhbHQ$YQ",
         "salt": "a" * 32,
         "kdf_memory_kb": 65536,
@@ -380,7 +380,7 @@ class TestLogin:
         """Test the /auth/login endpoint with a non-existent user."""
 
         request_data = LoginRequest(
-            username_hash="a" * 44,
+            username_hash="a" * 43 + "=",
             server_auth_hash="$argon2id$v=19$m=65536,t=3,p=4$c29tZXNhbHQ$YQ",
         )
 
@@ -426,7 +426,7 @@ class TestLogin:
                 "username_hash": "",
                 "server_auth_hash": "$argon2id$v=19$m=65536,t=3,p=4$c29tZXNhbHQ$YQ",
             },
-            {"username_hash": "a" * 44, "server_auth_hash": ""},
+            {"username_hash": "a" * 43 + "=", "server_auth_hash": ""},
         ],
     )
     async def test_login_with_invalid_request(
@@ -844,12 +844,12 @@ class TestDatabaseUnavailable:
     @pytest.mark.parametrize(
         ("method", "path", "payload"),
         [
-            ("POST", "/auth/login-options", {"username_hash": "a" * 44}),
+            ("POST", "/auth/login-options", {"username_hash": "a" * 43 + "="}),
             (
                 "POST",
                 "/auth/login",
                 {
-                    "username_hash": "a" * 44,
+                    "username_hash": "a" * 43 + "=",
                     "server_auth_hash": "$argon2id$v=19$m=65536,t=3,p=4$c29tZXNhbHQ$YQ",
                 },
             ),
