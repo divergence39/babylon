@@ -7,8 +7,12 @@ from typing import Final
 
 from babylon.auth.domain.exceptions import ServerAuthHashValidationError
 
+# Explicit [0-9] classes: `\d` also matches non-ASCII decimal digits, which pass
+# int() conversion but make hmac.compare_digest raise TypeError. The digit count
+# is capped so that int() never hits Python's integer-string conversion limit.
 ARGON2ID_PATTERN: Final = re.compile(
-    r"^\$argon2id\$v=19\$m=(?P<m>\d+),t=(?P<t>\d+),p=(?P<p>\d+)\$[A-Za-z0-9+/=_-]+\$[A-Za-z0-9+/=_-]+$"
+    r"^\$argon2id\$v=19\$m=(?P<m>[0-9]{1,10}),t=(?P<t>[0-9]{1,10}),p=(?P<p>[0-9]{1,10})"
+    r"\$[A-Za-z0-9+/=_-]+\$[A-Za-z0-9+/=_-]+$"
 )
 
 # DoS Protection Bounds
