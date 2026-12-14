@@ -2,6 +2,9 @@ import pytest
 
 from babylon.auth.domain.exceptions import ServerAuthHashValidationError
 from babylon.auth.domain.value_objects import ServerAuthHash
+from babylon.auth.domain.value_objects.server_auth_hash import (
+    MAX_SERVER_AUTH_HASH_LENGTH,
+)
 
 _ARABIC_INDIC_ZERO = chr(0x0660)
 _FULLWIDTH_ZERO = chr(0xFF10)
@@ -79,6 +82,19 @@ class TestAuthHash:
 
         with pytest.raises(ServerAuthHashValidationError):
             ServerAuthHash(blob)
+
+    def test_accepts_a_hash_of_the_maximum_length(self) -> None:
+        prefix = "$argon2id$v=19$m=65536,t=3,p=4$c29tZXNhbHQ$"
+        longest_hash = prefix + "A" * (MAX_SERVER_AUTH_HASH_LENGTH - len(prefix))
+
+        assert ServerAuthHash(longest_hash).value == longest_hash
+
+    def test_rejects_an_oversized_hash(self) -> None:
+        prefix = "$argon2id$v=19$m=65536,t=3,p=4$c29tZXNhbHQ$"
+        oversized_hash = prefix + "A" * (MAX_SERVER_AUTH_HASH_LENGTH - len(prefix) + 1)
+
+        with pytest.raises(ServerAuthHashValidationError):
+            ServerAuthHash(oversized_hash)
 
     def test_rejects_cost_parameter_with_an_oversized_number_of_digits(self) -> None:
         # Python refuses to convert integers longer than 4300 digits with a

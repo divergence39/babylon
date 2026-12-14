@@ -15,6 +15,10 @@ ARGON2ID_PATTERN: Final = re.compile(
     r"\$[A-Za-z0-9+/=_-]+\$[A-Za-z0-9+/=_-]+$"
 )
 
+# A PHC string with a 32-byte hash needs about 100 characters: the limit only
+# stops unbounded input from being stored or compared.
+MAX_SERVER_AUTH_HASH_LENGTH: Final[int] = 256
+
 # DoS Protection Bounds
 _MIN_MEMORY_COST: Final[int] = 16_384
 _MAX_MEMORY_COST: Final[int] = 262_144
@@ -37,6 +41,11 @@ class ServerAuthHash:
     def __post_init__(self) -> None:
         if not isinstance(self.value, str):
             raise ServerAuthHashValidationError(reason="must be a string.")
+
+        if len(self.value) > MAX_SERVER_AUTH_HASH_LENGTH:
+            raise ServerAuthHashValidationError(
+                reason=f"must have at most {MAX_SERVER_AUTH_HASH_LENGTH} characters."
+            )
 
         match = ARGON2ID_PATTERN.fullmatch(self.value)
         if not match:

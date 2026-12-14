@@ -38,6 +38,9 @@ from .factories import UserFactory, sensitive_values
 UNKNOWN_USERNAME_HASH = "a" * 43 + "="
 OTHER_UNKNOWN_USERNAME_HASH = "b" * 43 + "="
 TEST_FALLBACK_SALT_KEY = b"k" * 32
+# Well-formed apart from their size: only a length limit can reject them.
+OVERSIZED_SALT = "a" * 10_000
+OVERSIZED_AUTH_HASH = "$argon2id$v=19$m=65536,t=3,p=4$c29tZXNhbHQ$" + "A" * 10_000
 
 
 def _override_dependencies(
@@ -434,6 +437,10 @@ class TestLogin:
                 "server_auth_hash": "$argon2id$v=19$m=65536,t=3,p=4$c29tZXNhbHQ$YQ",
             },
             {"username_hash": "a" * 43 + "=", "server_auth_hash": ""},
+            {
+                "username_hash": "a" * 43 + "=",
+                "server_auth_hash": OVERSIZED_AUTH_HASH,
+            },
         ],
     )
     async def test_login_with_invalid_request(
@@ -518,6 +525,8 @@ class TestRegisterUser:
             _valid_register_payload(username_hash=""),
             _valid_register_payload(server_auth_hash=""),
             _valid_register_payload(salt=""),
+            _valid_register_payload(salt=OVERSIZED_SALT),
+            _valid_register_payload(server_auth_hash=OVERSIZED_AUTH_HASH),
             _valid_register_payload(kdf_memory_kb=-1),
             _valid_register_payload(kdf_memory_kb=0),
             _valid_register_payload(kdf_iterations=-1),
@@ -640,6 +649,9 @@ class TestRotateCredentials:
             _valid_rotate_payload(current_server_auth_hash=""),
             _valid_rotate_payload(new_server_auth_hash=""),
             _valid_rotate_payload(new_salt=""),
+            _valid_rotate_payload(new_salt=OVERSIZED_SALT),
+            _valid_rotate_payload(current_server_auth_hash=OVERSIZED_AUTH_HASH),
+            _valid_rotate_payload(new_server_auth_hash=OVERSIZED_AUTH_HASH),
             _valid_rotate_payload(new_kdf_memory_kb=-1),
             _valid_rotate_payload(new_kdf_memory_kb=0),
             _valid_rotate_payload(new_kdf_iterations=-1),

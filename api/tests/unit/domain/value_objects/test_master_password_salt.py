@@ -4,6 +4,7 @@ import pytest
 
 from babylon.auth.domain.exceptions import MasterPasswordSaltValidationError
 from babylon.auth.domain.value_objects import MasterPasswordSalt
+from babylon.auth.domain.value_objects.master_password_salt import MAX_SALT_LENGTH
 
 
 class TestMasterPasswordSalt:
@@ -19,6 +20,22 @@ class TestMasterPasswordSalt:
         salt = MasterPasswordSalt(valid_salt)
 
         assert salt.value == valid_salt
+
+    def test_accepts_a_salt_of_the_maximum_length(self) -> None:
+        longest_salt = "a" * MAX_SALT_LENGTH
+
+        assert MasterPasswordSalt(longest_salt).value == longest_salt
+
+    @pytest.mark.parametrize(
+        "oversized_length",
+        [
+            MAX_SALT_LENGTH + 4,  # smallest valid Base64 length above the maximum
+            1_000_000,
+        ],
+    )
+    def test_rejects_an_oversized_salt(self, oversized_length: int) -> None:
+        with pytest.raises(MasterPasswordSaltValidationError):
+            MasterPasswordSalt("a" * oversized_length)
 
     @pytest.mark.parametrize(
         "invalid_salt",
