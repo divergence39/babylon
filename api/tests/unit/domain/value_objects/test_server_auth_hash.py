@@ -96,11 +96,21 @@ class TestAuthHash:
         with pytest.raises(ServerAuthHashValidationError):
             ServerAuthHash(oversized_hash)
 
-    def test_rejects_cost_parameter_with_an_oversized_number_of_digits(self) -> None:
+    def test_rejects_a_5000_digit_cost_before_converting_it_to_an_integer(self) -> None:
         # Python refuses to convert integers longer than 4300 digits with a
-        # ValueError, which must not escape as a non-domain error.
+        # ValueError, which must not escape as a non-domain error. The overall
+        # length cap rejects this input before the digit cap is even reached.
         oversized_memory = "9" * 5_000
         blob = f"$argon2id$v=19$m={oversized_memory},t=3,p=4$c29tZXNhbHQ$YQ"
+
+        with pytest.raises(ServerAuthHashValidationError):
+            ServerAuthHash(blob)
+
+    def test_rejects_a_cost_padded_with_leading_zeros_beyond_ten_digits(self) -> None:
+        # Short enough to pass the length cap and numerically in range, so only
+        # the digit cap of the pattern can reject it.
+        padded_memory = "0" * 20 + "65536"
+        blob = f"$argon2id$v=19$m={padded_memory},t=3,p=4$c29tZXNhbHQ$YQ"
 
         with pytest.raises(ServerAuthHashValidationError):
             ServerAuthHash(blob)
