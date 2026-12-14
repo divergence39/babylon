@@ -205,6 +205,13 @@ def _valid_rotate_payload(**overrides: Any) -> dict[str, Any]:
     }
 
 
+def _auth_hash_with_arabic_indic_memory_cost() -> str:
+    """Build a hash whose memory cost int() reads as 65536 but is not ASCII."""
+    arabic_indic_zero = 0x0660
+    memory_cost = "".join(chr(arabic_indic_zero + int(digit)) for digit in "65536")
+    return f"$argon2id$v=19$m={memory_cost},t=3,p=4$c29tZXNhbHQ$YQ"
+
+
 async def _post_login_options(client: AsyncClient, username_hash: str) -> Response:
     return await client.post(
         "/auth/login-options",
@@ -700,6 +707,46 @@ class TestDomainValidationErrors:
 
         assert response.status_code == HTTPStatus.UNPROCESSABLE_CONTENT
         assert response.json()["code"] == "VALIDATION_ERROR"
+
+    async def test_register_user_rejects_non_ascii_digits_in_auth_hash_with_422(
+        self, client: AsyncClient
+    ) -> None:
+        arabic_indic_hash = _auth_hash_with_arabic_indic_memory_cost()
+
+        response = await client.post(
+            "/users", json=_valid_register_payload(server_auth_hash=arabic_indic_hash)
+        )
+
+        assert response.status_code == HTTPStatus.UNPROCESSABLE_CONTENT
+        assert response.json()["code"] == "VALIDATION_ERROR"
+
+    async def test_login_with_non_ascii_digits_fails_the_same_for_any_username(
+        self,
+        non_raising_client: AsyncClient,
+        create_registered_user: Callable[..., Awaitable[User]],
+    ) -> None:
+        """A comparison error for existing users only would reveal who exists."""
+        existing_user = await create_registered_user()
+        arabic_indic_hash = _auth_hash_with_arabic_indic_memory_cost()
+
+        for_existing_user = await non_raising_client.post(
+            "/auth/login",
+            json={
+                "username_hash": existing_user.username_hash.value,
+                "server_auth_hash": arabic_indic_hash,
+            },
+        )
+        for_unknown_user = await non_raising_client.post(
+            "/auth/login",
+            json={
+                "username_hash": UNKNOWN_USERNAME_HASH,
+                "server_auth_hash": arabic_indic_hash,
+            },
+        )
+
+        assert for_existing_user.status_code == HTTPStatus.UNPROCESSABLE_CONTENT
+        assert for_existing_user.status_code == for_unknown_user.status_code
+        assert for_existing_user.json() == for_unknown_user.json()
 
     async def test_domain_validation_response_does_not_echo_submitted_credentials(
         self, client: AsyncClient
