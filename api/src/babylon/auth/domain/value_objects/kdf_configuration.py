@@ -5,12 +5,12 @@ from typing import Final
 
 from babylon.auth.domain.exceptions import KdfConfigurationValidationError
 
-_MIN_MEMORY_KB: Final[int] = 65_536
-_MAX_MEMORY_KB: Final[int] = 2_097_152
-_MIN_ITERATIONS: Final[int] = 3
-_MAX_ITERATIONS: Final[int] = 1_000
-_MIN_PARALLELISM: Final[int] = 1
-_MAX_PARALLELISM: Final[int] = 16
+MIN_MEMORY_KB: Final[int] = 65_536
+MAX_MEMORY_KB: Final[int] = 2_097_152
+MIN_ITERATIONS: Final[int] = 3
+MAX_ITERATIONS: Final[int] = 1_000
+MIN_PARALLELISM: Final[int] = 1
+MAX_PARALLELISM: Final[int] = 16
 _SUPPORTED_ALGO: Final[str] = "argon2id"
 
 
@@ -36,20 +36,31 @@ class KdfConfiguration:
                 reason=f"Only '{_SUPPORTED_ALGO}' is supported.",
             )
 
-        if not (_MIN_MEMORY_KB <= self.memory_kb <= _MAX_MEMORY_KB):
+        if not (MIN_MEMORY_KB <= self.memory_kb <= MAX_MEMORY_KB):
             raise KdfConfigurationValidationError(
                 reason=f"KDF memory must be between "
-                f"{_MIN_MEMORY_KB} and {_MAX_MEMORY_KB} KiB.",
+                f"{MIN_MEMORY_KB} and {MAX_MEMORY_KB} KiB.",
             )
 
-        if not (_MIN_ITERATIONS <= self.iterations <= _MAX_ITERATIONS):
+        if not (MIN_ITERATIONS <= self.iterations <= MAX_ITERATIONS):
             raise KdfConfigurationValidationError(
                 reason=f"KDF iterations must be between "
-                f"{_MIN_ITERATIONS} and {_MAX_ITERATIONS}.",
+                f"{MIN_ITERATIONS} and {MAX_ITERATIONS}.",
             )
 
-        if not (_MIN_PARALLELISM <= self.parallelism <= _MAX_PARALLELISM):
+        if not (MIN_PARALLELISM <= self.parallelism <= MAX_PARALLELISM):
             raise KdfConfigurationValidationError(
                 reason=f"KDF parallelism must be between "
-                f"{_MIN_PARALLELISM} and {_MAX_PARALLELISM}.",
+                f"{MIN_PARALLELISM} and {MAX_PARALLELISM}.",
             )
+
+
+# Single source of truth for the parameters clients should use at registration and
+# for the anti-enumeration fallback: unknown users must get the same parameters
+# that real users get, or the response reveals which accounts exist.
+DEFAULT_KDF_CONFIGURATION: Final = KdfConfiguration(
+    algorithm="argon2id",
+    memory_kb=65_536,
+    iterations=3,
+    parallelism=4,
+)

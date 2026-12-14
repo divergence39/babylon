@@ -5,7 +5,7 @@ from typing import Final
 
 from babylon.auth.domain.exceptions import UsernameValidationError
 
-_HASHED_USERNAME_LENGTH: Final[int] = 44  # Length of a SHA-256 hash in base64 encoding
+HASHED_USERNAME_LENGTH: Final[int] = 44  # Length of a SHA-256 hash in base64 encoding
 
 
 @dataclass(frozen=True)
@@ -22,8 +22,8 @@ class UsernameHash:
         if not isinstance(self.value, str):
             raise UsernameValidationError(reason="must be a string.")
 
-        if len(self.value) != _HASHED_USERNAME_LENGTH:
+        if len(self.value) != HASHED_USERNAME_LENGTH:
             raise UsernameValidationError(
                 reason=f"must be a valid hashed username of exactly"
-                f" {_HASHED_USERNAME_LENGTH} characters."
+                f" {HASHED_USERNAME_LENGTH} characters."
             )

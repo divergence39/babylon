@@ -130,6 +130,15 @@ class UserFactory(BaseFactory[User]):
         return super().build(**kwargs)
 
 
+def sensitive_values(user: User) -> tuple[str, ...]:
+    """Return the stored values of a user that must never reach logs or messages."""
+    return (
+        user.server_authentication_hash.value,
+        user.username_hash.value,
+        user.salt.value,
+    )
+
+
 def _normalize_uuid(value: str | UUID) -> UUID:
     if isinstance(value, UUID):
         return value

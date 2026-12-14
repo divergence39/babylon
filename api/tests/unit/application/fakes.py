@@ -1,10 +1,11 @@
 """Fake implementations for Application Layer unit tests."""
 
+import base64
 import copy
 import types
 from uuid import UUID
 
-from babylon.auth.application.ports import IFakeSaltGenerator
+from babylon.auth.application.ports import IFallbackSaltGenerator
 from babylon.auth.domain.entities import User
 from babylon.auth.domain.ports.unit_of_work import IUnitOfWork
 from babylon.auth.domain.ports.user_repository import (
@@ -12,7 +13,11 @@ from babylon.auth.domain.ports.user_repository import (
     UserAlreadyExistsError,
     UserConcurrencyError,
 )
-from babylon.auth.domain.value_objects import UserId, UsernameHash
+from babylon.auth.domain.value_objects import (
+    MasterPasswordSalt,
+    UserId,
+    UsernameHash,
+)
 
 
 class FakeUserRepository(IUserRepository):
@@ -83,6 +88,14 @@ class FakeUnitOfWork(IUnitOfWork):
         self.rolled_back = True
 
 
-class FakeSaltGenerator(IFakeSaltGenerator):
-    def generate_fallback_salt(self, username: str) -> str:
-        return f"fake_salt_{username}"
+class StubFallbackSaltGenerator(IFallbackSaltGenerator):
+    """Returns a fixed valid salt and records the username hashes it was asked for."""
+
+    SALT = MasterPasswordSalt(base64.b64encode(b"S" * 32).decode())
+
+    def __init__(self) -> None:
+        self.calls: list[UsernameHash] = []
+
+    def generate_fallback_salt(self, username_hash: UsernameHash) -> MasterPasswordSalt:
+        self.calls.append(username_hash)
+        return self.SALT

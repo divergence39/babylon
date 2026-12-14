@@ -7,7 +7,7 @@ from typing import Final
 
 from babylon.auth.domain.exceptions import ServerAuthHashValidationError
 
-_ARGON2ID_PATTERN = re.compile(
+ARGON2ID_PATTERN: Final = re.compile(
     r"^\$argon2id\$v=19\$m=(?P<m>\d+),t=(?P<t>\d+),p=(?P<p>\d+)\$[A-Za-z0-9+/=_-]+\$[A-Za-z0-9+/=_-]+$"
 )
 
@@ -34,7 +34,7 @@ class ServerAuthHash:
         if not isinstance(self.value, str):
             raise ServerAuthHashValidationError(reason="must be a string.")
 
-        match = _ARGON2ID_PATTERN.fullmatch(self.value)
+        match = ARGON2ID_PATTERN.fullmatch(self.value)
         if not match:
             raise ServerAuthHashValidationError(
                 reason="must be a valid Argon2id v19 PHC string."

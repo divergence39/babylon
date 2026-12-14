@@ -23,7 +23,11 @@ from babylon.auth.domain.value_objects import (
     UsernameHash,
 )
 from babylon.auth.infrastructure.database.models import UserModel
-from babylon.shared.infrastructure.database.exceptions import DatabaseUnavailableError
+from babylon.shared.domain.exceptions import DomainValidationError
+from babylon.shared.infrastructure.database.exceptions import (
+    CorruptedRecordError,
+    DatabaseUnavailableError,
+)
 
 _UNIQUE_VIOLATION_CODE = "23505"
 
@@ -105,17 +109,24 @@ class SqlAlchemyUserRepository(IUserRepository):
 
 
 def _model_to_domain(model: UserModel) -> User:
-    """Rehydrate a domain User aggregate from a persisted ORM model."""
-    return User(
-        id=UserId(value=model.id),
-        version=AggregateVersion(value=model.version),
-        username_hash=UsernameHash(value=model.username),
-        salt=MasterPasswordSalt(value=base64.b64encode(model.salt).decode()),
-        server_authentication_hash=ServerAuthHash(
-            value=model.server_auth_hash,
-        ),
-        kdf_configuration=_deserialize_kdf(model.kdf_configuration),
-    )
+    """Rehydrate a domain User aggregate from a persisted ORM model.
+
+    Raises:
+        CorruptedRecordError: If the stored row violates the current domain rules.
+    """
+    try:
+        return User(
+            id=UserId(value=model.id),
+            version=AggregateVersion(value=model.version),
+            username_hash=UsernameHash(value=model.username),
+            salt=MasterPasswordSalt(value=base64.b64encode(model.salt).decode()),
+            server_authentication_hash=ServerAuthHash(
+                value=model.server_auth_hash,
+            ),
+            kdf_configuration=_deserialize_kdf(model.kdf_configuration),
+        )
+    except DomainValidationError as exc:
+        raise CorruptedRecordError("User", str(model.id)) from exc
 
 
 def _domain_to_model(user: User) -> UserModel:

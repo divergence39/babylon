@@ -1,11 +1,11 @@
 import os
-from collections.abc import AsyncGenerator, Generator
+from collections.abc import AsyncGenerator, Awaitable, Callable, Generator
 from pathlib import Path
 
 import pytest
 from alembic import command
 from alembic.config import Config
-from sqlalchemy import NullPool
+from sqlalchemy import NullPool, text
 from sqlalchemy.ext.asyncio import (
     AsyncConnection,
     AsyncEngine,
@@ -14,6 +14,9 @@ from sqlalchemy.ext.asyncio import (
     create_async_engine,
 )
 from testcontainers.postgres import PostgresContainer
+
+from babylon.auth.domain.value_objects import UserId
+from babylon.auth.infrastructure.database.uow import SqlAlchemyUnitOfWork
 
 from .factories import UserFactory
 
@@ -53,13 +56,12 @@ def test_database_url() -> Generator[str]:
 def apply_migrations(
     alembic_config: Config,
     test_database_url: str,
-) -> Generator[None]:
+) -> None:
     """Apply and rollback migrations for the test database."""
     alembic_config.set_main_option("sqlalchemy.url", test_database_url)
 
     command.upgrade(alembic_config, "head")
-    yield
-    command.downgrade(alembic_config, "base")
+    return
 
 
 @pytest.fixture(scope="session")
@@ -87,15 +89,50 @@ async def connection(engine: AsyncEngine) -> AsyncGenerator[AsyncConnection]:
 
 
 @pytest.fixture
-async def db_session(connection: AsyncConnection) -> AsyncGenerator[AsyncSession]:
-    """Provide a function-scoped SQLAlchemy AsyncSession for the test database."""
-    async_session = async_sessionmaker(
+def session_factory(connection: AsyncConnection) -> async_sessionmaker[AsyncSession]:
+    """Provide a function-scoped AsyncSession factory for the test database."""
+    return async_sessionmaker(
         bind=connection,
         expire_on_commit=False,
         join_transaction_mode="create_savepoint",
     )
-    async with async_session() as session:
+
+
+@pytest.fixture
+def uow(session_factory: async_sessionmaker[AsyncSession]) -> SqlAlchemyUnitOfWork:
+    """Provide a function-scoped SqlAlchemyUnitOfWork for the test database."""
+    return SqlAlchemyUnitOfWork(session_factory=session_factory)
+
+
+@pytest.fixture
+async def db_session(
+    session_factory: async_sessionmaker[AsyncSession],
+) -> AsyncGenerator[AsyncSession]:
+    """Provide a function-scoped SQLAlchemy AsyncSession for the test database."""
+
+    async with session_factory() as session:
         yield session
+
+
+@pytest.fixture
+def corrupt_user_record(
+    session_factory: async_sessionmaker[AsyncSession],
+) -> Callable[[UserId], Awaitable[None]]:
+    """Provide a helper that makes one stored user violate the domain KDF rules."""
+
+    async def _corrupt(user_id: UserId) -> None:
+        async with session_factory() as session:
+            await session.execute(
+                text(
+                    "UPDATE users SET kdf_configuration = "
+                    "jsonb_set(kdf_configuration, '{memory_kb}', '1024') "
+                    "WHERE id = :id"
+                ),
+                {"id": user_id.value},
+            )
+            await session.commit()
+
+    return _corrupt
 
 
 @pytest.fixture

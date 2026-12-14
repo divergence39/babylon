@@ -20,8 +20,8 @@ class TestRegisterUser:
             username_hash=username_hash,
             server_auth_hash=valid_phc_hash,
             salt="Y29ycmVjdF9zYWx0X3ZhbHVlX2hlcmU=",
-            kdf_memory_cost=65536,
-            kdf_time_cost=3,
+            kdf_memory_kb=65536,
+            kdf_iterations=3,
             kdf_parallelism=4,
         )
         response = await use_case(dto)
@@ -30,7 +30,7 @@ class TestRegisterUser:
         assert uow.committed
         user = await uow.users.find_by_username_hash(UsernameHash(username_hash))
         assert user is not None
-        assert str(user.id.value) == response.user_id
+        assert user.id.value == response.user_id
 
     @pytest.mark.asyncio
     async def test_register_user_username_already_exists(
@@ -45,8 +45,8 @@ class TestRegisterUser:
             username_hash=existing_username_hash,
             server_auth_hash=valid_phc_hash,
             salt="Y29ycmVjdF9zYWx0X3ZhbHVlX2hlcmU=",
-            kdf_memory_cost=65536,
-            kdf_time_cost=3,
+            kdf_memory_kb=65536,
+            kdf_iterations=3,
             kdf_parallelism=4,
         )
 
@@ -63,8 +63,8 @@ class TestRegisterUser:
             username_hash="a",  # Invalid username hash length
             server_auth_hash=valid_phc_hash,
             salt="Y29ycmVjdF9zYWx0X3ZhbHVlX2hlcmU=",
-            kdf_memory_cost=65536,
-            kdf_time_cost=3,
+            kdf_memory_kb=65536,
+            kdf_iterations=3,
             kdf_parallelism=4,
         )
         with pytest.raises(UsernameValidationError):

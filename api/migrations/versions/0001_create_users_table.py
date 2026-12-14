@@ -6,7 +6,7 @@ import sqlalchemy as sa
 from alembic import op
 from sqlalchemy.dialects import postgresql
 
-from babylon.auth.domain.value_objects.username import _HASHED_USERNAME_LENGTH
+from babylon.auth.domain.value_objects.username import HASHED_USERNAME_LENGTH
 
 revision: str = "0001_create_users_table"
 down_revision: str | None = None
@@ -19,9 +19,7 @@ def upgrade() -> None:
     op.create_table(
         "users",
         sa.Column("id", postgresql.UUID(as_uuid=True), nullable=False),
-        sa.Column(
-            "username", sa.String(length=_HASHED_USERNAME_LENGTH), nullable=False
-        ),
+        sa.Column("username", sa.String(length=HASHED_USERNAME_LENGTH), nullable=False),
         sa.Column("salt", sa.LargeBinary(), nullable=False),
         sa.Column("server_auth_hash", sa.String(), nullable=False),
         sa.Column("kdf_configuration", postgresql.JSONB(), nullable=False),
