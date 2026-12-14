@@ -22,7 +22,10 @@ from babylon.auth.domain.value_objects.server_auth_hash import (
     ARGON2ID_PATTERN,
     MAX_SERVER_AUTH_HASH_LENGTH,
 )
-from babylon.auth.domain.value_objects.username_hash import HASHED_USERNAME_LENGTH
+from babylon.auth.domain.value_objects.username_hash import (
+    HASHED_USERNAME_LENGTH,
+    USERNAME_HASH_PATTERN,
+)
 
 
 class LoginOptionsRequest(BaseModel):
@@ -34,6 +37,7 @@ class LoginOptionsRequest(BaseModel):
             description="User hash for identification",
             min_length=HASHED_USERNAME_LENGTH,
             max_length=HASHED_USERNAME_LENGTH,
+            pattern=USERNAME_HASH_PATTERN,
         ),
     ]
 
@@ -58,6 +62,7 @@ class RegisterUserRequest(BaseModel):
             description="User hash used for identification",
             min_length=HASHED_USERNAME_LENGTH,
             max_length=HASHED_USERNAME_LENGTH,
+            pattern=USERNAME_HASH_PATTERN,
         ),
     ]
     server_auth_hash: Annotated[
@@ -174,6 +179,7 @@ class LoginRequest(BaseModel):
             description="User hash used for identification",
             min_length=HASHED_USERNAME_LENGTH,
             max_length=HASHED_USERNAME_LENGTH,
+            pattern=USERNAME_HASH_PATTERN,
         ),
     ]
     server_auth_hash: Annotated[
