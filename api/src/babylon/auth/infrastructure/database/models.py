@@ -21,7 +21,7 @@ from sqlalchemy import (
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, declared_attr, mapped_column
 
-from babylon.auth.domain.value_objects.username import HASHED_USERNAME_LENGTH
+from babylon.auth.domain.value_objects.username_hash import HASHED_USERNAME_LENGTH
 from babylon.shared.infrastructure.database.base import Base
 
 

@@ -18,7 +18,7 @@ from babylon.auth.domain.value_objects.master_password_salt import (
     MIN_SALT_LENGTH,
 )
 from babylon.auth.domain.value_objects.server_auth_hash import ARGON2ID_PATTERN
-from babylon.auth.domain.value_objects.username import HASHED_USERNAME_LENGTH
+from babylon.auth.domain.value_objects.username_hash import HASHED_USERNAME_LENGTH
 
 
 class LoginOptionsRequest(BaseModel):

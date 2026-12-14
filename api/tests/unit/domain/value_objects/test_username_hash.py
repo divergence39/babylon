@@ -2,11 +2,11 @@ from typing import cast
 
 import pytest
 
-from babylon.auth.domain.exceptions import UsernameValidationError
+from babylon.auth.domain.exceptions import UsernameHashValidationError
 from babylon.auth.domain.value_objects import UsernameHash
 
 
-class TestUsername:
+class TestUsernameHash:
     @pytest.mark.parametrize(
         "valid_user",
         [
@@ -14,7 +14,7 @@ class TestUsername:
             "ziciPa56GT7tKXHt5xua255MCsQAAjsFQEQFfWcZyUU=",
         ],
     )
-    def test_create_valid_username(self, valid_user: str) -> None:
+    def test_create_valid_username_hash(self, valid_user: str) -> None:
         username_hash = UsernameHash(valid_user)
 
         assert username_hash.value == valid_user
@@ -31,18 +31,20 @@ class TestUsername:
             "Spike_Spiegel",  # Not hashed
         ],
     )
-    def test_cannot_create_invalid_username(self, invalid_name: str | None) -> None:
-        with pytest.raises(UsernameValidationError):
+    def test_cannot_create_invalid_username_hash(
+        self, invalid_name: str | None
+    ) -> None:
+        with pytest.raises(UsernameHashValidationError):
             UsernameHash(cast(str, invalid_name))
 
-    def test_usernames_are_equatable(self) -> None:
+    def test_username_hashes_are_equatable(self) -> None:
         user1 = UsernameHash("MpY6dddb+ipakoYR7mxT69OdERLt+aocCgrztICn9X8=")
         user2 = UsernameHash("MpY6dddb+ipakoYR7mxT69OdERLt+aocCgrztICn9X8=")
 
         assert user1 == user2
 
-    def test_usernames_must_be_immutable(self) -> None:
+    def test_username_hashes_must_be_immutable(self) -> None:
         username = UsernameHash("MpY6dddb+ipakoYR7mxT69OdERLt+aocCgrztICn9X8=")
 
-        with pytest.raises((AttributeError, UsernameValidationError)):
+        with pytest.raises((AttributeError, UsernameHashValidationError)):
             username.value = "ziciPa56GT7tKXHt5xua255MCsQAAjsFQEQFfWcZyUU="

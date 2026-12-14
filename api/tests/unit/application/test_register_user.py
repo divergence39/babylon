@@ -5,7 +5,7 @@ from babylon.auth.application.register import (
     RegisterUserCommandDTO,
     RegisterUserResponseDTO,
 )
-from babylon.auth.domain.exceptions import UsernameValidationError
+from babylon.auth.domain.exceptions import UsernameHashValidationError
 from babylon.auth.domain.ports.user_repository import UserAlreadyExistsError
 from babylon.auth.domain.value_objects import UsernameHash
 
@@ -67,7 +67,7 @@ class TestRegisterUser:
             kdf_iterations=3,
             kdf_parallelism=4,
         )
-        with pytest.raises(UsernameValidationError):
+        with pytest.raises(UsernameHashValidationError):
             await use_case(dto)
         assert not uow.committed
         assert not uow.rolled_back
