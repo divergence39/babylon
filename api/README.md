@@ -16,6 +16,23 @@ This service acts exclusively as a blind storage vault. Its sole responsibility 
 - *Dependency Management*: uv
 
 ## 🚦 Local Development (Bootstrapping)
-*This section is currently under construction.*
+Requires [uv](https://docs.astral.sh/uv/) and a running Docker daemon for the integration tests. To run the whole stack, see the Quickstart in the [root README](../README.md).
 
-Detailed instructions for environment setup, dependency installation, and local server execution will be added as the work goes on.
+From this folder:
+
+```sh
+uv sync                          # Python 3.14 environment with dev dependencies
+uv run pytest tests/unit         # fast, no external services
+uv run pytest tests/integration  # starts a throwaway Postgres with testcontainers
+```
+
+Static analysis, as run in CI:
+
+```sh
+uv run ruff check src tests
+uv run ruff format --check src tests
+uv run mypy src tests
+uv run bandit -r src
+```
+
+Configuration is read from environment variables, or from `.env` in this folder (template: `.env.example`). `DATABASE_URL` and `FALLBACK_SALT_KEY` are required.

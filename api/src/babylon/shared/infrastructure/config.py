@@ -7,9 +7,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 class Settings(BaseSettings):
     """Base configuration for the Babylon application."""
 
-    database_url: PostgresDsn = PostgresDsn(
-        "postgresql+asyncpg://user:password@localhost/dbname"
-    )
+    database_url: PostgresDsn
 
     fallback_salt_key: SecretStr = Field(min_length=32)
 
