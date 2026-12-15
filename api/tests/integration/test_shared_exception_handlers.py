@@ -13,7 +13,7 @@ from babylon.shared.presentation.exception_handlers import (
     register_shared_exception_handlers,
 )
 
-_DATABASE_DRIVER_DIAGNOSTIC = "SELECT ... WHERE server_auth_hash = 'leaky-hash-value'"
+_DATABASE_DRIVER_DIAGNOSTIC = "SELECT ... WHERE authentication_verifier = 'leaky-value'"
 
 
 class _DummyPayload(BaseModel):

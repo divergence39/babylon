@@ -5,9 +5,9 @@ from typing import Any, Final
 from babylon.auth.domain.exceptions import InvalidCredentialsError, UserValidationError
 from babylon.auth.domain.value_objects import (
     AggregateVersion,
+    AuthenticationVerifier,
     KdfConfiguration,
     MasterPasswordSalt,
-    ServerAuthHash,
     UserId,
     UsernameHash,
 )
@@ -16,7 +16,9 @@ _ID_TYPE_ERROR: Final[str] = "id must be a UserId"
 _VERSION_TYPE_ERROR: Final[str] = "version must be an AggregateVersion"
 _USERNAME_HASH_TYPE_ERROR: Final[str] = "username hash must be a UsernameHash"
 _SALT_TYPE_ERROR: Final[str] = "salt must be a MasterPasswordSalt"
-_AUTH_HASH_TYPE_ERROR: Final[str] = "the authentication hash must be a ServerAuthHash"
+_VERIFIER_TYPE_ERROR: Final[str] = (
+    "the authentication verifier must be an AuthenticationVerifier"
+)
 _KDF_CONFIGURATION_TYPE_ERROR: Final[str] = (
     "kdf_configuration must be a KdfConfiguration"
 )
@@ -30,7 +32,8 @@ class User:
         version (AggregateVersion): The optimistic concurrency version.
         username (UsernameHash): The user's canonical username hashed.
         salt (MasterPasswordSalt): The persisted salt for master-password derivation.
-        server_authentication_hash (ServerAuthHash): The persisted server auth hash.
+        authentication_verifier (AuthenticationVerifier): The stored verifier of the
+            user's Authentication Key.
         kdf_configuration (KdfConfiguration): The active Argon2id configuration.
     """
 
@@ -40,7 +43,7 @@ class User:
         version: AggregateVersion,
         username_hash: UsernameHash,
         salt: MasterPasswordSalt,
-        server_authentication_hash: ServerAuthHash,
+        authentication_verifier: AuthenticationVerifier,
         kdf_configuration: KdfConfiguration,
     ) -> None:
         if not isinstance(id, UserId):
@@ -51,8 +54,8 @@ class User:
             raise UserValidationError(_USERNAME_HASH_TYPE_ERROR)
         if not isinstance(salt, MasterPasswordSalt):
             raise UserValidationError(_SALT_TYPE_ERROR)
-        if not isinstance(server_authentication_hash, ServerAuthHash):
-            raise UserValidationError(_AUTH_HASH_TYPE_ERROR)
+        if not isinstance(authentication_verifier, AuthenticationVerifier):
+            raise UserValidationError(_VERIFIER_TYPE_ERROR)
         if not isinstance(kdf_configuration, KdfConfiguration):
             raise UserValidationError(_KDF_CONFIGURATION_TYPE_ERROR)
 
@@ -60,7 +63,7 @@ class User:
         self._version = version
         self._username_hash = username_hash
         self._salt = salt
-        self._server_authentication_hash = server_authentication_hash
+        self._authentication_verifier = authentication_verifier
         self._kdf_configuration = kdf_configuration
 
     @property
@@ -84,9 +87,9 @@ class User:
         return self._salt
 
     @property
-    def server_authentication_hash(self) -> ServerAuthHash:
-        """The persisted server auth hash."""
-        return self._server_authentication_hash
+    def authentication_verifier(self) -> AuthenticationVerifier:
+        """The stored verifier of the user's Authentication Key."""
+        return self._authentication_verifier
 
     @property
     def kdf_configuration(self) -> KdfConfiguration:
@@ -95,9 +98,9 @@ class User:
 
     def rotate_credentials(
         self,
-        current_server_auth_hash: ServerAuthHash,
+        current_authentication_verifier: AuthenticationVerifier,
         new_salt: MasterPasswordSalt,
-        new_server_auth_hash: ServerAuthHash,
+        new_authentication_verifier: AuthenticationVerifier,
         new_kdf_configuration: KdfConfiguration,
     ) -> None:
         """Rotate all credential-related attributes in a single state transition.
@@ -105,26 +108,32 @@ class User:
         This operation increments the aggregate version.
 
         Args:
-            current_server_auth_hash (ServerAuthHash): The current Argon2id PHC hash.
+            current_authentication_verifier (AuthenticationVerifier): The verifier
+                of the Authentication Key presented by the client.
             new_salt (MasterPasswordSalt): The newly derived master password salt.
-            new_server_auth_hash (ServerAuthHash): The newly computed Argon2id PHC hash.
+            new_authentication_verifier (AuthenticationVerifier): The verifier of
+                the new Authentication Key.
             new_kdf_configuration (KdfConfiguration):
                 The newly selected KDF configuration.
+
+        Raises:
+            InvalidCredentialsError: If the current verifier does not match the
+                stored one.
         """
         if not isinstance(new_salt, MasterPasswordSalt):
             raise UserValidationError(_SALT_TYPE_ERROR)
-        if not isinstance(new_server_auth_hash, ServerAuthHash):
-            raise UserValidationError(_AUTH_HASH_TYPE_ERROR)
+        if not isinstance(new_authentication_verifier, AuthenticationVerifier):
+            raise UserValidationError(_VERIFIER_TYPE_ERROR)
         if not isinstance(new_kdf_configuration, KdfConfiguration):
             raise UserValidationError(_KDF_CONFIGURATION_TYPE_ERROR)
-        if not isinstance(current_server_auth_hash, ServerAuthHash):
-            raise UserValidationError(_AUTH_HASH_TYPE_ERROR)
+        if not isinstance(current_authentication_verifier, AuthenticationVerifier):
+            raise UserValidationError(_VERIFIER_TYPE_ERROR)
 
-        if current_server_auth_hash != self._server_authentication_hash:
+        if current_authentication_verifier != self._authentication_verifier:
             raise InvalidCredentialsError()
 
         self._salt = new_salt
-        self._server_authentication_hash = new_server_auth_hash
+        self._authentication_verifier = new_authentication_verifier
         self._kdf_configuration = new_kdf_configuration
         self._bump_version()
 

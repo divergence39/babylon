@@ -5,59 +5,99 @@ from babylon.auth.application.authenticate import (
     AuthenticateUserQueryDTO,
     AuthenticateUserResponseDTO,
 )
-from babylon.auth.domain.exceptions import InvalidCredentialsError
+from babylon.auth.domain.exceptions import (
+    AuthenticationKeyValidationError,
+    InvalidCredentialsError,
+)
+from babylon.auth.domain.value_objects import AuthenticationKey
+
+EXISTING_USERNAME_HASH = "MpY6dddb+ipakoYR7mxT69OdERLt+aocCgrztICn9X8="
+UNKNOWN_USERNAME_HASH = "ziciPa56GT7tKXHt5xua255MCsQAAjsFQEQFfWcZyUU="
+
+
+@pytest.fixture
+async def existing_user(uow, user_factory):
+    user = user_factory(EXISTING_USERNAME_HASH)
+    await uow.users.add(user)
+    return user
 
 
 class TestAuthenticateUser:
-    @pytest.mark.asyncio
-    async def test_authenticate_user_happy_path(
-        self, uow, user_factory, valid_phc_hash
+    async def test_the_users_authentication_key_authenticates_them(
+        self, uow, verifier_deriver, existing_user, authentication_key
     ):
-        existing_username_hash = "MpY6dddb+ipakoYR7mxT69OdERLt+aocCgrztICn9X8="
-        existing_user = user_factory(existing_username_hash)
-        async with uow:
-            await uow.users.add(existing_user)
-            await uow.commit()
-
-        use_case = AuthenticateUser(uow)
+        use_case = AuthenticateUser(uow, verifier_deriver)
         dto = AuthenticateUserQueryDTO(
-            username_hash=existing_username_hash, server_auth_hash=valid_phc_hash
+            username_hash=EXISTING_USERNAME_HASH, authentication_key=authentication_key
         )
 
         response = await use_case(dto)
+
         assert isinstance(response, AuthenticateUserResponseDTO)
         assert response.user_id == existing_user.id.value
         assert not uow.committed
 
-    @pytest.mark.asyncio
-    async def test_authenticate_user_sad_path_not_found(self, uow, valid_phc_hash):
-        use_case = AuthenticateUser(uow)
-        nonexistent_username_hash = "ziciPa56GT7tKXHt5xua255MCsQAAjsFQEQFfWcZyUU="
+    async def test_an_unknown_user_is_rejected_after_deriving_the_verifier(
+        self, uow, verifier_deriver, authentication_key
+    ):
+        # Skipping the derivation for unknown users would make their
+        # rejection measurably faster than a wrong key for a real user.
+        use_case = AuthenticateUser(uow, verifier_deriver)
         dto = AuthenticateUserQueryDTO(
-            username_hash=nonexistent_username_hash, server_auth_hash=valid_phc_hash
+            username_hash=UNKNOWN_USERNAME_HASH, authentication_key=authentication_key
         )
 
         with pytest.raises(InvalidCredentialsError):
             await use_case(dto)
+
+        assert verifier_deriver.calls == [AuthenticationKey(authentication_key)]
         assert not uow.committed
         assert uow.rolled_back
 
-    @pytest.mark.asyncio
-    async def test_authenticate_user_sad_path_wrong_hash(self, uow, user_factory):
-        test_username_hash = "MpY6dddb+ipakoYR7mxT69OdERLt+aocCgrztICn9X8="
-        existing_user = user_factory(test_username_hash)
-        await uow.users.add(existing_user)
-
-        use_case = AuthenticateUser(uow)
-
-        new_valid_phc_hash = "$argon2id$v=19$m=65536,\
-t=3,p=4$c29tZXNhbHQ$d3Jvbmdhbndlcndyb25nYW53ZXJ3cm9uZ2Fud2Vyd3Jv"
-
+    @pytest.mark.usefixtures("existing_user")
+    async def test_a_wrong_key_is_rejected(
+        self, uow, verifier_deriver, other_authentication_key
+    ):
+        use_case = AuthenticateUser(uow, verifier_deriver)
         dto = AuthenticateUserQueryDTO(
-            username_hash=test_username_hash, server_auth_hash=new_valid_phc_hash
+            username_hash=EXISTING_USERNAME_HASH,
+            authentication_key=other_authentication_key,
         )
 
         with pytest.raises(InvalidCredentialsError):
             await use_case(dto)
+
         assert not uow.committed
         assert uow.rolled_back
+
+    async def test_the_stored_verifier_replayed_as_a_key_is_rejected(
+        self, uow, verifier_deriver, existing_user
+    ):
+        """Issue #32: what the database holds is not enough to authenticate."""
+        use_case = AuthenticateUser(uow, verifier_deriver)
+        dto = AuthenticateUserQueryDTO(
+            username_hash=EXISTING_USERNAME_HASH,
+            authentication_key=existing_user.authentication_verifier.value,
+        )
+
+        with pytest.raises(InvalidCredentialsError):
+            await use_case(dto)
+
+    @pytest.mark.usefixtures("existing_user")
+    @pytest.mark.parametrize(
+        "username_hash", [EXISTING_USERNAME_HASH, UNKNOWN_USERNAME_HASH]
+    )
+    async def test_a_malformed_key_is_rejected_before_looking_up_the_user(
+        self, uow, verifier_deriver, username_hash
+    ):
+        # A validation error raised after the lookup would reveal who exists.
+        use_case = AuthenticateUser(uow, verifier_deriver)
+        dto = AuthenticateUserQueryDTO(
+            username_hash=username_hash,
+            authentication_key="$argon2id$v=19$m=65536,t=3,p=4$c29tZXNhbHQ$YQ",
+        )
+
+        with pytest.raises(AuthenticationKeyValidationError):
+            await use_case(dto)
+
+        assert not uow.rolled_back

@@ -5,6 +5,10 @@ from uuid import UUID
 
 from pydantic import BaseModel, Field
 
+from babylon.auth.domain.value_objects.canonical_base64 import (
+    BASE64_32_BYTES_LENGTH,
+    CANONICAL_BASE64_32_BYTES_PATTERN,
+)
 from babylon.auth.domain.value_objects.kdf_configuration import (
     MAX_ITERATIONS,
     MAX_MEMORY_KB,
@@ -17,10 +21,6 @@ from babylon.auth.domain.value_objects.master_password_salt import (
     BASE64_PATTERN,
     MAX_SALT_LENGTH,
     MIN_SALT_LENGTH,
-)
-from babylon.auth.domain.value_objects.server_auth_hash import (
-    ARGON2ID_PATTERN,
-    MAX_SERVER_AUTH_HASH_LENGTH,
 )
 from babylon.auth.domain.value_objects.username_hash import (
     HASHED_USERNAME_LENGTH,
@@ -65,12 +65,14 @@ class RegisterUserRequest(BaseModel):
             pattern=USERNAME_HASH_PATTERN,
         ),
     ]
-    server_auth_hash: Annotated[
+    authentication_key: Annotated[
         str,
         Field(
-            description="Server stored hash (used for authentication)",
-            max_length=MAX_SERVER_AUTH_HASH_LENGTH,
-            pattern=ARGON2ID_PATTERN,
+            description="Authentication Key derived on the client (32 bytes, Base64)",
+            min_length=BASE64_32_BYTES_LENGTH,
+            max_length=BASE64_32_BYTES_LENGTH,
+            pattern=CANONICAL_BASE64_32_BYTES_PATTERN,
+            repr=False,
         ),
     ]
     salt: Annotated[
@@ -119,20 +121,24 @@ class RotateCredentialsRequest(BaseModel):
 
     user_id: Annotated[UUID, Field(description="Unique identifier for the user.")]
 
-    current_server_auth_hash: Annotated[
+    current_authentication_key: Annotated[
         str,
         Field(
-            description="Current server authentication hash (used for authentication)",
-            max_length=MAX_SERVER_AUTH_HASH_LENGTH,
-            pattern=ARGON2ID_PATTERN,
+            description="Current Authentication Key (32 bytes, Base64)",
+            min_length=BASE64_32_BYTES_LENGTH,
+            max_length=BASE64_32_BYTES_LENGTH,
+            pattern=CANONICAL_BASE64_32_BYTES_PATTERN,
+            repr=False,
         ),
     ]
-    new_server_auth_hash: Annotated[
+    new_authentication_key: Annotated[
         str,
         Field(
-            description="New server stored hash (used for authentication)",
-            max_length=MAX_SERVER_AUTH_HASH_LENGTH,
-            pattern=ARGON2ID_PATTERN,
+            description="New Authentication Key (32 bytes, Base64)",
+            min_length=BASE64_32_BYTES_LENGTH,
+            max_length=BASE64_32_BYTES_LENGTH,
+            pattern=CANONICAL_BASE64_32_BYTES_PATTERN,
+            repr=False,
         ),
     ]
     new_salt: Annotated[
@@ -182,12 +188,14 @@ class LoginRequest(BaseModel):
             pattern=USERNAME_HASH_PATTERN,
         ),
     ]
-    server_auth_hash: Annotated[
+    authentication_key: Annotated[
         str,
         Field(
-            description="Server stored hash (used for authentication)",
-            max_length=MAX_SERVER_AUTH_HASH_LENGTH,
-            pattern=ARGON2ID_PATTERN,
+            description="Authentication Key derived on the client (32 bytes, Base64)",
+            min_length=BASE64_32_BYTES_LENGTH,
+            max_length=BASE64_32_BYTES_LENGTH,
+            pattern=CANONICAL_BASE64_32_BYTES_PATTERN,
+            repr=False,
         ),
     ]
 

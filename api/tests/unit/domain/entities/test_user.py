@@ -6,9 +6,9 @@ from babylon.auth.domain.entities import User
 from babylon.auth.domain.exceptions import InvalidCredentialsError, UserValidationError
 from babylon.auth.domain.value_objects import (
     AggregateVersion,
+    AuthenticationVerifier,
     KdfConfiguration,
     MasterPasswordSalt,
-    ServerAuthHash,
     UserId,
     UsernameHash,
 )
@@ -32,8 +32,8 @@ class TestUserEntity:
         return MasterPasswordSalt("a" * 32)
 
     @pytest.fixture
-    def valid_hash(self) -> ServerAuthHash:
-        return ServerAuthHash("$argon2id$v=19$m=65536,t=3,p=4$c29tZXNhbHQ$c29tZWhhc2g")
+    def valid_verifier(self) -> AuthenticationVerifier:
+        return AuthenticationVerifier("A" * 43 + "=")
 
     @pytest.fixture
     def valid_kdf(self) -> KdfConfiguration:
@@ -47,7 +47,7 @@ class TestUserEntity:
         valid_version: AggregateVersion,
         valid_username: UsernameHash,
         valid_salt: MasterPasswordSalt,
-        valid_hash: ServerAuthHash,
+        valid_verifier: AuthenticationVerifier,
         valid_kdf: KdfConfiguration,
     ) -> None:
         """Ensure entity creation wires value objects correctly."""
@@ -56,7 +56,7 @@ class TestUserEntity:
             version=valid_version,
             username_hash=valid_username,
             salt=valid_salt,
-            server_authentication_hash=valid_hash,
+            authentication_verifier=valid_verifier,
             kdf_configuration=valid_kdf,
         )
 
@@ -65,7 +65,7 @@ class TestUserEntity:
         assert user.username_hash == valid_username
         assert user.kdf_configuration == valid_kdf
         assert user.salt == valid_salt
-        assert user.server_authentication_hash == valid_hash
+        assert user.authentication_verifier == valid_verifier
 
     def test_entities_are_compared_by_identity_only(
         self,
@@ -73,7 +73,7 @@ class TestUserEntity:
         valid_version: AggregateVersion,
         valid_username: UsernameHash,
         valid_salt: MasterPasswordSalt,
-        valid_hash: ServerAuthHash,
+        valid_verifier: AuthenticationVerifier,
         valid_kdf: KdfConfiguration,
     ) -> None:
         """DDD Rule: Two entities with the same ID are the exact same entity,
@@ -84,7 +84,7 @@ class TestUserEntity:
             version=valid_version,
             username_hash=valid_username,
             salt=valid_salt,
-            server_authentication_hash=valid_hash,
+            authentication_verifier=valid_verifier,
             kdf_configuration=valid_kdf,
         )
 
@@ -93,7 +93,7 @@ class TestUserEntity:
             version=valid_version,
             username_hash=UsernameHash("ziciPa56GT7tKXHt5xua255MCsQAAjsFQEQFfWcZyUU="),
             salt=valid_salt,
-            server_authentication_hash=valid_hash,
+            authentication_verifier=valid_verifier,
             kdf_configuration=valid_kdf,
         )
 
@@ -104,7 +104,7 @@ class TestUserEntity:
         valid_version: AggregateVersion,
         valid_username: UsernameHash,
         valid_salt: MasterPasswordSalt,
-        valid_hash: ServerAuthHash,
+        valid_verifier: AuthenticationVerifier,
         valid_kdf: KdfConfiguration,
     ) -> None:
         user_1 = User(
@@ -112,7 +112,7 @@ class TestUserEntity:
             version=valid_version,
             username_hash=valid_username,
             salt=valid_salt,
-            server_authentication_hash=valid_hash,
+            authentication_verifier=valid_verifier,
             kdf_configuration=valid_kdf,
         )
 
@@ -121,7 +121,7 @@ class TestUserEntity:
             version=valid_version,
             username_hash=valid_username,  # SAME username_hash
             salt=valid_salt,
-            server_authentication_hash=valid_hash,
+            authentication_verifier=valid_verifier,
             kdf_configuration=valid_kdf,
         )
 
@@ -133,7 +133,7 @@ class TestUserEntity:
         valid_version: AggregateVersion,
         valid_username: UsernameHash,
         valid_salt: MasterPasswordSalt,
-        valid_hash: ServerAuthHash,
+        valid_verifier: AuthenticationVerifier,
         valid_kdf: KdfConfiguration,
     ) -> None:
         """Tests domain behavior. A password change requires updating the salt,
@@ -144,20 +144,18 @@ class TestUserEntity:
             version=valid_version,
             username_hash=valid_username,
             salt=valid_salt,
-            server_authentication_hash=valid_hash,
+            authentication_verifier=valid_verifier,
             kdf_configuration=valid_kdf,
         )
 
         new_salt = MasterPasswordSalt("b" * 64)
-        new_hash = ServerAuthHash(
-            "$argon2id$v=19$m=131072,t=4,p=4$bmV3c2FsdA$bmV3aGFzaA"
-        )
+        new_verifier = AuthenticationVerifier("B" * 42 + "A=")
         new_kdf = KdfConfiguration("argon2id", 131072, 4, 4)
 
-        user.rotate_credentials(valid_hash, new_salt, new_hash, new_kdf)
+        user.rotate_credentials(valid_verifier, new_salt, new_verifier, new_kdf)
 
         assert user.salt == new_salt
-        assert user.server_authentication_hash == new_hash
+        assert user.authentication_verifier == new_verifier
         assert user.kdf_configuration == new_kdf
         assert user.version == valid_version.next_version()
 
@@ -166,7 +164,7 @@ class TestUserEntity:
         valid_version: AggregateVersion,
         valid_username: UsernameHash,
         valid_salt: MasterPasswordSalt,
-        valid_hash: ServerAuthHash,
+        valid_verifier: AuthenticationVerifier,
         valid_kdf: KdfConfiguration,
     ) -> None:
         with pytest.raises(UserValidationError, match="id must be a UserId"):
@@ -175,7 +173,7 @@ class TestUserEntity:
                 version=valid_version,
                 username_hash=valid_username,
                 salt=valid_salt,
-                server_authentication_hash=valid_hash,
+                authentication_verifier=valid_verifier,
                 kdf_configuration=valid_kdf,
             )
 
@@ -184,7 +182,7 @@ class TestUserEntity:
         base_id: UserId,
         valid_username: UsernameHash,
         valid_salt: MasterPasswordSalt,
-        valid_hash: ServerAuthHash,
+        valid_verifier: AuthenticationVerifier,
         valid_kdf: KdfConfiguration,
     ) -> None:
         with pytest.raises(
@@ -195,7 +193,7 @@ class TestUserEntity:
                 version="invalid_version",  # type: ignore
                 username_hash=valid_username,
                 salt=valid_salt,
-                server_authentication_hash=valid_hash,
+                authentication_verifier=valid_verifier,
                 kdf_configuration=valid_kdf,
             )
 
@@ -204,7 +202,7 @@ class TestUserEntity:
         base_id: UserId,
         valid_version: AggregateVersion,
         valid_salt: MasterPasswordSalt,
-        valid_hash: ServerAuthHash,
+        valid_verifier: AuthenticationVerifier,
         valid_kdf: KdfConfiguration,
     ) -> None:
         with pytest.raises(
@@ -215,7 +213,7 @@ class TestUserEntity:
                 version=valid_version,
                 username_hash="invalid_username",  # type: ignore
                 salt=valid_salt,
-                server_authentication_hash=valid_hash,
+                authentication_verifier=valid_verifier,
                 kdf_configuration=valid_kdf,
             )
 
@@ -225,7 +223,7 @@ class TestUserEntity:
         valid_version: AggregateVersion,
         valid_username: UsernameHash,
         valid_salt: MasterPasswordSalt,
-        valid_hash: ServerAuthHash,
+        valid_verifier: AuthenticationVerifier,
         valid_kdf: KdfConfiguration,
     ) -> None:
         user = User(
@@ -233,22 +231,20 @@ class TestUserEntity:
             version=valid_version,
             username_hash=valid_username,
             salt=valid_salt,
-            server_authentication_hash=valid_hash,
+            authentication_verifier=valid_verifier,
             kdf_configuration=valid_kdf,
         )
 
-        new_hash = ServerAuthHash(
-            "$argon2id$v=19$m=131072,t=4,p=4$bmV3c2FsdA$bmV3aGFzaA"
-        )
+        new_verifier = AuthenticationVerifier("B" * 42 + "A=")
         new_kdf = KdfConfiguration("argon2id", 131072, 4, 4)
 
         with pytest.raises(
             UserValidationError, match="salt must be a MasterPasswordSalt"
         ):
             user.rotate_credentials(
-                current_server_auth_hash=valid_hash,
+                current_authentication_verifier=valid_verifier,
                 new_salt="invalid_salt",  # type: ignore
-                new_server_auth_hash=new_hash,
+                new_authentication_verifier=new_verifier,
                 new_kdf_configuration=new_kdf,
             )
 
@@ -258,7 +254,7 @@ class TestUserEntity:
         valid_version: AggregateVersion,
         valid_username: UsernameHash,
         valid_salt: MasterPasswordSalt,
-        valid_hash: ServerAuthHash,
+        valid_verifier: AuthenticationVerifier,
         valid_kdf: KdfConfiguration,
     ) -> None:
         user = User(
@@ -266,24 +262,20 @@ class TestUserEntity:
             version=valid_version,
             username_hash=valid_username,
             salt=valid_salt,
-            server_authentication_hash=valid_hash,
+            authentication_verifier=valid_verifier,
             kdf_configuration=valid_kdf,
         )
 
-        wrong_hash = ServerAuthHash(
-            "$argon2id$v=19$m=65536,t=3,p=4$c29tZXNhbHQ$dmFsaWRoYXNoZm9ydGVzdGluZw=="
-        )
+        wrong_verifier = AuthenticationVerifier("C" * 42 + "A=")
 
         new_salt = MasterPasswordSalt("b" * 64)
-        new_hash = ServerAuthHash(
-            "$argon2id$v=19$m=131072,t=4,p=4$bmV3c2FsdA$bmV3aGFzaA"
-        )
+        new_verifier = AuthenticationVerifier("B" * 42 + "A=")
         new_kdf = KdfConfiguration("argon2id", 131072, 4, 4)
 
         with pytest.raises(InvalidCredentialsError):
             user.rotate_credentials(
-                current_server_auth_hash=wrong_hash,
+                current_authentication_verifier=wrong_verifier,
                 new_salt=new_salt,
-                new_server_auth_hash=new_hash,
+                new_authentication_verifier=new_verifier,
                 new_kdf_configuration=new_kdf,
             )

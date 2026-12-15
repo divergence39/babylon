@@ -21,6 +21,7 @@ from sqlalchemy import (
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, declared_attr, mapped_column
 
+from babylon.auth.domain.value_objects.canonical_base64 import BASE64_32_BYTES_LENGTH
 from babylon.auth.domain.value_objects.username_hash import HASHED_USERNAME_LENGTH
 from babylon.shared.infrastructure.database.base import Base
 
@@ -39,7 +40,9 @@ class UserModel(Base):
         String(length=HASHED_USERNAME_LENGTH), nullable=False
     )
     salt: Mapped[bytes] = mapped_column(LargeBinary, nullable=False)
-    server_auth_hash: Mapped[str] = mapped_column(String, nullable=False)
+    authentication_verifier: Mapped[str] = mapped_column(
+        String(length=BASE64_32_BYTES_LENGTH), nullable=False
+    )
     kdf_configuration: Mapped[dict[str, int | str]] = mapped_column(
         JSON().with_variant(JSONB(), "postgresql"),
         nullable=False,
