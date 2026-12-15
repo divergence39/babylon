@@ -10,7 +10,7 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 # Every server secret, by field name. Each must be generated independently, or
 # leaking one would also weaken what another protects; the API rejects the most
 # common mistake, a reused value (cryptographic specification §6).
-_INDEPENDENT_SECRETS: Final = ("fallback_salt_key", "auth_pepper")
+_INDEPENDENT_SECRETS: Final = ("fallback_salt_key", "auth_pepper", "username_pepper")
 
 
 class Settings(BaseSettings):
@@ -21,6 +21,8 @@ class Settings(BaseSettings):
     fallback_salt_key: SecretStr = Field(min_length=32)
 
     auth_pepper: SecretStr = Field(min_length=32)
+
+    username_pepper: SecretStr = Field(min_length=32)
 
     # Without hide_input_in_errors, a rejected secret is echoed in the
     # ValidationError message and ends up in the container logs.

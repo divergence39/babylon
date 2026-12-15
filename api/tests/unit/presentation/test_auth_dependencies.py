@@ -12,6 +12,7 @@ from babylon.auth.presentation.dependencies import get_authentication_verifier_d
 from babylon.shared.infrastructure.config import Settings
 
 AUTH_PEPPER = "auth-pepper-" + "p" * 30
+USERNAME_PEPPER = "username-pepper-" + "u" * 30
 FALLBACK_SALT_KEY = "fallback-salt-key-" + "k" * 30
 KEY_BYTES = bytes(range(32))
 
@@ -30,6 +31,7 @@ class TestGetAuthenticationVerifierDeriver:
         monkeypatch.setenv("DATABASE_URL", "postgresql+asyncpg://u:p@localhost/db")
         monkeypatch.setenv("FALLBACK_SALT_KEY", FALLBACK_SALT_KEY)
         monkeypatch.setenv("AUTH_PEPPER", AUTH_PEPPER)
+        monkeypatch.setenv("USERNAME_PEPPER", USERNAME_PEPPER)
         settings = Settings(_env_file=None)
         expected = hmac.new(AUTH_PEPPER.encode(), KEY_BYTES, hashlib.sha256).digest()
 
