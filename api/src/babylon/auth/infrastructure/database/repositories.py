@@ -22,7 +22,10 @@ from babylon.auth.domain.value_objects import (
     UserId,
     UsernameIndex,
 )
-from babylon.auth.infrastructure.database.models import UserModel
+from babylon.auth.infrastructure.database.models import (
+    USERNAME_INDEX_CONSTRAINT,
+    UserModel,
+)
 from babylon.shared.domain.exceptions import DomainValidationError
 from babylon.shared.infrastructure.database.exceptions import (
     CorruptedRecordError,
@@ -45,8 +48,10 @@ class SqlAlchemyUserRepository(IUserRepository):
         try:
             await self._session.flush()
         except IntegrityError as exc:
-            if _is_unique_violation(exc):
-                # Not chained: the driver error carries the duplicate key value.
+            if _is_username_index_violation(exc):
+                # "from None" keeps the driver error, which carries the duplicate
+                # key value, out of tracebacks: it is not shown there, although
+                # it stays attached as __context__.
                 raise UserAlreadyExistsError() from None
             raise
         except (OperationalError, TimeoutError) as exc:
@@ -78,8 +83,10 @@ class SqlAlchemyUserRepository(IUserRepository):
 
             await self._session.flush()
         except IntegrityError as exc:
-            if _is_unique_violation(exc):
-                # Not chained: the driver error carries the duplicate key value.
+            if _is_username_index_violation(exc):
+                # "from None" keeps the driver error, which carries the duplicate
+                # key value, out of tracebacks: it is not shown there, although
+                # it stays attached as __context__.
                 raise UserAlreadyExistsError() from None
             raise
         except (OperationalError, TimeoutError) as exc:
@@ -165,13 +172,22 @@ def _deserialize_kdf(config: dict[str, int | str]) -> KdfConfiguration:
     )
 
 
-def _is_unique_violation(error: IntegrityError) -> bool:
-    """Return True when the database raises a unique-constraint violation."""
+def _is_username_index_violation(error: IntegrityError) -> bool:
+    """Return True when the error violates the uniqueness of the username index.
+
+    Any other integrity error, such as a duplicate primary key, is a different
+    fault and must not be reported as a taken username.
+    """
     if error.orig is None:
         return False
 
     sqlstate = getattr(error.orig, "sqlstate", None) or getattr(
         error.orig, "pgcode", None
     )
+    if sqlstate != _UNIQUE_VIOLATION_CODE:
+        return False
 
-    return sqlstate == _UNIQUE_VIOLATION_CODE
+    # SQLAlchemy wraps the asyncpg exception, which names the violated constraint.
+    driver_error = error.orig.__cause__
+    constraint_name = getattr(driver_error, "constraint_name", None)
+    return constraint_name == USERNAME_INDEX_CONSTRAINT

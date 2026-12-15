@@ -25,6 +25,8 @@ from babylon.auth.domain.value_objects.canonical_base64 import BASE64_32_BYTES_L
 from babylon.auth.domain.value_objects.username_index import USERNAME_INDEX_LENGTH
 from babylon.shared.infrastructure.database.base import Base
 
+USERNAME_INDEX_CONSTRAINT = "uq_users_username_index"
+
 
 class UserModel(Base):
     """ORM mapping for the users table."""
@@ -32,7 +34,7 @@ class UserModel(Base):
     __tablename__ = "users"
     __table_args__ = (
         # Also the lookup index: Postgres backs a unique constraint with a btree.
-        UniqueConstraint("username_index", name="uq_users_username_index"),
+        UniqueConstraint("username_index", name=USERNAME_INDEX_CONSTRAINT),
         CheckConstraint("version > 0", name="ck_users_version_positive"),
     )
 

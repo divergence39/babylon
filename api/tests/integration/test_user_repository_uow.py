@@ -5,6 +5,7 @@ from collections.abc import Awaitable, Callable
 
 import pytest
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import (
     AsyncSession,
     async_sessionmaker,
@@ -255,6 +256,60 @@ async def test_prevent_duplicate_canonical_usernames(
 
     full_traceback = "".join(traceback.format_exception(error_info.value))
     assert username_index not in full_traceback
+
+
+@pytest.mark.asyncio
+async def test_update_to_a_taken_username_index_raises_user_already_exists(
+    uow: SqlAlchemyUnitOfWork,
+    user_factory: type[UserFactory],
+) -> None:
+    """Asserts the update path translates the username unique violation too."""
+    taken_index = "MpY6dddb+ipakoYR7mxT69OdERLt+aocCgrztICn9X8="
+    owner = user_factory.build(
+        user_id="018e6d2a4f5170008000000000000003", username_index=taken_index
+    )
+    other = user_factory.build(
+        user_id="018e6d2a4f5170008000000000000004",
+        username_index="ziciPa56GT7tKXHt5xua255MCsQAAjsFQEQFfWcZyUU=",
+    )
+
+    async with uow:
+        await uow.users.add(owner)
+        await uow.users.add(other)
+        await uow.commit()
+
+    other_with_taken_index = user_factory.build(
+        user_id=other.id, version=2, username_index=taken_index
+    )
+
+    with pytest.raises(UserAlreadyExistsError):  # noqa: PT012
+        async with uow:
+            await uow.users.update(other_with_taken_index)
+            await uow.commit()
+
+
+@pytest.mark.asyncio
+async def test_other_integrity_errors_are_not_reported_as_an_existing_username(
+    uow: SqlAlchemyUnitOfWork,
+    user_factory: type[UserFactory],
+) -> None:
+    """Asserts a violated primary key is re-raised unchanged, not mistranslated."""
+    user = user_factory.build(
+        username_index="MpY6dddb+ipakoYR7mxT69OdERLt+aocCgrztICn9X8="
+    )
+    same_id_other_username = user_factory.build(
+        user_id=user.id,
+        username_index="ziciPa56GT7tKXHt5xua255MCsQAAjsFQEQFfWcZyUU=",
+    )
+
+    async with uow:
+        await uow.users.add(user)
+        await uow.commit()
+
+    with pytest.raises(IntegrityError):  # noqa: PT012
+        async with uow:
+            await uow.users.add(same_id_other_username)
+            await uow.commit()
 
 
 @pytest.mark.asyncio
