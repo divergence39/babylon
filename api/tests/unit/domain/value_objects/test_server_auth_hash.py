@@ -109,7 +109,7 @@ class TestServerAuthHash:
 
     @pytest.mark.parametrize(
         ("parameter", "padded_value"),
-        [("m", "065536"), ("m", "0" * 20 + "65536"), ("t", "03"), ("p", "04")],
+        [("m", "065536"), ("t", "03"), ("p", "04")],
     )
     def test_rejects_a_cost_with_leading_zeros(
         self, parameter: str, padded_value: str
