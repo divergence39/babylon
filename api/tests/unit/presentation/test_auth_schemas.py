@@ -173,6 +173,7 @@ class TestAuthenticationKeyFields:
             "",
             "$argon2id$v=19$m=65536,t=3,p=4$c29tZXNhbHQ$YQ",  # pre-ADR-010 format
             _VALID_AUTHENTICATION_KEY + "AAAA",  # Base64, but of 35 bytes
+            chr(0x0660) * 42 + "A=",  # Unicode digits, matched by `\w` and `\d`
             # The same 32 bytes as the valid key, in a non-canonical encoding.
             _VALID_AUTHENTICATION_KEY[:-2] + "9=",
         ],

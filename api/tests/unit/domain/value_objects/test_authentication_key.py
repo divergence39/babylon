@@ -24,6 +24,9 @@ class TestAuthenticationKey:
             "a" * 43,  # too short
             "!" * 44,  # right length, not Base64
             chr(0x1F600) * 44,  # right length, not even ASCII
+            # Unicode decimal digits (Arabic-Indic zero): only explicit ASCII
+            # classes reject them, `\w` or `\d` would not.
+            chr(0x0660) * 42 + "A=",
             "a" * 44,  # Base64 alphabet but no padding: decodes to 33 bytes
             "a" * 42 + "==",  # two padding characters: decodes to 31 bytes
             "a" * 20 + "=" + "a" * 23,  # padding in the middle
