@@ -4,7 +4,7 @@
 Accepted
 
 ## Context
-In the context of building a password managerm data confidentiality has the highest priority. If traditional web applications handle plain-text data and perform encryption server-side, relying on the assumption that the backend infrastructure will never be breached, in the in the context of a password manager this assumption is a critical vulnerability. If the server is compromised, all user vaults would be exposed. For this reason, several modern password managers adopt a system design where the server acts merely as a blind storage mechanism, completely unable to decrypt or read the stored `ciphertext`.
+In the context of building a password manager, data confidentiality has the highest priority. If traditional web applications handle plain-text data and perform encryption server-side, relying on the assumption that the backend infrastructure will never be breached, in the context of a password manager this assumption is a critical vulnerability. If the server is compromised, all user vaults would be exposed. For this reason, several modern password managers adopt a system design where the server acts merely as a blind storage mechanism, completely unable to decrypt or read the stored `ciphertext`.
 
 ## Considered Options
 1. **Server-Side Encryption:** The backend receives plain-text data, encrypts it using a server-managed key, and stores it in the database.
@@ -12,7 +12,7 @@ In the context of building a password managerm data confidentiality has the high
 
 ## Decision
 We will adopt a strict **Zero-Knowledge Architecture**.
-- The client application will never send plain-text personal and sensible data, or any derived cryptographic keys to the backend.
+- The client application will never send plain-text personal and sensitive data, or any derived cryptographic keys to the backend.
 - All vault data must be encrypted locally on the client device before any network transmission.
 - The backend API and database will only process and store the resulting `ciphertext` and necessary routing metadata.
 

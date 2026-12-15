@@ -4,8 +4,8 @@
 Accepted
 
 ## Context
-In a strict Zero-Knowledge Architecture, the backend must authenticate the user without ever receiving the user's Master Password or the key used to encrypt the vault. If the client uses the Master Password to derive a single cryptographic key and transmits that key to the  server for authentication, the server becomes capable of decrypting the vault, violating the core zero-knowledge mandate.
-Therefore, a mechanism to ensure that the server is able to authenticate the user without every being able to decrypt the vault is required.
+In a strict Zero-Knowledge Architecture, the backend must authenticate the user without ever receiving the user's Master Password or the key used to encrypt the vault. If the client uses the Master Password to derive a single cryptographic key and transmits that key to the server for authentication, the server becomes capable of decrypting the vault, violating the core zero-knowledge mandate.
+Therefore, a mechanism to ensure that the server is able to authenticate the user without ever being able to decrypt the vault is required.
 **Note**: The specific cryptographic algorithms, iterations, and memory constraints used for these derivations are abstracted from this architectural decision. They are documented and versioned in the [Cryptographic Specification](../cryptographic-specification.md).
 
 ## Considered Options
