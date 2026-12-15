@@ -15,6 +15,30 @@ def isolated_environment(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.delenv("FALLBACK_SALT_KEY", raising=False)
 
 
+class TestDatabaseUrl:
+    def test_database_url_is_read_from_the_environment(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.setenv("FALLBACK_SALT_KEY", VALID_KEY)
+
+        settings = Settings(_env_file=None)
+
+        assert str(settings.database_url) == DATABASE_URL
+
+    def test_missing_database_url_is_rejected(
+        self, monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        monkeypatch.delenv("DATABASE_URL")
+        monkeypatch.setenv("FALLBACK_SALT_KEY", VALID_KEY)
+
+        with pytest.raises(ValidationError) as error_info:
+            Settings(_env_file=None)
+
+        assert [error["loc"] for error in error_info.value.errors()] == [
+            ("database_url",)
+        ]
+
+
 class TestFallbackSaltKey:
     def test_missing_key_is_rejected(self) -> None:
         with pytest.raises(ValidationError):
