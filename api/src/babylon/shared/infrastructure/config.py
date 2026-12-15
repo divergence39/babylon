@@ -1,10 +1,15 @@
 """Base configuration for the Babylon application."""
 
+import itertools
 import secrets
-from typing import Self
+from typing import Final, Self
 
 from pydantic import Field, PostgresDsn, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
+
+# Every server secret, by field name. Each must be independent of the others, or
+# leaking one would also weaken what another protects (ADR-010).
+_INDEPENDENT_SECRETS: Final = ("fallback_salt_key", "auth_pepper")
 
 
 class Settings(BaseSettings):
@@ -23,14 +28,13 @@ class Settings(BaseSettings):
     )
 
     @model_validator(mode="after")
-    def _reject_reused_auth_pepper(self) -> Self:
-        # ADR-010: the pepper must be independent of every other server secret,
-        # or leaking that secret would also expose the verifiers to offline
-        # guessing.
-        if secrets.compare_digest(
-            self.auth_pepper.get_secret_value().encode(),
-            self.fallback_salt_key.get_secret_value().encode(),
-        ):
-            message = "AUTH_PEPPER must differ from FALLBACK_SALT_KEY."
-            raise ValueError(message)
+    def _require_independent_secrets(self) -> Self:
+        for a, b in itertools.combinations(_INDEPENDENT_SECRETS, 2):
+            if secrets.compare_digest(
+                getattr(self, a).get_secret_value().encode(),
+                getattr(self, b).get_secret_value().encode(),
+            ):
+                # Names only: the message ends up in the startup logs.
+                message = f"{b.upper()} must differ from {a.upper()}."
+                raise ValueError(message)
         return self

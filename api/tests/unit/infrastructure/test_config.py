@@ -1,7 +1,7 @@
 import pytest
-from pydantic import ValidationError
+from pydantic import SecretStr, ValidationError
 
-from babylon.shared.infrastructure.config import Settings
+from babylon.shared.infrastructure.config import _INDEPENDENT_SECRETS, Settings
 
 DATABASE_URL = "postgresql+asyncpg://user:password@localhost/dbname"
 VALID_KEY = "valid-key-" + "x" * 30
@@ -97,14 +97,36 @@ class TestAuthPepper:
         assert VALID_AUTH_PEPPER not in repr(settings)
         assert settings.auth_pepper.get_secret_value() == VALID_AUTH_PEPPER
 
-    def test_pepper_reusing_the_fallback_salt_key_is_rejected_without_echoing_it(
+
+@pytest.mark.usefixtures("valid_secrets")
+class TestSecretIndependence:
+    """Leaking one server secret must never weaken what another one protects."""
+
+    def test_every_secret_setting_is_checked_for_independence(self) -> None:
+        secret_fields = {
+            name
+            for name, field in Settings.model_fields.items()
+            if field.annotation is SecretStr
+        }
+
+        assert set(_INDEPENDENT_SECRETS) == secret_fields
+
+    def test_distinct_secrets_are_accepted(self) -> None:
+        settings = Settings(_env_file=None)
+
+        assert (
+            settings.auth_pepper.get_secret_value()
+            != settings.fallback_salt_key.get_secret_value()
+        )
+
+    def test_a_reused_secret_is_rejected_naming_the_variables_but_not_the_value(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        # ADR-010: the pepper is independent of every other server secret, so
-        # leaking one of them never weakens the verifiers.
         monkeypatch.setenv("AUTH_PEPPER", VALID_KEY)
 
         with pytest.raises(ValidationError) as error_info:
             Settings(_env_file=None)
 
-        assert VALID_KEY not in str(error_info.value)
+        message = str(error_info.value)
+        assert "AUTH_PEPPER must differ from FALLBACK_SALT_KEY." in message
+        assert VALID_KEY not in message
