@@ -20,7 +20,7 @@ from babylon.auth.domain.value_objects import (
     KdfConfiguration,
     MasterPasswordSalt,
     UserId,
-    UsernameHash,
+    UsernameIndex,
 )
 from babylon.auth.infrastructure.database.models import UserModel
 from babylon.shared.domain.exceptions import DomainValidationError
@@ -61,7 +61,7 @@ class SqlAlchemyUserRepository(IUserRepository):
                 UserModel.version == user.version.value - 1,
             )
             .values(
-                username=user.username_hash.value,
+                username_index=user.username_index.value,
                 salt=base64.b64decode(user.salt.value),
                 authentication_verifier=user.authentication_verifier.value,
                 kdf_configuration=_serialize_kdf(user.kdf_configuration),
@@ -95,11 +95,13 @@ class SqlAlchemyUserRepository(IUserRepository):
             return None
         return _model_to_domain(model)
 
-    async def find_by_username_hash(self, username_hash: UsernameHash) -> User | None:
-        """Find a single user by their canonical username."""
+    async def find_by_username_index(
+        self, username_index: UsernameIndex
+    ) -> User | None:
+        """Find a single user by the keyed blind index of their username."""
         try:
             statement = select(UserModel).where(
-                UserModel.username == username_hash.value
+                UserModel.username_index == username_index.value
             )
             result = await self._session.execute(statement)
         except (OperationalError, TimeoutError) as exc:
@@ -120,7 +122,7 @@ def _model_to_domain(model: UserModel) -> User:
         return User(
             id=UserId(value=model.id),
             version=AggregateVersion(value=model.version),
-            username_hash=UsernameHash(value=model.username),
+            username_index=UsernameIndex(value=model.username_index),
             salt=MasterPasswordSalt(value=base64.b64encode(model.salt).decode()),
             authentication_verifier=AuthenticationVerifier(
                 value=model.authentication_verifier,
@@ -135,7 +137,7 @@ def _domain_to_model(user: User) -> UserModel:
     """Convert a domain User aggregate into a persisted ORM model."""
     return UserModel(
         id=user.id.value,
-        username=user.username_hash.value,
+        username_index=user.username_index.value,
         salt=base64.b64decode(user.salt.value),
         authentication_verifier=user.authentication_verifier.value,
         kdf_configuration=_serialize_kdf(user.kdf_configuration),

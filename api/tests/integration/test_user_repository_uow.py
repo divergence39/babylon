@@ -46,7 +46,7 @@ async def test_save_and_find_user_returns_pure_domain_entity(
 
     assert retrieved_user is not None
     assert retrieved_user.id == user.id
-    assert retrieved_user.username_hash == user.username_hash
+    assert retrieved_user.username_index == user.username_index
     assert retrieved_user.salt == user.salt
     assert retrieved_user.authentication_verifier == user.authentication_verifier
     assert retrieved_user.kdf_configuration == user.kdf_configuration
@@ -152,10 +152,10 @@ async def test_unique_violation_rolls_back_and_allows_retry(
     user_factory: type[UserFactory],
 ) -> None:
     """Asserts a deterministic unique-constraint failure rolls back cleanly."""
-    test_username_hash = "MpY6dddb+ipakoYR7mxT69OdERLt+aocCgrztICn9X8="
+    test_username_index = "MpY6dddb+ipakoYR7mxT69OdERLt+aocCgrztICn9X8="
     user = user_factory.build(
         user_id="018e6d2a-4f51-7000-8000-000000000010",
-        username_hash=test_username_hash,
+        username_index=test_username_index,
     )
 
     async with uow:
@@ -164,7 +164,7 @@ async def test_unique_violation_rolls_back_and_allows_retry(
 
     duplicate = user_factory.build(
         user_id="018e6d2a-4f51-7000-8000-000000000011",
-        username_hash=user.username_hash.value,
+        username_index=user.username_index.value,
     )
 
     with pytest.raises(UserAlreadyExistsError):  # noqa: PT012
@@ -172,11 +172,11 @@ async def test_unique_violation_rolls_back_and_allows_retry(
             await uow.users.add(duplicate)
             await uow.commit()
 
-    test_username_hash_retry = "ziciPa56GT7tKXHt5xua255MCsQAAjsFQEQFfWcZyUU="
+    test_username_index_retry = "ziciPa56GT7tKXHt5xua255MCsQAAjsFQEQFfWcZyUU="
 
     retry_user = user_factory.build(
         user_id="018e6d2a-4f51-7000-8000-000000000012",
-        username_hash=test_username_hash_retry,
+        username_index=test_username_index_retry,
     )
 
     async with uow:
@@ -191,20 +191,20 @@ async def test_unique_violation_rolls_back_and_allows_retry(
 
 
 @pytest.mark.asyncio
-async def test_find_by_username_returns_pure_domain_entity(
+async def test_find_by_username_index_returns_pure_domain_entity(
     uow: SqlAlchemyUnitOfWork,
     user_factory: type[UserFactory],
 ) -> None:
-    """Asserts retrieval by canonical username_hash rehydrates the domain entity."""
-    test_username_hash = "ziciPa56GT7tKXHt5xua255MCsQAAjsFQEQFfWcZyUU="
-    user = user_factory.build(username_hash=test_username_hash)
+    """Asserts retrieval by username index rehydrates the domain entity."""
+    test_username_index = "ziciPa56GT7tKXHt5xua255MCsQAAjsFQEQFfWcZyUU="
+    user = user_factory.build(username_index=test_username_index)
 
     async with uow:
         await uow.users.add(user)
         await uow.commit()
 
     async with uow:
-        retrieved_user = await uow.users.find_by_username_hash(user.username_hash)
+        retrieved_user = await uow.users.find_by_username_index(user.username_index)
 
     assert retrieved_user is not None
     assert retrieved_user.id == user.id
@@ -235,13 +235,13 @@ async def test_prevent_duplicate_canonical_usernames(
     translates raw IntegrityError into the clean domain UserAlreadyExistsError.
     """
 
-    username_hash = "MpY6dddb+ipakoYR7mxT69OdERLt+aocCgrztICn9X8="
+    username_index = "MpY6dddb+ipakoYR7mxT69OdERLt+aocCgrztICn9X8="
 
     user1 = user_factory.build(
-        user_id="018e6d2a4f5170008000000000000001", username_hash=username_hash
+        user_id="018e6d2a4f5170008000000000000001", username_index=username_index
     )
     user2 = user_factory.build(
-        user_id="018e6d2a4f5170008000000000000002", username_hash=username_hash
+        user_id="018e6d2a4f5170008000000000000002", username_index=username_index
     )
 
     async with uow:
@@ -254,7 +254,7 @@ async def test_prevent_duplicate_canonical_usernames(
             await uow.commit()
 
     full_traceback = "".join(traceback.format_exception(error_info.value))
-    assert username_hash not in full_traceback
+    assert username_index not in full_traceback
 
 
 @pytest.mark.asyncio
@@ -344,7 +344,7 @@ async def test_find_by_id_reports_invalid_stored_row_as_corrupted(
 
 
 @pytest.mark.asyncio
-async def test_find_by_username_hash_reports_invalid_stored_row_as_corrupted(
+async def test_find_by_username_index_reports_invalid_stored_row_as_corrupted(
     uow: SqlAlchemyUnitOfWork,
     user_factory: type[UserFactory],
     corrupt_user_record: Callable[[UserId], Awaitable[None]],
@@ -358,7 +358,7 @@ async def test_find_by_username_hash_reports_invalid_stored_row_as_corrupted(
 
     with pytest.raises(CorruptedRecordError) as error_info:
         async with uow:
-            await uow.users.find_by_username_hash(user.username_hash)
+            await uow.users.find_by_username_index(user.username_index)
 
     assert isinstance(error_info.value.__cause__, DomainValidationError)
     assert str(user.id.value) in str(error_info.value)

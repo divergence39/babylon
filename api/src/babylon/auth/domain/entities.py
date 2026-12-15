@@ -9,12 +9,12 @@ from babylon.auth.domain.value_objects import (
     KdfConfiguration,
     MasterPasswordSalt,
     UserId,
-    UsernameHash,
+    UsernameIndex,
 )
 
 _ID_TYPE_ERROR: Final[str] = "id must be a UserId"
 _VERSION_TYPE_ERROR: Final[str] = "version must be an AggregateVersion"
-_USERNAME_HASH_TYPE_ERROR: Final[str] = "username hash must be a UsernameHash"
+_USERNAME_INDEX_TYPE_ERROR: Final[str] = "username index must be a UsernameIndex"
 _SALT_TYPE_ERROR: Final[str] = "salt must be a MasterPasswordSalt"
 _VERIFIER_TYPE_ERROR: Final[str] = (
     "the authentication verifier must be an AuthenticationVerifier"
@@ -30,7 +30,7 @@ class User:
     Attributes:
         id (UserId): The user's unique identity.
         version (AggregateVersion): The optimistic concurrency version.
-        username (UsernameHash): The user's canonical username hashed.
+        username_index (UsernameIndex): The keyed blind index of the username.
         salt (MasterPasswordSalt): The persisted salt for master-password derivation.
         authentication_verifier (AuthenticationVerifier): The stored verifier of the
             user's Authentication Key.
@@ -41,7 +41,7 @@ class User:
         self,
         id: UserId,
         version: AggregateVersion,
-        username_hash: UsernameHash,
+        username_index: UsernameIndex,
         salt: MasterPasswordSalt,
         authentication_verifier: AuthenticationVerifier,
         kdf_configuration: KdfConfiguration,
@@ -50,8 +50,8 @@ class User:
             raise UserValidationError(_ID_TYPE_ERROR)
         if not isinstance(version, AggregateVersion):
             raise UserValidationError(_VERSION_TYPE_ERROR)
-        if not isinstance(username_hash, UsernameHash):
-            raise UserValidationError(_USERNAME_HASH_TYPE_ERROR)
+        if not isinstance(username_index, UsernameIndex):
+            raise UserValidationError(_USERNAME_INDEX_TYPE_ERROR)
         if not isinstance(salt, MasterPasswordSalt):
             raise UserValidationError(_SALT_TYPE_ERROR)
         if not isinstance(authentication_verifier, AuthenticationVerifier):
@@ -61,7 +61,7 @@ class User:
 
         self._id = id
         self._version = version
-        self._username_hash = username_hash
+        self._username_index = username_index
         self._salt = salt
         self._authentication_verifier = authentication_verifier
         self._kdf_configuration = kdf_configuration
@@ -77,9 +77,9 @@ class User:
         return self._version
 
     @property
-    def username_hash(self) -> UsernameHash:
-        """The user's canonical username hashed."""
-        return self._username_hash
+    def username_index(self) -> UsernameIndex:
+        """The keyed blind index of the username."""
+        return self._username_index
 
     @property
     def salt(self) -> MasterPasswordSalt:

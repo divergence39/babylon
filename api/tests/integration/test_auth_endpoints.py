@@ -12,12 +12,20 @@ from sqlalchemy.exc import OperationalError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from babylon.auth.domain.entities import User
-from babylon.auth.domain.value_objects import AuthenticationKey, UserId
+from babylon.auth.domain.value_objects import (
+    AuthenticationKey,
+    UserId,
+    UsernameHash,
+    UsernameIndex,
+)
 from babylon.auth.infrastructure.crypto.hmac_authentication_verifier_deriver import (
     HmacAuthenticationVerifierDeriver,
 )
 from babylon.auth.infrastructure.crypto.hmac_fallback_salt_generator import (
     HmacFallbackSaltGenerator,
+)
+from babylon.auth.infrastructure.crypto.hmac_username_indexer import (
+    HmacUsernameIndexer,
 )
 from babylon.auth.infrastructure.database.models import UserModel
 from babylon.auth.infrastructure.database.repositories import SqlAlchemyUserRepository
@@ -26,6 +34,7 @@ from babylon.auth.presentation.dependencies import (
     get_authentication_verifier_deriver,
     get_fallback_salt_generator,
     get_uow,
+    get_username_indexer,
 )
 from babylon.auth.presentation.schemas import (
     LoginOptionsRequest,
@@ -44,6 +53,8 @@ from .factories import (
     sensitive_values,
 )
 
+# Lookup value the client sends for the user built by create_registered_user.
+EXISTING_USER_LOOKUP_VALUE = "ziciPa56GT7tKXHt5xua255MCsQAAjsFQEQFfWcZyUU="
 UNKNOWN_USERNAME_HASH = "a" * 42 + "A="
 OTHER_UNKNOWN_USERNAME_HASH = "b" * 42 + "A="
 TEST_FALLBACK_SALT_KEY = b"k" * 32
@@ -52,6 +63,7 @@ OTHER_AUTHENTICATION_KEY = base64.b64encode(b"O" * 32).decode()
 # The same 32 bytes as DEFAULT_AUTHENTICATION_KEY, with the unused bits of the
 # last Base64 character set: well-formed but not canonical.
 NON_CANONICAL_AUTHENTICATION_KEY = DEFAULT_AUTHENTICATION_KEY[:-2] + "t="
+TEST_USERNAME_PEPPER = b"u" * 32
 # Well-formed apart from their size: only a length limit can reject them.
 OVERSIZED_SALT = "a" * 10_000
 OVERSIZED_AUTHENTICATION_KEY = "A" * 10_000
@@ -68,6 +80,15 @@ def _override_dependencies(
     app.dependency_overrides[get_authentication_verifier_deriver] = lambda: (
         HmacAuthenticationVerifierDeriver(pepper=TEST_AUTH_PEPPER)
     )
+    app.dependency_overrides[get_username_indexer] = lambda: HmacUsernameIndexer(
+        pepper=TEST_USERNAME_PEPPER
+    )
+
+
+def _username_index_of(lookup_value: str) -> UsernameIndex:
+    """Compute the index the API stores for a lookup value."""
+    indexer = HmacUsernameIndexer(pepper=TEST_USERNAME_PEPPER)
+    return indexer.compute_index(UsernameHash(lookup_value))
 
 
 @pytest.fixture
@@ -186,9 +207,16 @@ def create_registered_user(
     uow: SqlAlchemyUnitOfWork,
     user_factory: type[UserFactory],
 ) -> Callable[..., Awaitable[User]]:
-    """Provide an async factory to persist customized Users in the test DB."""
+    """Provide an async factory to persist customized Users in the test DB.
+
+    Unless overridden, the user is stored under the index of
+    EXISTING_USER_LOOKUP_VALUE, as if it had registered through the API.
+    """
 
     async def _create(**overrides: Any) -> User:
+        overrides.setdefault(
+            "username_index", _username_index_of(EXISTING_USER_LOOKUP_VALUE)
+        )
         user = user_factory.build(**overrides)
         async with uow:
             await uow.users.add(user)
@@ -243,11 +271,11 @@ async def _post_login(
     )
 
 
-async def _read_stored_verifier(db_session: AsyncSession, username_hash: str) -> str:
+async def _read_stored_verifier(db_session: AsyncSession, lookup_value: str) -> str:
     """Read the verifier column as a database dump would expose it."""
     result = await db_session.execute(
         select(UserModel.authentication_verifier).where(
-            UserModel.username == username_hash
+            UserModel.username_index == _username_index_of(lookup_value).value
         )
     )
     return result.scalar_one()
@@ -265,9 +293,7 @@ class TestGetLoginOptions:
 
         existing_user = await create_registered_user()
 
-        request_data = LoginOptionsRequest(
-            username_hash=existing_user.username_hash.value
-        )
+        request_data = LoginOptionsRequest(username_hash=EXISTING_USER_LOOKUP_VALUE)
 
         response = await client.post(
             "/auth/login-options", json=request_data.model_dump(mode="json")
@@ -291,9 +317,9 @@ class TestGetLoginOptions:
         create_registered_user: Callable[..., Awaitable[User]],
     ) -> None:
         """An observer must not be able to tell real and decoy responses apart."""
-        existing_user = await create_registered_user()
+        await create_registered_user()
 
-        real = await _post_login_options(client, existing_user.username_hash.value)
+        real = await _post_login_options(client, EXISTING_USER_LOOKUP_VALUE)
         decoy = await _post_login_options(client, UNKNOWN_USERNAME_HASH)
 
         assert real.status_code == decoy.status_code == HTTPStatus.OK
@@ -369,7 +395,7 @@ class TestLogin:
         existing_user = await create_registered_user()
 
         request_data = LoginRequest(
-            username_hash=existing_user.username_hash.value,
+            username_hash=EXISTING_USER_LOOKUP_VALUE,
             authentication_key=DEFAULT_AUTHENTICATION_KEY,
         )
 
@@ -389,10 +415,10 @@ class TestLogin:
     ) -> None:
         """Test the /auth/login endpoint with invalid credentials."""
 
-        existing_user = await create_registered_user()
+        await create_registered_user()
 
         request_data = LoginRequest(
-            username_hash=existing_user.username_hash.value,
+            username_hash=EXISTING_USER_LOOKUP_VALUE,
             authentication_key=OTHER_AUTHENTICATION_KEY,
         )
 
@@ -445,12 +471,12 @@ class TestLogin:
         create_registered_user: Callable[..., Awaitable[User]],
     ) -> None:
         """Rejected input must fail the same way for any username."""
-        existing_user = await create_registered_user()
+        await create_registered_user()
 
         for_existing_user = await client.post(
             "/auth/login",
             json={
-                "username_hash": existing_user.username_hash.value,
+                "username_hash": EXISTING_USER_LOOKUP_VALUE,
                 "authentication_key": NON_CANONICAL_AUTHENTICATION_KEY,
             },
         )
@@ -566,10 +592,10 @@ class TestRegisterUser:
     ) -> None:
         """Test the /users endpoint with an existing username."""
 
-        existing_user = await create_registered_user()
+        await create_registered_user()
 
         request_data = RegisterUserRequest(
-            **_valid_register_payload(username_hash=existing_user.username_hash.value)
+            **_valid_register_payload(username_hash=EXISTING_USER_LOOKUP_VALUE)
         )
 
         response = await client.post(
@@ -645,17 +671,18 @@ class TestRotateCredentials:
         )
 
         assert response.status_code == HTTPStatus.NO_CONTENT
-        username_hash = existing_user.username_hash.value
         old_login = await _post_login(
-            client, username_hash, request_data.current_authentication_key
+            client,
+            EXISTING_USER_LOOKUP_VALUE,
+            request_data.current_authentication_key,
         )
         new_login = await _post_login(
-            client, username_hash, request_data.new_authentication_key
+            client, EXISTING_USER_LOOKUP_VALUE, request_data.new_authentication_key
         )
         assert old_login.status_code == HTTPStatus.UNAUTHORIZED
         assert new_login.status_code == HTTPStatus.OK
         assert new_login.json()["user_id"] == str(existing_user.id.value)
-        options = await _post_login_options(client, username_hash)
+        options = await _post_login_options(client, EXISTING_USER_LOOKUP_VALUE)
         assert options.json() == LoginOptionsResponse(
             salt=request_data.new_salt,
             kdf_memory_kb=request_data.new_kdf_memory_kb,
@@ -695,7 +722,7 @@ class TestRotateCredentials:
         """Issue #32: a database dump must not allow taking over an account."""
         existing_user = await create_registered_user()
         stored_verifier = await _read_stored_verifier(
-            db_session, existing_user.username_hash.value
+            db_session, EXISTING_USER_LOOKUP_VALUE
         )
 
         response = await client.put(
@@ -774,6 +801,74 @@ class TestRotateCredentials:
 
         assert response.status_code == HTTPStatus.UNPROCESSABLE_CONTENT
         assert response.json()["code"] == "VALIDATION_ERROR"
+
+
+class TestUsernameBlindIndex:
+    """The server stores and queries only the keyed index of the lookup value."""
+
+    async def test_registration_stores_the_keyed_index_not_the_lookup_value(
+        self, client: AsyncClient, db_session: AsyncSession
+    ) -> None:
+        payload = _valid_register_payload(username_hash=EXISTING_USER_LOOKUP_VALUE)
+
+        response = await client.post("/users", json=payload)
+
+        assert response.status_code == HTTPStatus.CREATED
+        stored_indexes = (
+            await db_session.scalars(select(UserModel.username_index))
+        ).all()
+        assert stored_indexes == [_username_index_of(EXISTING_USER_LOOKUP_VALUE).value]
+        assert EXISTING_USER_LOOKUP_VALUE not in stored_indexes
+
+    async def test_user_stored_under_the_raw_lookup_value_is_not_found(
+        self,
+        client: AsyncClient,
+        create_registered_user: Callable[..., Awaitable[User]],
+    ) -> None:
+        """A row keyed by the client value, as before ADR-009, must not match."""
+        await create_registered_user(username_index=EXISTING_USER_LOOKUP_VALUE)
+
+        response = await _post_login(
+            client, EXISTING_USER_LOOKUP_VALUE, DEFAULT_AUTHENTICATION_KEY
+        )
+
+        assert response.status_code == HTTPStatus.UNAUTHORIZED
+
+    async def test_second_registration_with_the_same_lookup_value_conflicts(
+        self, client: AsyncClient
+    ) -> None:
+        payload = _valid_register_payload(username_hash=EXISTING_USER_LOOKUP_VALUE)
+
+        first = await client.post("/users", json=payload)
+        second = await client.post("/users", json=payload)
+
+        assert first.status_code == HTTPStatus.CREATED
+        assert second.status_code == HTTPStatus.CONFLICT
+        assert second.json()["code"] == "USER_ALREADY_EXISTS"
+
+    async def test_lookup_value_and_index_never_reach_logs_or_responses(
+        self, client: AsyncClient, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        payload = _valid_register_payload(username_hash=EXISTING_USER_LOOKUP_VALUE)
+        username_index = _username_index_of(EXISTING_USER_LOOKUP_VALUE).value
+
+        with caplog.at_level(logging.DEBUG):
+            responses = [
+                await client.post("/users", json=payload),
+                await client.post("/users", json=payload),
+                await _post_login_options(client, EXISTING_USER_LOOKUP_VALUE),
+                await _post_login(
+                    client, EXISTING_USER_LOOKUP_VALUE, payload["authentication_key"]
+                ),
+                await _post_login(
+                    client, EXISTING_USER_LOOKUP_VALUE, OTHER_AUTHENTICATION_KEY
+                ),
+            ]
+
+        for username_value in (EXISTING_USER_LOOKUP_VALUE, username_index):
+            assert username_value not in caplog.text
+            for response in responses:
+                assert username_value not in response.text
 
 
 class TestDomainValidationErrors:
@@ -890,7 +985,7 @@ class TestAuthenticationKeyConfidentiality:
         with caplog.at_level(logging.ERROR):
             response = await _post_login(
                 non_raising_client,
-                existing_user.username_hash.value,
+                EXISTING_USER_LOOKUP_VALUE,
                 DEFAULT_AUTHENTICATION_KEY,
             )
 
@@ -958,7 +1053,7 @@ class TestCorruptedRecord:
         with caplog.at_level(logging.ERROR):
             response = await non_raising_client.post(
                 "/auth/login-options",
-                json={"username_hash": existing_user.username_hash.value},
+                json={"username_hash": EXISTING_USER_LOOKUP_VALUE},
             )
 
         assert response.status_code == HTTPStatus.INTERNAL_SERVER_ERROR
@@ -967,7 +1062,10 @@ class TestCorruptedRecord:
         error_records = [r for r in caplog.records if r.levelno == logging.ERROR]
         assert len(error_records) == 1
         # The log carries the full traceback, including the chained cause.
-        for sensitive_value in sensitive_values(existing_user):
+        for sensitive_value in (
+            *sensitive_values(existing_user),
+            EXISTING_USER_LOOKUP_VALUE,
+        ):
             assert sensitive_value not in caplog.text
 
 

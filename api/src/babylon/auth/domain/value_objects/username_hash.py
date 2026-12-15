@@ -1,4 +1,4 @@
-"""Hashed-username value object identifying a user without storing the username."""
+"""Lookup value sent by the client: a hash of the username, never stored (ADR-009)."""
 
 import re
 from dataclasses import dataclass
@@ -19,7 +19,10 @@ USERNAME_HASH_PATTERN: Final = re.compile(r"^[A-Za-z0-9+/]{42}[AEIMQUYcgkosw048]
 
 @dataclass(frozen=True)
 class UsernameHash:
-    """Represents a hashed username identifier.
+    """Represents the lookup value the client derives from the username.
+
+    The server only derives the stored UsernameIndex from it: the lookup value
+    itself must never be stored or logged.
 
     Attributes:
         value (str): The hashed username value.

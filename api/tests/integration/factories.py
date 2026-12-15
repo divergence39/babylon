@@ -17,7 +17,7 @@ from babylon.auth.domain.value_objects import (
     KdfConfiguration,
     MasterPasswordSalt,
     UserId,
-    UsernameHash,
+    UsernameIndex,
 )
 from babylon.auth.infrastructure.crypto.hmac_authentication_verifier_deriver import (
     HmacAuthenticationVerifierDeriver,
@@ -29,7 +29,7 @@ DEFAULT_AUTHENTICATION_KEY = base64.b64encode(b"K" * 32).decode()
 
 _DEFAULT_USER_ID = UUID("018e6c4e-5e13-7fa3-aecd-8c4cc87ed165")
 _DEFAULT_VERSION = AggregateVersion(1)
-_DEFAULT_USERNAME_HASH = "MpY6dddb+ipakoYR7mxT69OdERLt+aocCgrztICn9X8="
+_DEFAULT_USERNAME_INDEX = "MpY6dddb+ipakoYR7mxT69OdERLt+aocCgrztICn9X8="
 _DEFAULT_SALT = base64.b64encode(b"A" * 32).decode()
 _DEFAULT_KDF_CONFIGURATION = KdfConfiguration(
     algorithm="argon2id", memory_kb=65536, iterations=3, parallelism=4
@@ -42,10 +42,10 @@ class UserIdFactory(DataclassFactory[UserId]):
     value = _DEFAULT_USER_ID
 
 
-class UsernameHashFactory(DataclassFactory[UsernameHash]):
-    """Build valid UsernameHash value objects for tests."""
+class UsernameIndexFactory(DataclassFactory[UsernameIndex]):
+    """Build valid UsernameIndex value objects for tests."""
 
-    value = _DEFAULT_USERNAME_HASH
+    value = _DEFAULT_USERNAME_INDEX
 
 
 class MasterPasswordSaltFactory(DataclassFactory[MasterPasswordSalt]):
@@ -88,7 +88,7 @@ class UserFactory(BaseFactory[User]):
 
     id = UserIdFactory
     version = AggregateVersionFactory
-    username_hash = UsernameHashFactory
+    username_index = UsernameIndexFactory
     salt = MasterPasswordSaltFactory
     authentication_verifier = AuthenticationVerifierFactory
     kdf_configuration = KdfConfigurationFactory
@@ -104,7 +104,7 @@ class UserFactory(BaseFactory[User]):
         return [
             FieldMeta.from_type(annotation=UserId, name="id"),
             FieldMeta.from_type(annotation=AggregateVersion, name="version"),
-            FieldMeta.from_type(annotation=UsernameHash, name="username_hash"),
+            FieldMeta.from_type(annotation=UsernameIndex, name="username_index"),
             FieldMeta.from_type(annotation=MasterPasswordSalt, name="salt"),
             FieldMeta.from_type(
                 annotation=AuthenticationVerifier, name="authentication_verifier"
@@ -118,7 +118,7 @@ class UserFactory(BaseFactory[User]):
         *,
         user_id: str | UUID | UserId | None = None,
         version: int | AggregateVersion | None = None,
-        username_hash: str | UsernameHash | None = None,
+        username_index: str | UsernameIndex | None = None,
         authentication_key: str | None = None,
         **kwargs: Any,
     ) -> User:
@@ -139,11 +139,11 @@ class UserFactory(BaseFactory[User]):
                 if isinstance(version, AggregateVersion)
                 else AggregateVersionFactory.build(value=version)
             )
-        if username_hash is not None:
-            kwargs["username_hash"] = (
-                username_hash
-                if isinstance(username_hash, UsernameHash)
-                else UsernameHashFactory.build(value=username_hash)
+        if username_index is not None:
+            kwargs["username_index"] = (
+                username_index
+                if isinstance(username_index, UsernameIndex)
+                else UsernameIndexFactory.build(value=username_index)
             )
         if authentication_key is not None:
             kwargs["authentication_verifier"] = derive_test_verifier(authentication_key)
@@ -154,7 +154,7 @@ def sensitive_values(user: User) -> tuple[str, ...]:
     """Return the stored values of a user that must never reach logs or messages."""
     return (
         user.authentication_verifier.value,
-        user.username_hash.value,
+        user.username_index.value,
         user.salt.value,
     )
 

@@ -17,6 +17,7 @@ from babylon.auth.domain.value_objects import (
 from .fakes import (
     FakeAuthenticationVerifierDeriver,
     FakeUnitOfWork,
+    FakeUsernameIndexer,
     StubFallbackSaltGenerator,
 )
 
@@ -52,9 +53,15 @@ def verifier_deriver() -> FakeAuthenticationVerifierDeriver:
 
 
 @pytest.fixture
+def username_indexer() -> FakeUsernameIndexer:
+    return FakeUsernameIndexer()
+
+
+@pytest.fixture
 def user_factory(
-    authentication_key: str,
+    authentication_key: str, username_indexer: FakeUsernameIndexer
 ) -> Callable[[str, str, int], User]:
+    """Build a user stored under the index of the given lookup value."""
     # A separate deriver, so the one injected in the use case only records the
     # calls made by the use case itself.
     verifier = FakeAuthenticationVerifierDeriver().derive_verifier(
@@ -64,10 +71,13 @@ def user_factory(
     def _create_user(
         username_hash: str, salt: str = "B" * 32, kdf_mem: int = 65536
     ) -> User:
+        username_index = username_indexer.compute_index(UsernameHash(username_hash))
+        # Only the use case under test may be observed calling the indexer.
+        username_indexer.calls.clear()
         return User(
             id=UserId(uuid.uuid7()),
             version=AggregateVersion(1),
-            username_hash=UsernameHash(username_hash),
+            username_index=username_index,
             salt=MasterPasswordSalt(salt),
             authentication_verifier=verifier,
             kdf_configuration=KdfConfiguration("argon2id", kdf_mem, 3, 4),
