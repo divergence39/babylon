@@ -7,6 +7,7 @@ from .kdf_configuration import DEFAULT_KDF_CONFIGURATION, KdfConfiguration
 from .master_password_salt import MasterPasswordSalt
 from .user_id import UserId
 from .username_hash import UsernameHash
+from .username_index import UsernameIndex
 
 __all__ = [
     "DEFAULT_KDF_CONFIGURATION",
@@ -17,4 +18,5 @@ __all__ = [
     "MasterPasswordSalt",
     "UserId",
     "UsernameHash",
+    "UsernameIndex",
 ]

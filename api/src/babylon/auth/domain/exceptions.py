@@ -31,6 +31,13 @@ class UsernameHashValidationError(DomainValidationError):
         super().__init__("UsernameHash", reason)
 
 
+class UsernameIndexValidationError(DomainValidationError):
+    """Raised when a UsernameIndex value object is given an invalid value."""
+
+    def __init__(self, reason: str) -> None:
+        super().__init__("UsernameIndex", reason)
+
+
 class MasterPasswordSaltValidationError(DomainValidationError):
     """Raised when a MasterPasswordSalt value object is given an invalid value."""
 
