@@ -1,3 +1,5 @@
+from dataclasses import FrozenInstanceError
+
 import pytest
 
 from babylon.auth.domain.exceptions import ServerAuthHashValidationError
@@ -38,6 +40,13 @@ class TestServerAuthHash:
     ) -> None:
         with pytest.raises(ServerAuthHashValidationError):
             ServerAuthHash(invalid_blob)
+
+    def test_server_auth_hashes_must_be_immutable(self) -> None:
+        # Validation only runs at construction: mutating the value would bypass it.
+        server_auth_hash = ServerAuthHash(_phc(65_536, 3, 4))
+
+        with pytest.raises(FrozenInstanceError):
+            server_auth_hash.value = "not-a-phc-string"
 
     @pytest.mark.parametrize(
         ("memory", "iterations", "parallelism"),

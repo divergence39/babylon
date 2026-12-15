@@ -1,3 +1,5 @@
+from dataclasses import FrozenInstanceError
+
 import pytest
 
 from babylon.auth.domain.exceptions import KdfConfigurationValidationError
@@ -62,3 +64,10 @@ class TestKdfConfiguration:
     ) -> None:
         with pytest.raises(KdfConfigurationValidationError):
             KdfConfiguration(algorithm, memory_kb, iterations, parallelism)
+
+    def test_configurations_must_be_immutable(self) -> None:
+        # Validation only runs at construction: mutating a field would bypass it.
+        configuration = KdfConfiguration("argon2id", 65536, 3, 4)
+
+        with pytest.raises(FrozenInstanceError):
+            configuration.memory_kb = 1
