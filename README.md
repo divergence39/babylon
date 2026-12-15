@@ -17,7 +17,27 @@ The codebase is organized as a monorepo to manage both the backend API and the f
 - `/docs`: Project documentation, including Architecture Decision Records (ADRs) and threat models.
 
 ## 🚦 Quickstart
-*Development environment setup and bootstrapping instructions will be documented here as the underlying infrastructure is defined.*
+Requires Docker with Compose v2.
+
+1. Create the two environment files from their templates:
+   ```sh
+   cp .env.example .env           # Postgres credentials, read by Docker Compose
+   cp api/.env.example api/.env   # API settings
+   ```
+2. Fill in the empty values (`POSTGRES_PASSWORD`, `FALLBACK_SALT_KEY`). Generate each one with:
+   ```sh
+   python -c "import secrets; print(secrets.token_urlsafe(32))"
+   ```
+   Compose and the API both refuse to start while a required value is missing.
+3. Start the stack:
+   ```sh
+   docker compose up --build
+   ```
+   Compose starts Postgres, applies the migrations, then starts the API behind Caddy. The API is served at http://localhost, with interactive docs at http://localhost/docs.
+
+Postgres reads its credentials only when its volume is first created. To apply new ones, recreate the volume with `docker compose down -v`, which deletes the stored data.
+
+For backend development and tests, see [`api/README.md`](api/README.md).
 
 ## ⚠️ Security Disclaimer & Liability
 
