@@ -32,13 +32,13 @@ class FakeUserRepository(IUserRepository):
 
     async def add(self, user: User) -> None:
         if user.id.value in self._users:
-            raise UserAlreadyExistsError(user.username_hash.value)
+            raise UserAlreadyExistsError()
         for existing_id, existing_user in self._users.items():
             if (
                 existing_user.username_hash == user.username_hash
                 and existing_id != user.id.value
             ):
-                raise UserAlreadyExistsError(user.username_hash.value)
+                raise UserAlreadyExistsError()
         self._users[user.id.value] = copy.deepcopy(user)
 
     async def update(self, user: User) -> None:
@@ -47,7 +47,7 @@ class FakeUserRepository(IUserRepository):
                 existing_user.username_hash == user.username_hash
                 and existing_id != user.id.value
             ):
-                raise UserAlreadyExistsError(user.username_hash.value)
+                raise UserAlreadyExistsError()
         existing_user = self._users[user.id.value]
         if existing_user.version.value != user.version.value - 1:
             raise UserConcurrencyError(str(user.id.value))

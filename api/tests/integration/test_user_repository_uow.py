@@ -1,5 +1,6 @@
 import asyncio
 import base64
+import traceback
 from collections.abc import Awaitable, Callable
 
 import pytest
@@ -247,10 +248,13 @@ async def test_prevent_duplicate_canonical_usernames(
         await uow.users.add(user1)
         await uow.commit()
 
-    with pytest.raises(UserAlreadyExistsError):  # noqa: PT012
+    with pytest.raises(UserAlreadyExistsError) as error_info:  # noqa: PT012
         async with uow:
             await uow.users.add(user2)
             await uow.commit()
+
+    full_traceback = "".join(traceback.format_exception(error_info.value))
+    assert username_hash not in full_traceback
 
 
 @pytest.mark.asyncio

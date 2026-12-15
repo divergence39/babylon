@@ -16,8 +16,10 @@ class UserRepositoryError(DomainError):
 class UserAlreadyExistsError(UserRepositoryError):
     """Raised when attempting to register a user with an already taken username."""
 
-    def __init__(self, username_hash: str) -> None:
-        super().__init__(f"User with username {username_hash} already exists.")
+    def __init__(self) -> None:
+        # The username-derived value stays out of the message: exception messages
+        # reach logs and tracebacks.
+        super().__init__("User with the given username already exists.")
 
 
 class UserConcurrencyError(UserRepositoryError):

@@ -46,7 +46,8 @@ class SqlAlchemyUserRepository(IUserRepository):
             await self._session.flush()
         except IntegrityError as exc:
             if _is_unique_violation(exc):
-                raise UserAlreadyExistsError(user.username_hash.value) from exc
+                # Not chained: the driver error carries the duplicate key value.
+                raise UserAlreadyExistsError() from None
             raise
         except (OperationalError, TimeoutError) as exc:
             raise DatabaseUnavailableError() from exc
@@ -78,7 +79,8 @@ class SqlAlchemyUserRepository(IUserRepository):
             await self._session.flush()
         except IntegrityError as exc:
             if _is_unique_violation(exc):
-                raise UserAlreadyExistsError(user.username_hash.value) from exc
+                # Not chained: the driver error carries the duplicate key value.
+                raise UserAlreadyExistsError() from None
             raise
         except (OperationalError, TimeoutError) as exc:
             raise DatabaseUnavailableError() from exc
