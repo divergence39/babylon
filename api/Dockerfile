@@ -24,7 +24,11 @@ ENV PATH="/app/.venv/bin:$PATH"
 # it is imported from source, as pytest and mypy already do.
 ENV PYTHONPATH=/app/src
 
-COPY . .
+# Only what the API and the migrator run: local files in the build context
+# (tests, notes, tool caches) stay out of the image.
+COPY alembic.ini ./
+COPY migrations ./migrations
+COPY src ./src
 
 # Create non-root user
 RUN useradd -m appuser && chown -R appuser:appuser /app
