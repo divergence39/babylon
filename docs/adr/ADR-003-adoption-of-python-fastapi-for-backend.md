@@ -27,4 +27,4 @@ The choice made was to proceed with Python and FastAPI.
 
 ### Negative / Risks
 * **Slow Performances**: Being an interpreted language, Python is naturally slower than compiled ones, resulting in reduced performances if compared to the other proposed options.
-* **Type Validation**: Python does not esnure authomatic data validation and if FastAPI uses pydantic, the adoption of Clean Architecture prohibits the usage of external libraries inside the inner layers, enforcing the data validation on the test side, with tools such as Mypy.
+* **Type Validation**: Python does not check types at runtime. FastAPI validates external input with Pydantic in the presentation layer, which Clean Architecture allows: Pydantic is a framework detail confined to the outermost layer. The inner layers stay free of third-party imports (ADR-002), so their invariants are enforced by plain-Python Value Objects, and type consistency across layers is checked statically with mypy in strict mode. The cost is some duplicated validation between the Pydantic schemas and the Value Objects.
