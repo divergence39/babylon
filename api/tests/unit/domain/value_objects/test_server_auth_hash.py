@@ -10,7 +10,7 @@ _ARABIC_INDIC_ZERO = chr(0x0660)
 _FULLWIDTH_ZERO = chr(0xFF10)
 
 
-class TestAuthHash:
+class TestServerAuthHash:
     @pytest.mark.parametrize(
         "valid_blob",
         [
@@ -33,7 +33,9 @@ class TestAuthHash:
             "$argon2id$v=19$m=65536$missing_parameters",
         ],
     )
-    def test_cannot_create_invalid_blob(self, invalid_blob: str) -> None:
+    def test_rejects_values_that_are_not_an_argon2id_phc_string(
+        self, invalid_blob: str
+    ) -> None:
         with pytest.raises(ServerAuthHashValidationError):
             ServerAuthHash(invalid_blob)
 

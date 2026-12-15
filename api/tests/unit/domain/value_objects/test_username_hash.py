@@ -10,34 +10,34 @@ from babylon.auth.domain.value_objects import UsernameHash
 
 class TestUsernameHash:
     @pytest.mark.parametrize(
-        "valid_user",
+        "valid_hash",
         [
             "MpY6dddb+ipakoYR7mxT69OdERLt+aocCgrztICn9X8=",
             "ziciPa56GT7tKXHt5xua255MCsQAAjsFQEQFfWcZyUU=",
         ],
     )
-    def test_create_valid_username_hash(self, valid_user: str) -> None:
-        username_hash = UsernameHash(valid_user)
+    def test_create_valid_username_hash(self, valid_hash: str) -> None:
+        username_hash = UsernameHash(valid_hash)
 
-        assert username_hash.value == valid_user
+        assert username_hash.value == valid_hash
 
     @pytest.mark.parametrize(
-        "invalid_name",
+        "invalid_hash",
         [
             "",  # empty
-            None,
-            "ab",  # Too Short (length 2)
-            "invalid@name!",  # Invalid characters
-            "alice in wonderlan",  # No whitespaces
-            "a" * 33,  # Too Long (length 33)
-            "Spike_Spiegel",  # Not hashed
+            None,  # not a string
+            "ab",  # too short
+            "invalid@name!",  # too short, not Base64
+            "alice in wonderlan",  # too short, contains spaces
+            "a" * 33,  # too short, no padding
+            "Spike_Spiegel",  # a plain username instead of its hash
         ],
     )
     def test_cannot_create_invalid_username_hash(
-        self, invalid_name: str | None
+        self, invalid_hash: str | None
     ) -> None:
         with pytest.raises(UsernameHashValidationError):
-            UsernameHash(cast(str, invalid_name))
+            UsernameHash(cast(str, invalid_hash))
 
     def test_accepts_the_base64_encoding_of_a_sha256_digest(self) -> None:
         digest = base64.b64encode(hashlib.sha256(b"spike.spiegel").digest()).decode()
@@ -67,13 +67,13 @@ class TestUsernameHash:
             UsernameHash(invalid_hash)
 
     def test_username_hashes_are_equatable(self) -> None:
-        user1 = UsernameHash("MpY6dddb+ipakoYR7mxT69OdERLt+aocCgrztICn9X8=")
-        user2 = UsernameHash("MpY6dddb+ipakoYR7mxT69OdERLt+aocCgrztICn9X8=")
+        first = UsernameHash("MpY6dddb+ipakoYR7mxT69OdERLt+aocCgrztICn9X8=")
+        second = UsernameHash("MpY6dddb+ipakoYR7mxT69OdERLt+aocCgrztICn9X8=")
 
-        assert user1 == user2
+        assert first == second
 
     def test_username_hashes_must_be_immutable(self) -> None:
-        username = UsernameHash("MpY6dddb+ipakoYR7mxT69OdERLt+aocCgrztICn9X8=")
+        username_hash = UsernameHash("MpY6dddb+ipakoYR7mxT69OdERLt+aocCgrztICn9X8=")
 
         with pytest.raises((AttributeError, UsernameHashValidationError)):
-            username.value = "ziciPa56GT7tKXHt5xua255MCsQAAjsFQEQFfWcZyUU="
+            username_hash.value = "ziciPa56GT7tKXHt5xua255MCsQAAjsFQEQFfWcZyUU="

@@ -11,7 +11,7 @@ class TestMasterPasswordSalt:
     @pytest.mark.parametrize(
         "valid_salt",
         [
-            "a" * 32,  # Assuming 32-byte hex or base64 representation
+            "a" * 32,  # the minimum length
             "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/",
             "b" * 64,
         ],
