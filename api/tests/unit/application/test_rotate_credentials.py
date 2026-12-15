@@ -9,7 +9,10 @@ from babylon.auth.application.rotate_credentials import (
     RotateCredentials,
     RotateCredentialsCommandDTO,
 )
-from babylon.auth.domain.exceptions import InvalidCredentialsError
+from babylon.auth.domain.exceptions import (
+    AuthenticationKeyValidationError,
+    InvalidCredentialsError,
+)
 from babylon.auth.domain.value_objects import AuthenticationKey
 
 USERNAME_HASH = "MpY6dddb+ipakoYR7mxT69OdERLt+aocCgrztICn9X8="
@@ -92,3 +95,22 @@ class TestRotateCredentials:
             await use_case(_command(existing_user.id.value, stored_verifier))
 
         assert not uow.committed
+
+    @pytest.mark.parametrize(
+        "key_field", ["current_authentication_key", "new_authentication_key"]
+    )
+    async def test_a_malformed_key_is_rejected_before_looking_up_the_user(
+        self, uow, verifier_deriver, existing_user, authentication_key, key_field
+    ):
+        # A validation error raised after the lookup would reveal who exists.
+        use_case = RotateCredentials(uow, verifier_deriver)
+        keys = {
+            "current_authentication_key": authentication_key,
+            key_field: "$argon2id$v=19$m=65536,t=3,p=4$c29tZXNhbHQ$YQ",
+        }
+        command = _command(existing_user.id.value, **keys)
+
+        with pytest.raises(AuthenticationKeyValidationError):
+            await use_case(command)
+
+        assert not uow.rolled_back
