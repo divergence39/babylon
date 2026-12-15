@@ -33,6 +33,6 @@ class UsernameHash:
 
         if not USERNAME_HASH_PATTERN.fullmatch(self.value):
             raise UsernameHashValidationError(
-                reason=f"must be the Base64 encoding of a SHA-256 digest "
+                reason=f"must be the canonical Base64 encoding of a SHA-256 digest "
                 f"({HASHED_USERNAME_LENGTH} characters, one trailing '=')."
             )
