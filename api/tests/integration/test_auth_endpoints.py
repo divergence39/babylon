@@ -35,8 +35,8 @@ from babylon.main import app
 
 from .factories import UserFactory, sensitive_values
 
-UNKNOWN_USERNAME_HASH = "a" * 43 + "="
-OTHER_UNKNOWN_USERNAME_HASH = "b" * 43 + "="
+UNKNOWN_USERNAME_HASH = "a" * 42 + "A="
+OTHER_UNKNOWN_USERNAME_HASH = "b" * 42 + "A="
 TEST_FALLBACK_SALT_KEY = b"k" * 32
 # Well-formed apart from their size: only a length limit can reject them.
 OVERSIZED_SALT = "a" * 10_000
@@ -184,7 +184,7 @@ def create_registered_user(
 def _valid_register_payload(**overrides: Any) -> dict[str, Any]:
     """Provide a valid payload for registering a user."""
     return {
-        "username_hash": "a" * 43 + "=",
+        "username_hash": "a" * 42 + "A=",
         "server_auth_hash": "$argon2id$v=19$m=65536,t=3,p=4$c29tZXNhbHQ$YQ",
         "salt": "a" * 32,
         "kdf_memory_kb": 65536,
@@ -390,7 +390,7 @@ class TestLogin:
         """Test the /auth/login endpoint with a non-existent user."""
 
         request_data = LoginRequest(
-            username_hash="a" * 43 + "=",
+            username_hash="a" * 42 + "A=",
             server_auth_hash="$argon2id$v=19$m=65536,t=3,p=4$c29tZXNhbHQ$YQ",
         )
 
@@ -436,9 +436,9 @@ class TestLogin:
                 "username_hash": "",
                 "server_auth_hash": "$argon2id$v=19$m=65536,t=3,p=4$c29tZXNhbHQ$YQ",
             },
-            {"username_hash": "a" * 43 + "=", "server_auth_hash": ""},
+            {"username_hash": "a" * 42 + "A=", "server_auth_hash": ""},
             {
-                "username_hash": "a" * 43 + "=",
+                "username_hash": "a" * 42 + "A=",
                 "server_auth_hash": OVERSIZED_AUTH_HASH,
             },
         ],
@@ -903,12 +903,12 @@ class TestDatabaseUnavailable:
     @pytest.mark.parametrize(
         ("method", "path", "payload"),
         [
-            ("POST", "/auth/login-options", {"username_hash": "a" * 43 + "="}),
+            ("POST", "/auth/login-options", {"username_hash": "a" * 42 + "A="}),
             (
                 "POST",
                 "/auth/login",
                 {
-                    "username_hash": "a" * 43 + "=",
+                    "username_hash": "a" * 42 + "A=",
                     "server_auth_hash": "$argon2id$v=19$m=65536,t=3,p=4$c29tZXNhbHQ$YQ",
                 },
             ),

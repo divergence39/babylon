@@ -60,6 +60,7 @@ class TestUsernameHashField:
         [
             "!" * 44,  # right length, not Base64
             "a" * 44,  # Base64 alphabet but no padding
+            "MpY6dddb+ipakoYR7mxT69OdERLt+aocCgrztICn9X9=",  # non-canonical Base64
         ],
     )
     def test_rejects_a_value_that_is_not_a_base64_sha256_digest(

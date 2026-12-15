@@ -55,6 +55,9 @@ class TestUsernameHash:
             "a" * 20 + "=" + "a" * 23,  # padding in the middle
             "MpY6dddb-ipakoYR7mxT69OdERLt_aocCgrztICn9X8=",  # URL-safe alphabet
             "MpY6dddb+ipakoYR7mxT69OdERLt+aocCgrztICn9X8=\n",  # trailing newline
+            # Decodes to the same digest as the valid "...n9X8=" but sets the
+            # two unused bits of the last character, so it is not canonical.
+            "MpY6dddb+ipakoYR7mxT69OdERLt+aocCgrztICn9X9=",
         ],
     )
     def test_rejects_values_that_are_not_a_base64_sha256_digest(

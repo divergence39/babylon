@@ -8,9 +8,13 @@ from babylon.auth.domain.exceptions import UsernameHashValidationError
 
 HASHED_USERNAME_LENGTH: Final[int] = 44  # Length of a SHA-256 hash in base64 encoding
 
-# 32 bytes encode to 43 Base64 characters plus exactly one padding character.
-# Anchored because Pydantic applies it without fullmatch semantics.
-USERNAME_HASH_PATTERN: Final = re.compile(r"^[A-Za-z0-9+/]{43}=$")
+# 32 bytes encode to 43 Base64 characters plus one padding character. The 43rd
+# character carries only 4 data bits: its 2 unused bits must be zero, which
+# leaves a single canonical encoding per digest, so one user has one key.
+# `^...$` keeps the OpenAPI pattern meaningful under Pydantic's search
+# semantics, but `$` also tolerates a trailing "\n": fullmatch in the value
+# object stays the authoritative check.
+USERNAME_HASH_PATTERN: Final = re.compile(r"^[A-Za-z0-9+/]{42}[AEIMQUYcgkosw048]=$")
 
 
 @dataclass(frozen=True)
