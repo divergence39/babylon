@@ -35,8 +35,9 @@ class HmacAuthenticationVerifierDeriver(IAuthenticationVerifierDeriver):
         Returns:
             The HMAC-SHA256 of the 32 decoded key bytes, Base64 encoded.
         """
-        # The decoded key is a raw secret: keep it in a buffer we can wipe.
-        # The str it comes from is immutable and outlives this call.
+        # Best effort only: the Base64 str already holds the key and b64decode
+        # returns an immutable bytes copy, neither of which can be wiped. The
+        # bytearray only limits the lifetime of the copy this method controls.
         key_bytes = bytearray(base64.b64decode(authentication_key.value, validate=True))
         try:
             digest = hmac.new(self._pepper, key_bytes, hashlib.sha256).digest()
