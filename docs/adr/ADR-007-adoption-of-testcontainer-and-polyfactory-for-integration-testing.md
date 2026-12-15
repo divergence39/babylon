@@ -4,7 +4,7 @@
 Accepted
 
 ## Context
-To ensure the reliability of the persistence layer, integration tests must execute against a real PostgreSQL instance. The initial approach was for the test suite to orchestrate an ephemeral database by invoking docker-compose via Python's subprocess module. While functional, this approach proved brittle: it lacked programmatic control over the container lifecycle, relied on static port bindings (which can cause collisions in parallel CI pipelines), and made error handling difficult. Furthermore, the test data factories relied on hardcoded strings and UUIDs, making the tests rigid and vulnerable to overfitting. A robust, programmatic approach to both infrastructure orchestration and data mocking is required.
+To ensure the reliability of the persistence layer, integration tests must execute against a real PostgreSQL instance. The initial approach was for the test suite to orchestrate an ephemeral database by invoking docker-compose via Python's subprocess module. While functional, this approach proved brittle: it lacked programmatic control over the container lifecycle, relied on static port bindings (which can cause collisions in parallel CI pipelines), and made error handling difficult. Furthermore, test data was assembled by hand in each test, duplicating valid values and breaking whenever a domain entity signature changed. A robust, programmatic approach to both infrastructure orchestration and data mocking is required.
 
 ## Considered Options
 ### Container Orchestration
@@ -20,14 +20,17 @@ To ensure the reliability of the persistence layer, integration tests must execu
 ## Decision
 The solution chosen is to adopt Testcontainers for database orchestration and Polyfactory for test data generation in babylon integration test suite.
 - testcontainers.postgres.PostgresContainer will replace docker-compose in the conftest.py setup, spinning up an ephemeral database and exposing a dynamically generated DATABASE_URL to the test suite.
-- polyfactory will be used to create a UserFactory that dynamically generates User domain entities and their nested Value Objects (UserId, Username, MasterPasswordSalt, etc.) with randomized but type-safe data.
+- polyfactory will be used to create a UserFactory that builds User domain entities and their nested Value Objects (UserId, UsernameHash, MasterPasswordSalt, etc.) from a single set of valid, fixed defaults, which each test overrides only where it matters.
+- Randomized generation is deliberately not used. Tests must be deterministic, so a failure can be reproduced, and the Value Objects accept only canonical formats (canonical Base64, bounded KDF parameters) that random strings would almost never satisfy. Edge cases are covered by explicit unit tests on each Value Object instead.
 
 ## Consequences
 ### Positive
 * **Total Isolation & Parallelization**: Dynamic port binding means multiple test suites or CI runners can operate simultaneously on the same host without port conflicts.
 * **Resilience**: Testcontainers guarantees container teardown even if the Python test process crashes, preventing resource leaks (zombie containers).
-* **Fuzz Testing Capability**: Polyfactory's randomized generation acts as a light form of fuzz testing, potentially exposing edge-case validation errors that hardcoded fixtures would mask.
+* **Single Source of Valid Data**: valid test values live in one place, so a change to an entity signature or a validation rule is fixed once, not in every test.
+* **Reproducibility**: fixed defaults make every run identical, so a failing test fails the same way on every machine and in CI.
 
 ### Negative / Risks
 * **Dependency Overhead**: Introduces two additional heavy dependencies (testcontainers, polyfactory) to the dev dependency tree.
+* **No Fuzzing**: fixed defaults do not explore unexpected inputs; that coverage depends on the explicit Value Object tests.
 * **Learning Curve**: Polyfactory requires custom configuration hooks to properly instantiate complex Domain-Driven Design (DDD) Value Objects that have strict validation rules.
