@@ -45,6 +45,20 @@ class ServerAuthHashValidationError(DomainValidationError):
         super().__init__("ServerAuthHash", reason)
 
 
+class AuthenticationKeyValidationError(DomainValidationError):
+    """Raised when an AuthenticationKey value object is given an invalid value."""
+
+    def __init__(self, reason: str) -> None:
+        super().__init__("AuthenticationKey", reason)
+
+
+class AuthenticationVerifierValidationError(DomainValidationError):
+    """Raised when an AuthenticationVerifier value object is given an invalid value."""
+
+    def __init__(self, reason: str) -> None:
+        super().__init__("AuthenticationVerifier", reason)
+
+
 class KdfConfigurationValidationError(DomainValidationError):
     """Raised when a KdfConfiguration value object is given an invalid value."""
 
