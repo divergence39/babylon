@@ -1,5 +1,6 @@
 import base64
 import hashlib
+from dataclasses import FrozenInstanceError
 from typing import cast
 
 import pytest
@@ -75,5 +76,5 @@ class TestUsernameHash:
     def test_username_hashes_must_be_immutable(self) -> None:
         username_hash = UsernameHash("MpY6dddb+ipakoYR7mxT69OdERLt+aocCgrztICn9X8=")
 
-        with pytest.raises((AttributeError, UsernameHashValidationError)):
+        with pytest.raises(FrozenInstanceError):
             username_hash.value = "ziciPa56GT7tKXHt5xua255MCsQAAjsFQEQFfWcZyUU="
