@@ -51,7 +51,9 @@ services:
     networks:
       - app-network
     volumes:
-      - postgres_data:/var/lib/postgresql/data
+      # Postgres 18 images keep PGDATA under /var/lib/postgresql/<major>/:
+      # mounting /var/lib/postgresql/data would leave the data in an anonymous volume.
+      - postgres_data:/var/lib/postgresql
 
   proxy:
     image: caddy:2-alpine
