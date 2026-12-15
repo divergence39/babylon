@@ -120,7 +120,7 @@ Not specified in this version. The Encryption Key is the root of every vault key
 verifier = HMAC-SHA256(auth_pepper, Authentication Key)
 ```
 
-The input is the 32 decoded bytes of the key, sent in the API field `authentication_key`. The output is stored Base64-encoded. The server computes the verifier at registration and rotation and stores it. At login it recomputes the verifier from the received key and compares it with the stored one in constant time (`secrets.compare_digest`). The server never stores or logs the Authentication Key, and keeps its raw bytes in a `bytearray` that it zeroes after use (ADR-010).
+The input is the 32 decoded bytes of the key, sent in the API field `authentication_key`. The output is stored Base64-encoded. The server computes the verifier at registration and rotation and stores it. At login it recomputes the verifier from the received key and compares it with the stored one in constant time (`secrets.compare_digest`). The server never stores or logs the Authentication Key. It decodes the key into a `bytearray` and zeroes it after use. This is best effort only: the Base64 text received and the intermediate decoded copy are immutable and cannot be wiped (ADR-010).
 
 ### 5.2 Unknown users
 
@@ -136,11 +136,13 @@ together with the default KDF parameters of §4.2. The decoy is stable for the s
 
 | Secret | Environment variable | Used in | Requirement |
 |---|---|---|---|
-| `username_pepper` | `USERNAME_PEPPER` | §3.3 | at least 32 random bytes |
-| `auth_pepper` | `AUTH_PEPPER` | §5.1 | at least 32 random bytes |
-| `fallback_salt_key` | `FALLBACK_SALT_KEY` | §5.2 | at least 32 random bytes |
+| `username_pepper` | `USERNAME_PEPPER` | §3.3 | at least 32 random characters |
+| `auth_pepper` | `AUTH_PEPPER` | §5.1 | at least 32 random characters |
+| `fallback_salt_key` | `FALLBACK_SALT_KEY` | §5.2 | at least 32 random characters |
 
-The three secrets are independent: one leaking does not weaken the others. They are read from the environment and never committed, logged or stored in the database. The API refuses to start if any of them is missing or too short.
+Each secret is the UTF-8 encoding of its environment value, which must be at least 32 characters of random text, for example generated with `secrets.token_urlsafe(32)`.
+
+The three secrets are independent: one leaking does not weaken the others, and the API refuses to start if two of them are equal. They are read from the environment and never committed, logged or stored in the database. The API refuses to start if any of them is missing or too short.
 
 This version does not support rotating them:
 - rotating `username_pepper` or `auth_pepper` invalidates every stored index or verifier;
@@ -153,7 +155,7 @@ This version does not support rotating them:
 | Registration | lookup value, `kdf_salt`, KDF parameters, Authentication Key | computes index and verifier, stores them with the salt and parameters |
 | Login options | lookup value | computes the index; returns the stored salt and parameters, or the §5.2 decoy |
 | Login | lookup value, Authentication Key | computes index and verifier, looks up the user, compares in constant time |
-| Credential rotation | lookup value, current Authentication Key, new `kdf_salt`, new KDF parameters, new Authentication Key | verifies the current key as in login, then replaces salt, parameters and verifier |
+| Credential rotation | user id (returned by login), current Authentication Key, new `kdf_salt`, new KDF parameters, new Authentication Key | computes both verifiers, looks up the user by id, verifies the current key as in login, then replaces salt, parameters and verifier; the username index does not change |
 
 ## 8. Security properties
 
