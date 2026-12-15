@@ -30,7 +30,7 @@ def _command(authentication_key: str, **overrides: Any) -> RegisterUserCommandDT
 
 
 class TestRegisterUser:
-    async def test_register_user_happy_path(
+    async def test_registered_user_is_stored_under_the_index_of_the_lookup_value(
         self, uow, verifier_deriver, username_indexer, authentication_key
     ):
         use_case = RegisterUser(uow, verifier_deriver, username_indexer)
@@ -44,18 +44,6 @@ class TestRegisterUser:
         )
         assert user is not None
         assert user.id.value == response.user_id
-
-    async def test_stores_the_index_of_the_lookup_value_and_not_the_lookup_value(
-        self, uow, verifier_deriver, username_indexer, authentication_key
-    ):
-        use_case = RegisterUser(uow, verifier_deriver, username_indexer)
-
-        await use_case(_command(authentication_key))
-
-        user = await uow.users.find_by_username_index(
-            username_indexer.compute_index(UsernameHash(USERNAME_HASH))
-        )
-        assert user is not None
         assert user.username_index.value != USERNAME_HASH
 
     async def test_stores_the_verifier_of_the_key_and_not_the_key(
