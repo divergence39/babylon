@@ -7,6 +7,9 @@ from typing import Final
 from babylon.auth.domain.exceptions import MasterPasswordSaltValidationError
 
 MIN_SALT_LENGTH: Final[int] = 32
+# Generous upper bound (a 32-byte salt is 44 characters): it only stops unbounded
+# input; the exact salt length is left to the cryptographic specification (#36).
+MAX_SALT_LENGTH: Final[int] = 128
 BASE64_PATTERN: Final = re.compile(r"^[A-Za-z0-9+/]+={0,2}$")
 
 
@@ -27,6 +30,11 @@ class MasterPasswordSalt:
         if len(self.value) < MIN_SALT_LENGTH:
             raise MasterPasswordSaltValidationError(
                 reason=f"must have at least {MIN_SALT_LENGTH} characters.",
+            )
+
+        if len(self.value) > MAX_SALT_LENGTH:
+            raise MasterPasswordSaltValidationError(
+                reason=f"must have at most {MAX_SALT_LENGTH} characters.",
             )
 
         if not BASE64_PATTERN.fullmatch(self.value) or len(self.value) % 4 != 0:

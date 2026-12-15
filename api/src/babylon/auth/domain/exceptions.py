@@ -24,11 +24,11 @@ class UserIdValidationError(DomainValidationError):
         super().__init__("UserId", reason)
 
 
-class UsernameValidationError(DomainValidationError):
-    """Raised when a Username value object is given an invalid value."""
+class UsernameHashValidationError(DomainValidationError):
+    """Raised when a UsernameHash value object is given an invalid value."""
 
     def __init__(self, reason: str) -> None:
-        super().__init__("Username", reason)
+        super().__init__("UsernameHash", reason)
 
 
 class MasterPasswordSaltValidationError(DomainValidationError):

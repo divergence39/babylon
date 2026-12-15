@@ -5,7 +5,7 @@ from .kdf_configuration import DEFAULT_KDF_CONFIGURATION, KdfConfiguration
 from .master_password_salt import MasterPasswordSalt
 from .server_auth_hash import ServerAuthHash
 from .user_id import UserId
-from .username import UsernameHash
+from .username_hash import UsernameHash
 
 __all__ = [
     "DEFAULT_KDF_CONFIGURATION",

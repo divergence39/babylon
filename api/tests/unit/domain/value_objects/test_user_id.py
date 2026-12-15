@@ -1,4 +1,5 @@
 import uuid
+from dataclasses import FrozenInstanceError
 from typing import cast
 
 import pytest
@@ -41,5 +42,5 @@ class TestUserId:
     def test_user_ids_must_be_immutable(self) -> None:
         user_id = UserId(uuid.uuid7())
 
-        with pytest.raises((AttributeError, UserIdValidationError)):
+        with pytest.raises(FrozenInstanceError):
             user_id.value = uuid.uuid7()

@@ -7,9 +7,19 @@ from typing import Final
 
 from babylon.auth.domain.exceptions import ServerAuthHashValidationError
 
+# Explicit ASCII classes: `\d` also matches non-ASCII decimal digits, which pass
+# int() conversion but make hmac.compare_digest raise TypeError. No leading
+# zeros, as the PHC format requires, so each cost has one spelling (zero itself
+# is below every minimum). The digit count is bounded by
+# MAX_SERVER_AUTH_HASH_LENGTH, checked before this pattern and int().
 ARGON2ID_PATTERN: Final = re.compile(
-    r"^\$argon2id\$v=19\$m=(?P<m>\d+),t=(?P<t>\d+),p=(?P<p>\d+)\$[A-Za-z0-9+/=_-]+\$[A-Za-z0-9+/=_-]+$"
+    r"^\$argon2id\$v=19\$m=(?P<m>[1-9][0-9]*),t=(?P<t>[1-9][0-9]*),p=(?P<p>[1-9][0-9]*)"
+    r"\$[A-Za-z0-9+/=_-]+\$[A-Za-z0-9+/=_-]+$"
 )
+
+# A PHC string with a 32-byte hash needs about 100 characters: the limit only
+# stops unbounded input from being stored or compared.
+MAX_SERVER_AUTH_HASH_LENGTH: Final[int] = 256
 
 # DoS Protection Bounds
 _MIN_MEMORY_COST: Final[int] = 16_384
@@ -33,6 +43,11 @@ class ServerAuthHash:
     def __post_init__(self) -> None:
         if not isinstance(self.value, str):
             raise ServerAuthHashValidationError(reason="must be a string.")
+
+        if len(self.value) > MAX_SERVER_AUTH_HASH_LENGTH:
+            raise ServerAuthHashValidationError(
+                reason=f"must have at most {MAX_SERVER_AUTH_HASH_LENGTH} characters."
+            )
 
         match = ARGON2ID_PATTERN.fullmatch(self.value)
         if not match:

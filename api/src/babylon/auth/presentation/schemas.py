@@ -15,10 +15,17 @@ from babylon.auth.domain.value_objects.kdf_configuration import (
 )
 from babylon.auth.domain.value_objects.master_password_salt import (
     BASE64_PATTERN,
+    MAX_SALT_LENGTH,
     MIN_SALT_LENGTH,
 )
-from babylon.auth.domain.value_objects.server_auth_hash import ARGON2ID_PATTERN
-from babylon.auth.domain.value_objects.username import HASHED_USERNAME_LENGTH
+from babylon.auth.domain.value_objects.server_auth_hash import (
+    ARGON2ID_PATTERN,
+    MAX_SERVER_AUTH_HASH_LENGTH,
+)
+from babylon.auth.domain.value_objects.username_hash import (
+    HASHED_USERNAME_LENGTH,
+    USERNAME_HASH_PATTERN,
+)
 
 
 class LoginOptionsRequest(BaseModel):
@@ -30,6 +37,7 @@ class LoginOptionsRequest(BaseModel):
             description="User hash for identification",
             min_length=HASHED_USERNAME_LENGTH,
             max_length=HASHED_USERNAME_LENGTH,
+            pattern=USERNAME_HASH_PATTERN,
         ),
     ]
 
@@ -54,12 +62,14 @@ class RegisterUserRequest(BaseModel):
             description="User hash used for identification",
             min_length=HASHED_USERNAME_LENGTH,
             max_length=HASHED_USERNAME_LENGTH,
+            pattern=USERNAME_HASH_PATTERN,
         ),
     ]
     server_auth_hash: Annotated[
         str,
         Field(
             description="Server stored hash (used for authentication)",
+            max_length=MAX_SERVER_AUTH_HASH_LENGTH,
             pattern=ARGON2ID_PATTERN,
         ),
     ]
@@ -68,6 +78,7 @@ class RegisterUserRequest(BaseModel):
         Field(
             description="Salt used for the authentication KDF",
             min_length=MIN_SALT_LENGTH,
+            max_length=MAX_SALT_LENGTH,
             pattern=BASE64_PATTERN,
         ),
     ]
@@ -112,6 +123,7 @@ class RotateCredentialsRequest(BaseModel):
         str,
         Field(
             description="Current server authentication hash (used for authentication)",
+            max_length=MAX_SERVER_AUTH_HASH_LENGTH,
             pattern=ARGON2ID_PATTERN,
         ),
     ]
@@ -119,6 +131,7 @@ class RotateCredentialsRequest(BaseModel):
         str,
         Field(
             description="New server stored hash (used for authentication)",
+            max_length=MAX_SERVER_AUTH_HASH_LENGTH,
             pattern=ARGON2ID_PATTERN,
         ),
     ]
@@ -127,6 +140,7 @@ class RotateCredentialsRequest(BaseModel):
         Field(
             description="New salt used for the authentication KDF",
             min_length=MIN_SALT_LENGTH,
+            max_length=MAX_SALT_LENGTH,
             pattern=BASE64_PATTERN,
         ),
     ]
@@ -165,12 +179,14 @@ class LoginRequest(BaseModel):
             description="User hash used for identification",
             min_length=HASHED_USERNAME_LENGTH,
             max_length=HASHED_USERNAME_LENGTH,
+            pattern=USERNAME_HASH_PATTERN,
         ),
     ]
     server_auth_hash: Annotated[
         str,
         Field(
             description="Server stored hash (used for authentication)",
+            max_length=MAX_SERVER_AUTH_HASH_LENGTH,
             pattern=ARGON2ID_PATTERN,
         ),
     ]
