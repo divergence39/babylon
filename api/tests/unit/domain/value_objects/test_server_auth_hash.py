@@ -96,21 +96,30 @@ class TestAuthHash:
         with pytest.raises(ServerAuthHashValidationError):
             ServerAuthHash(oversized_hash)
 
-    def test_rejects_a_5000_digit_cost_before_converting_it_to_an_integer(self) -> None:
+    def test_a_5000_digit_cost_fails_as_a_domain_error(self) -> None:
         # Python refuses to convert integers longer than 4300 digits with a
-        # ValueError, which must not escape as a non-domain error. The overall
-        # length cap rejects this input before the digit cap is even reached.
+        # ValueError, which must not escape as a non-domain error.
         oversized_memory = "9" * 5_000
         blob = f"$argon2id$v=19$m={oversized_memory},t=3,p=4$c29tZXNhbHQ$YQ"
 
         with pytest.raises(ServerAuthHashValidationError):
             ServerAuthHash(blob)
 
-    def test_rejects_a_cost_padded_with_leading_zeros_beyond_ten_digits(self) -> None:
-        # Short enough to pass the length cap and numerically in range, so only
-        # the digit cap of the pattern can reject it.
-        padded_memory = "0" * 20 + "65536"
-        blob = f"$argon2id$v=19$m={padded_memory},t=3,p=4$c29tZXNhbHQ$YQ"
+    @pytest.mark.parametrize(
+        ("parameter", "padded_value"),
+        [("m", "065536"), ("m", "0" * 20 + "65536"), ("t", "03"), ("p", "04")],
+    )
+    def test_rejects_a_cost_with_leading_zeros(
+        self, parameter: str, padded_value: str
+    ) -> None:
+        # Numerically in range, but a second spelling of the same cost: only
+        # the canonical decimal form is accepted.
+        parameters = {"m": "65536", "t": "3", "p": "4"}
+        parameters[parameter] = padded_value
+        blob = (
+            f"$argon2id$v=19$m={parameters['m']},t={parameters['t']},"
+            f"p={parameters['p']}$c29tZXNhbHQ$YQ"
+        )
 
         with pytest.raises(ServerAuthHashValidationError):
             ServerAuthHash(blob)

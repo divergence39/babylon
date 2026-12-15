@@ -7,12 +7,13 @@ from typing import Final
 
 from babylon.auth.domain.exceptions import ServerAuthHashValidationError
 
-# Explicit [0-9] classes: `\d` also matches non-ASCII decimal digits, which pass
-# int() conversion but make hmac.compare_digest raise TypeError. Each cost
-# parameter is also capped at 10 digits so the pattern alone keeps int() far
-# from Python's integer-string conversion limit, whatever the caller checks first.
+# Explicit ASCII classes: `\d` also matches non-ASCII decimal digits, which pass
+# int() conversion but make hmac.compare_digest raise TypeError. No leading
+# zeros, as the PHC format requires, so each cost has one spelling (zero itself
+# is below every minimum). The digit count is bounded by
+# MAX_SERVER_AUTH_HASH_LENGTH, checked before this pattern and int().
 ARGON2ID_PATTERN: Final = re.compile(
-    r"^\$argon2id\$v=19\$m=(?P<m>[0-9]{1,10}),t=(?P<t>[0-9]{1,10}),p=(?P<p>[0-9]{1,10})"
+    r"^\$argon2id\$v=19\$m=(?P<m>[1-9][0-9]*),t=(?P<t>[1-9][0-9]*),p=(?P<p>[1-9][0-9]*)"
     r"\$[A-Za-z0-9+/=_-]+\$[A-Za-z0-9+/=_-]+$"
 )
 
