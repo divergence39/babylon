@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Any
+from typing import Any, Final
 from uuid import UUID
 
 from sqlalchemy import (
@@ -24,7 +24,7 @@ from sqlalchemy.orm import Mapped, declared_attr, mapped_column
 from babylon.auth.domain.value_objects.canonical_base64 import BASE64_32_BYTES_LENGTH
 from babylon.shared.infrastructure.database.base import Base
 
-USERNAME_INDEX_CONSTRAINT = "uq_users_username_index"
+USERNAME_INDEX_CONSTRAINT: Final[str] = "uq_users_username_index"
 
 
 class UserModel(Base):
