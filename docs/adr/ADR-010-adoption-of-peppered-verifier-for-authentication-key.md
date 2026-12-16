@@ -25,6 +25,7 @@ The server will store a peppered verifier of the Authentication Key. The exact e
 - On login, the server recomputes the verifier from the received key and compares it with the stored one in constant time.
 - `auth_pepper` is a dedicated server secret of at least 32 characters from a cryptographically secure random source, read from the environment, generated independently of every other server secret, never stored in the database.
 - The server treats the received Authentication Key and the stored verifier as distinct values that are never interchangeable.
+- This refines **ADR-001**: its rule that the client never sends derived keys applies to keys able to decrypt vault data. The Authentication Key is sent by design since ADR-006 and cannot decrypt the vault.
 
 ## Consequences
 ### Positive
