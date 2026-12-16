@@ -99,12 +99,8 @@ def _insert_placeholder_user(database_url: str) -> None:
     _run_sql(database_url, f"INSERT INTO users ({names}) VALUES ({values})")  # noqa: S608
 
 
-def test_verifier_migration_resets_users_and_replaces_the_auth_hash_column(
-    alembic_config: Config, test_database_url: str
-) -> None:
-    """ADR-010: stored PHC strings cannot become verifiers, so users are reset."""
-    # Derived, not hardcoded: the test keeps covering the migration if it is
-    # renumbered behind another one.
+def _revision_before_verifier_migration(alembic_config: Config) -> str:
+    """Derive, not hardcode, the parent: the migration may be renumbered later."""
     previous_revision = (
         ScriptDirectory
         .from_config(alembic_config)
@@ -112,20 +108,60 @@ def test_verifier_migration_resets_users_and_replaces_the_auth_hash_column(
         .down_revision
     )
     assert isinstance(previous_revision, str), "expected a single parent revision"
-    command.downgrade(alembic_config, previous_revision)
+    return previous_revision
+
+
+def _count_users(database_url: str) -> int:
+    return int(_run_sql(database_url, "SELECT count(*) FROM users")[0][0])
+
+
+def _credential_columns(database_url: str) -> list[Any]:
+    """Describe the credential columns the verifier migration swaps."""
+    return _run_sql(
+        database_url,
+        "SELECT column_name, character_maximum_length, is_nullable "
+        "FROM information_schema.columns WHERE table_name = 'users' "
+        "AND column_name IN ('server_auth_hash', 'authentication_verifier')",
+    )
+
+
+def test_verifier_migration_resets_users_and_replaces_the_auth_hash_column(
+    alembic_config: Config, test_database_url: str
+) -> None:
+    """ADR-010: stored PHC strings cannot become verifiers, so users are reset."""
+    command.downgrade(
+        alembic_config, _revision_before_verifier_migration(alembic_config)
+    )
     try:
         _insert_placeholder_user(test_database_url)
-        assert _run_sql(test_database_url, "SELECT count(*) FROM users") == [(1,)]
+        assert _count_users(test_database_url) == 1
 
         command.upgrade(alembic_config, _VERIFIER_REVISION)
 
-        assert _run_sql(test_database_url, "SELECT count(*) FROM users") == [(0,)]
-        columns = _run_sql(
-            test_database_url,
-            "SELECT column_name, character_maximum_length, is_nullable "
-            "FROM information_schema.columns WHERE table_name = 'users' "
-            "AND column_name IN ('server_auth_hash', 'authentication_verifier')",
+        assert _count_users(test_database_url) == 0
+        assert _credential_columns(test_database_url) == [
+            ("authentication_verifier", 44, "NO")
+        ]
+    finally:
+        command.upgrade(alembic_config, "head")
+
+
+def test_verifier_migration_downgrade_resets_users_and_restores_the_auth_hash(
+    alembic_config: Config, test_database_url: str
+) -> None:
+    """Verifiers cannot become PHC strings either, so the downgrade resets too."""
+    command.downgrade(alembic_config, _VERIFIER_REVISION)
+    try:
+        _insert_placeholder_user(test_database_url)
+        assert _count_users(test_database_url) == 1
+
+        command.downgrade(
+            alembic_config, _revision_before_verifier_migration(alembic_config)
         )
-        assert columns == [("authentication_verifier", 44, "NO")]
+
+        assert _count_users(test_database_url) == 0
+        assert _credential_columns(test_database_url) == [
+            ("server_auth_hash", None, "NO")
+        ]
     finally:
         command.upgrade(alembic_config, "head")
