@@ -181,13 +181,12 @@ def _is_username_index_violation(error: IntegrityError) -> bool:
     if error.orig is None:
         return False
 
-    sqlstate = getattr(error.orig, "sqlstate", None) or getattr(
-        error.orig, "pgcode", None
-    )
-    if sqlstate != _UNIQUE_VIOLATION_CODE:
+    # Both attributes rely on asyncpg, the only driver the project uses:
+    # SQLAlchemy's adapter exposes the SQLSTATE and chains the original asyncpg
+    # exception, which is the one that names the violated constraint.
+    if getattr(error.orig, "sqlstate", None) != _UNIQUE_VIOLATION_CODE:
         return False
 
-    # SQLAlchemy wraps the asyncpg exception, which names the violated constraint.
     driver_error = error.orig.__cause__
     constraint_name = getattr(driver_error, "constraint_name", None)
     return constraint_name == USERNAME_INDEX_CONSTRAINT
