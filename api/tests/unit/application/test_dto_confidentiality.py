@@ -1,0 +1,36 @@
+import base64
+
+from babylon.auth.application.authenticate import AuthenticateUserQueryDTO
+from babylon.auth.application.get_login_options import GetLoginOptionsQueryDTO
+from babylon.auth.application.register import RegisterUserCommandDTO
+
+USERNAME_HASH = "MpY6dddb+ipakoYR7mxT69OdERLt+aocCgrztICn9X8="
+AUTHENTICATION_KEY = base64.b64encode(bytes(range(32))).decode()
+
+
+class TestInputDtosConfidentiality:
+    """The lookup value allows a dictionary check: no input DTO may log it."""
+
+    def test_authenticate_query_repr_does_not_reveal_the_lookup_value(self) -> None:
+        query = AuthenticateUserQueryDTO(
+            username_hash=USERNAME_HASH, authentication_key=AUTHENTICATION_KEY
+        )
+
+        assert USERNAME_HASH not in repr(query)
+
+    def test_login_options_query_repr_does_not_reveal_the_lookup_value(self) -> None:
+        query = GetLoginOptionsQueryDTO(username_hash=USERNAME_HASH)
+
+        assert USERNAME_HASH not in repr(query)
+
+    def test_register_command_repr_does_not_reveal_the_lookup_value(self) -> None:
+        command = RegisterUserCommandDTO(
+            username_hash=USERNAME_HASH,
+            authentication_key=AUTHENTICATION_KEY,
+            salt="Y29ycmVjdF9zYWx0X3ZhbHVlX2hlcmU=",
+            kdf_memory_kb=65536,
+            kdf_iterations=3,
+            kdf_parallelism=4,
+        )
+
+        assert USERNAME_HASH not in repr(command)

@@ -23,7 +23,7 @@ from babylon.auth.domain.value_objects import (
 class RegisterUserCommandDTO:
     """Input Data Transfer Object for registering a new user."""
 
-    username_hash: str
+    username_hash: str = field(repr=False)
     authentication_key: str = field(repr=False)
     salt: str
     kdf_memory_kb: int

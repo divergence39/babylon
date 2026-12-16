@@ -16,7 +16,7 @@ from babylon.auth.domain.value_objects import AuthenticationKey, UsernameHash
 class AuthenticateUserQueryDTO:
     """Input Data Transfer Object for authenticating a user."""
 
-    username_hash: str
+    username_hash: str = field(repr=False)
     authentication_key: str = field(repr=False)
 
 

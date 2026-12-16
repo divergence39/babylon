@@ -1,6 +1,6 @@
 """GetLoginOptions Use Case."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from babylon.auth.application.ports import IFallbackSaltGenerator, IUsernameIndexer
 from babylon.auth.domain.ports import IUnitOfWork
@@ -11,7 +11,7 @@ from babylon.auth.domain.value_objects import DEFAULT_KDF_CONFIGURATION, Usernam
 class GetLoginOptionsQueryDTO:
     """Input Data Transfer Object for retrieving login options."""
 
-    username_hash: str
+    username_hash: str = field(repr=False)
 
 
 @dataclass(frozen=True)
