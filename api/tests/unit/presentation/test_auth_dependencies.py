@@ -26,16 +26,20 @@ def _request_with(settings: Settings) -> Request:
     return cast(Request, SimpleNamespace(app=app))
 
 
+@pytest.fixture
+def settings(monkeypatch: pytest.MonkeyPatch) -> Settings:
+    """Settings whose secrets all differ: wiring the wrong one changes the output."""
+    monkeypatch.setenv("DATABASE_URL", "postgresql+asyncpg://u:p@localhost/db")
+    monkeypatch.setenv("FALLBACK_SALT_KEY", FALLBACK_SALT_KEY)
+    monkeypatch.setenv("AUTH_PEPPER", AUTH_PEPPER)
+    monkeypatch.setenv("USERNAME_PEPPER", USERNAME_PEPPER)
+    return Settings(_env_file=None)
+
+
 class TestGetAuthenticationVerifierDeriver:
     def test_the_deriver_is_keyed_with_the_auth_pepper(
-        self, monkeypatch: pytest.MonkeyPatch
+        self, settings: Settings
     ) -> None:
-        # Distinct secrets: wiring the wrong one would change the verifier.
-        monkeypatch.setenv("DATABASE_URL", "postgresql+asyncpg://u:p@localhost/db")
-        monkeypatch.setenv("FALLBACK_SALT_KEY", FALLBACK_SALT_KEY)
-        monkeypatch.setenv("AUTH_PEPPER", AUTH_PEPPER)
-        monkeypatch.setenv("USERNAME_PEPPER", USERNAME_PEPPER)
-        settings = Settings(_env_file=None)
         expected = hmac.new(AUTH_PEPPER.encode(), KEY_BYTES, hashlib.sha256).digest()
 
         deriver = get_authentication_verifier_deriver(_request_with(settings))
@@ -48,14 +52,8 @@ class TestGetAuthenticationVerifierDeriver:
 
 class TestGetUsernameIndexer:
     def test_the_indexer_is_keyed_with_the_username_pepper(
-        self, monkeypatch: pytest.MonkeyPatch
+        self, settings: Settings
     ) -> None:
-        # Distinct secrets: wiring the wrong one would change the index.
-        monkeypatch.setenv("DATABASE_URL", "postgresql+asyncpg://u:p@localhost/db")
-        monkeypatch.setenv("FALLBACK_SALT_KEY", FALLBACK_SALT_KEY)
-        monkeypatch.setenv("AUTH_PEPPER", AUTH_PEPPER)
-        monkeypatch.setenv("USERNAME_PEPPER", USERNAME_PEPPER)
-        settings = Settings(_env_file=None)
         expected = hmac.new(
             USERNAME_PEPPER.encode(), KEY_BYTES, hashlib.sha256
         ).digest()
