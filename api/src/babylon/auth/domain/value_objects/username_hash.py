@@ -26,6 +26,11 @@ class UsernameHash:
         if not isinstance(self.value, str):
             raise UsernameHashValidationError(reason="must be a string.")
 
+        # Canonical encoding matters here beyond input hygiene: the index is
+        # computed on the decoded bytes, but the decoy salt of an unknown user is
+        # computed on the Base64 text. Several encodings of the same bytes would
+        # give an unknown user several decoy salts, while a real user always has
+        # one, and that difference would reveal which usernames exist.
         if not CANONICAL_BASE64_32_BYTES_PATTERN.fullmatch(self.value):
             raise UsernameHashValidationError(
                 reason=f"must be the canonical Base64 encoding of a SHA-256 digest "
