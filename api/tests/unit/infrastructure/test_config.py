@@ -100,7 +100,7 @@ class TestAuthPepper:
 
 @pytest.mark.usefixtures("valid_secrets")
 class TestSecretIndependence:
-    """Leaking one server secret must never weaken what another one protects."""
+    """Server secrets must be independent: a reused value is rejected."""
 
     def test_every_secret_setting_is_checked_for_independence(self) -> None:
         secret_fields = {
@@ -112,12 +112,7 @@ class TestSecretIndependence:
         assert set(_INDEPENDENT_SECRETS) == secret_fields
 
     def test_distinct_secrets_are_accepted(self) -> None:
-        settings = Settings(_env_file=None)
-
-        assert (
-            settings.auth_pepper.get_secret_value()
-            != settings.fallback_salt_key.get_secret_value()
-        )
+        Settings(_env_file=None)
 
     def test_a_reused_secret_is_rejected_naming_the_variables_but_not_the_value(
         self, monkeypatch: pytest.MonkeyPatch
