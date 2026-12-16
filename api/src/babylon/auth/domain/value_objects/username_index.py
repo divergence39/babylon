@@ -1,16 +1,12 @@
 """Keyed blind index value object, the only username-derived value stored (ADR-009)."""
 
-import re
 from dataclasses import dataclass
-from typing import Final
 
 from babylon.auth.domain.exceptions import UsernameIndexValidationError
-
-USERNAME_INDEX_LENGTH: Final[int] = 44  # Length of an HMAC-SHA256 digest in Base64
-
-# Same canonical encoding as the username hash: 32 bytes, one trailing "=" and the
-# unused bits of the last data character set to zero, so one user has one index.
-USERNAME_INDEX_PATTERN: Final = re.compile(r"[A-Za-z0-9+/]{42}[AEIMQUYcgkosw048]=")
+from babylon.auth.domain.value_objects.canonical_base64 import (
+    BASE64_32_BYTES_LENGTH,
+    CANONICAL_BASE64_32_BYTES_PATTERN,
+)
 
 
 @dataclass(frozen=True)
@@ -30,8 +26,8 @@ class UsernameIndex:
         if not isinstance(self.value, str):
             raise UsernameIndexValidationError(reason="must be a string.")
 
-        if not USERNAME_INDEX_PATTERN.fullmatch(self.value):
+        if not CANONICAL_BASE64_32_BYTES_PATTERN.fullmatch(self.value):
             raise UsernameIndexValidationError(
                 reason=f"must be the canonical Base64 encoding of an HMAC-SHA256 "
-                f"digest ({USERNAME_INDEX_LENGTH} characters, one trailing '=')."
+                f"digest ({BASE64_32_BYTES_LENGTH} characters, one trailing '=')."
             )

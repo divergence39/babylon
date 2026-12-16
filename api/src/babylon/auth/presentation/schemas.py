@@ -22,10 +22,6 @@ from babylon.auth.domain.value_objects.master_password_salt import (
     MAX_SALT_LENGTH,
     MIN_SALT_LENGTH,
 )
-from babylon.auth.domain.value_objects.username_hash import (
-    HASHED_USERNAME_LENGTH,
-    USERNAME_HASH_PATTERN,
-)
 
 
 class LoginOptionsRequest(BaseModel):
@@ -35,9 +31,9 @@ class LoginOptionsRequest(BaseModel):
         str,
         Field(
             description="User hash for identification",
-            min_length=HASHED_USERNAME_LENGTH,
-            max_length=HASHED_USERNAME_LENGTH,
-            pattern=USERNAME_HASH_PATTERN,
+            min_length=BASE64_32_BYTES_LENGTH,
+            max_length=BASE64_32_BYTES_LENGTH,
+            pattern=CANONICAL_BASE64_32_BYTES_PATTERN,
         ),
     ]
 
@@ -60,9 +56,9 @@ class RegisterUserRequest(BaseModel):
         str,
         Field(
             description="User hash used for identification",
-            min_length=HASHED_USERNAME_LENGTH,
-            max_length=HASHED_USERNAME_LENGTH,
-            pattern=USERNAME_HASH_PATTERN,
+            min_length=BASE64_32_BYTES_LENGTH,
+            max_length=BASE64_32_BYTES_LENGTH,
+            pattern=CANONICAL_BASE64_32_BYTES_PATTERN,
         ),
     ]
     authentication_key: Annotated[
@@ -183,9 +179,9 @@ class LoginRequest(BaseModel):
         str,
         Field(
             description="User hash used for identification",
-            min_length=HASHED_USERNAME_LENGTH,
-            max_length=HASHED_USERNAME_LENGTH,
-            pattern=USERNAME_HASH_PATTERN,
+            min_length=BASE64_32_BYTES_LENGTH,
+            max_length=BASE64_32_BYTES_LENGTH,
+            pattern=CANONICAL_BASE64_32_BYTES_PATTERN,
         ),
     ]
     authentication_key: Annotated[
