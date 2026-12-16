@@ -12,7 +12,7 @@ In the context of building a password manager, data confidentiality has the high
 
 ## Decision
 We will adopt a strict **Zero-Knowledge Architecture**.
-- The client application will never send plain-text personal and sensitive data, or any derived cryptographic keys to the backend.
+- The client application will never send plain-text personal and sensitive data, the master password, or any key able to decrypt vault data to the backend.
 - All vault data must be encrypted locally on the client device before any network transmission.
 - The backend API and database will only process and store the resulting `ciphertext` and necessary routing metadata.
 
