@@ -1,4 +1,5 @@
 import asyncio
+from collections.abc import Generator
 from typing import Any
 
 import pytest
@@ -71,9 +72,10 @@ def _run_sql(database_url: str, sql: str) -> list[Any]:
 
 
 _VERIFIER_REVISION = "0002_authentication_verifier"
+_BLIND_INDEX_REVISION = "0003_username_blind_index"
 
 # A placeholder per column type, so a row can be inserted whatever the schema
-# of the revision before the verifier migration looks like.
+# of the revision under test looks like.
 _PLACEHOLDER_BY_TYPE = {
     "uuid": "'018e6c4e-5e13-7fa3-aecd-8c4cc87ed165'",
     "character varying": "'legacy'",
@@ -99,13 +101,10 @@ def _insert_placeholder_user(database_url: str) -> None:
     _run_sql(database_url, f"INSERT INTO users ({names}) VALUES ({values})")  # noqa: S608
 
 
-def _revision_before_verifier_migration(alembic_config: Config) -> str:
-    """Derive, not hardcode, the parent: the migration may be renumbered later."""
+def _revision_before(alembic_config: Config, revision: str) -> str:
+    """Derive, not hardcode, the parent: migrations may be renumbered later."""
     previous_revision = (
-        ScriptDirectory
-        .from_config(alembic_config)
-        .get_revision(_VERIFIER_REVISION)
-        .down_revision
+        ScriptDirectory.from_config(alembic_config).get_revision(revision).down_revision
     )
     assert isinstance(previous_revision, str), "expected a single parent revision"
     return previous_revision
@@ -115,53 +114,98 @@ def _count_users(database_url: str) -> int:
     return int(_run_sql(database_url, "SELECT count(*) FROM users")[0][0])
 
 
-def _credential_columns(database_url: str) -> list[Any]:
-    """Describe the credential columns the verifier migration swaps."""
+def _user_columns(database_url: str) -> list[Any]:
+    """Describe every column of the users table, by name."""
     return _run_sql(
         database_url,
         "SELECT column_name, character_maximum_length, is_nullable "
         "FROM information_schema.columns WHERE table_name = 'users' "
-        "AND column_name IN ('server_auth_hash', 'authentication_verifier')",
+        "ORDER BY column_name",
     )
 
 
+def _columns_named(database_url: str, *names: str) -> list[Any]:
+    return [column for column in _user_columns(database_url) if column[0] in names]
+
+
+@pytest.fixture
+def restored_to_head(alembic_config: Config) -> Generator[None]:
+    """Let a test move the shared database through revisions, then restore it."""
+    yield
+    command.upgrade(alembic_config, "head")
+
+
+@pytest.mark.usefixtures("restored_to_head")
 def test_verifier_migration_resets_users_and_replaces_the_auth_hash_column(
     alembic_config: Config, test_database_url: str
 ) -> None:
     """ADR-010: stored PHC strings cannot become verifiers, so users are reset."""
     command.downgrade(
-        alembic_config, _revision_before_verifier_migration(alembic_config)
+        alembic_config, _revision_before(alembic_config, _VERIFIER_REVISION)
     )
-    try:
-        _insert_placeholder_user(test_database_url)
-        assert _count_users(test_database_url) == 1
+    _insert_placeholder_user(test_database_url)
+    assert _count_users(test_database_url) == 1
 
-        command.upgrade(alembic_config, _VERIFIER_REVISION)
+    command.upgrade(alembic_config, _VERIFIER_REVISION)
 
-        assert _count_users(test_database_url) == 0
-        assert _credential_columns(test_database_url) == [
-            ("authentication_verifier", 44, "NO")
-        ]
-    finally:
-        command.upgrade(alembic_config, "head")
+    assert _count_users(test_database_url) == 0
+    assert _columns_named(
+        test_database_url, "server_auth_hash", "authentication_verifier"
+    ) == [("authentication_verifier", 44, "NO")]
 
 
+@pytest.mark.usefixtures("restored_to_head")
 def test_verifier_migration_downgrade_resets_users_and_restores_the_auth_hash(
     alembic_config: Config, test_database_url: str
 ) -> None:
     """Verifiers cannot become PHC strings either, so the downgrade resets too."""
     command.downgrade(alembic_config, _VERIFIER_REVISION)
-    try:
-        _insert_placeholder_user(test_database_url)
-        assert _count_users(test_database_url) == 1
+    _insert_placeholder_user(test_database_url)
+    assert _count_users(test_database_url) == 1
 
-        command.downgrade(
-            alembic_config, _revision_before_verifier_migration(alembic_config)
-        )
+    command.downgrade(
+        alembic_config, _revision_before(alembic_config, _VERIFIER_REVISION)
+    )
 
-        assert _count_users(test_database_url) == 0
-        assert _credential_columns(test_database_url) == [
-            ("server_auth_hash", None, "NO")
-        ]
-    finally:
-        command.upgrade(alembic_config, "head")
+    assert _count_users(test_database_url) == 0
+    assert _columns_named(
+        test_database_url, "server_auth_hash", "authentication_verifier"
+    ) == [("server_auth_hash", None, "NO")]
+
+
+@pytest.mark.usefixtures("restored_to_head")
+def test_blind_index_migration_resets_users_and_replaces_the_unkeyed_hash(
+    alembic_config: Config, test_database_url: str
+) -> None:
+    """ADR-009: unkeyed hashes cannot be re-indexed without the usernames."""
+    command.downgrade(
+        alembic_config, _revision_before(alembic_config, _BLIND_INDEX_REVISION)
+    )
+    _insert_placeholder_user(test_database_url)
+    assert _count_users(test_database_url) == 1
+
+    command.upgrade(alembic_config, _BLIND_INDEX_REVISION)
+
+    assert _count_users(test_database_url) == 0
+    assert _columns_named(test_database_url, "username", "username_index") == [
+        ("username_index", 44, "NO")
+    ]
+
+
+@pytest.mark.usefixtures("restored_to_head")
+def test_blind_index_migration_downgrade_resets_users_and_restores_the_unkeyed_hash(
+    alembic_config: Config, test_database_url: str
+) -> None:
+    """Indexes cannot become unkeyed hashes either, so the downgrade resets too."""
+    command.downgrade(alembic_config, _BLIND_INDEX_REVISION)
+    _insert_placeholder_user(test_database_url)
+    assert _count_users(test_database_url) == 1
+
+    command.downgrade(
+        alembic_config, _revision_before(alembic_config, _BLIND_INDEX_REVISION)
+    )
+
+    assert _count_users(test_database_url) == 0
+    assert _columns_named(test_database_url, "username", "username_index") == [
+        ("username", 44, "NO")
+    ]
