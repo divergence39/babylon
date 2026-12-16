@@ -10,7 +10,7 @@ Closes #
 
 ## Security and Architectural Implication
 - [ ] Cryptographic or data-privacy change (*Specify if any*)
-- [ ] Documentaion Updated (*There is the need for an ADR?*)
+- [ ] Documentation Updated (*There is the need for an ADR?*)
 
 ## Testing Executed
 - [ ] Unit tests added/passed

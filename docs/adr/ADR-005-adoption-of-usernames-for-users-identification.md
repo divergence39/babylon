@@ -1,10 +1,10 @@
 # ADR-005: User Identification - Username and Salt Management
 
 ## Status
-Accepted -> Superseeded by **ADR 008**.
+Superseded by **ADR-008**.
 
 ## Context
-Since Babylon is a ZK Password Manager, it require a mechanism to uniquely identify users and map them to their cryptographic salts.
+Since Babylon is a ZK Password Manager, it requires a mechanism to uniquely identify users and map them to their cryptographic salts.
 In traditional platforms, an email address is the standard user identifier but, since Babylon is a portfolio project focused on strictly enforcing a Zero-Knowledge Architecture and Clean Architecture principles, an alternative on the standard email identification mechanism should be investigated, because the application does not feature commercial workflows and the operational overhead of managing an email system conflicts with the core educational scope. Furthermore, storing emails introduces Personally Identifiable Information (PII) into the database, weakening the maximum-privacy posture of the system.
 
 ## Considered Options

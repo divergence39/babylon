@@ -18,16 +18,16 @@ Since the Babylon backend operates as a Zero-Knowledge password manager, the ser
 
 ## Decision
 The choice made was to proceed with PostgreSQL, interfaced with SQLAlchemy as data mapper.
-- Since the server operates in a zero-knowledge context, the shape of the stored data is higly uniform across all users. This property heavily negates the primary benefit of NoSQL databases like MongoDB.
+- Since the server operates in a zero-knowledge context, the shape of the stored data is highly uniform across all users. This property heavily negates the primary benefit of NoSQL databases like MongoDB.
 - While the vault contents are opaque, the authentication and authorization mechanism requires a highly structured and relational data organization. PostgreSQL enforces strict Foreign Key constraints, guaranteeing data consistency at the storage level.
 - SQLAlchemy's Data Mapper perfectly couples itself with the chosen Clean Architecture methodology, allowing the Python domain layer to remain completely unaware of the database infrastructure.
 - To properly integrate SQLAlchemy in the Clean Architecture of Babylon, the Repository Pattern will be adopted, to abstract the ORM's syntax away from the use-case interactors. Alembic will be used for deterministic database migrations.
 
 ## Consequences
 ### Positive
-* **Complete Decoupling**: As already mentioned, SQLAlchemy allows a complete decoupled approach, enforcing clean separation between business rules and data persistance.
+* **Complete Decoupling**: As already mentioned, SQLAlchemy allows a complete decoupled approach, enforcing clean separation between business rules and data persistence.
 * **Data Integrity**: PostgreSQL natively guarantees relational data integrity and provides highly reliable operations via ACID compliance.
 
 ### Negative / Risks
-* **Schema Rigidity**: Unlike NoSQL stores, RDBMS schemas are rigid. Modifying the data structure requires explicit, carefully managed migrations to avoid database locks. However, given the nature of the project, this is remote possibility with low risk. The schema evolution will be nevertheless be safely managed by Alembic.
-* **Code Complexity**: SQLAlchemy introduces a steeper learning curve compared to Active Record ORMS, and requires more boilerplate code (because of the explicit mappers). This will be mitigated by the use of the Repository Pattern, as explained before.
+* **Schema Rigidity**: Unlike NoSQL stores, RDBMS schemas are rigid. Modifying the data structure requires explicit, carefully managed migrations to avoid database locks. However, given the nature of the project, this is a remote possibility with low risk. The schema evolution will nevertheless be safely managed by Alembic.
+* **Code Complexity**: SQLAlchemy introduces a steeper learning curve compared to Active Record ORMs, and requires more boilerplate code (because of the explicit mappers). This will be mitigated by the use of the Repository Pattern, as explained before.

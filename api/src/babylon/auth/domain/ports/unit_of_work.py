@@ -8,7 +8,7 @@ from babylon.auth.domain.ports.user_repository import IUserRepository
 
 
 class IUnitOfWork(ABC):
-    """Abstract port defining the Unsit of Work for transactional boundaries."""
+    """Abstract port defining the Unit of Work for transactional boundaries."""
 
     @property
     @abstractmethod
