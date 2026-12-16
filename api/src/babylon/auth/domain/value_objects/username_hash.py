@@ -1,6 +1,6 @@
 """Lookup value sent by the client: a hash of the username, never stored (ADR-009)."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from babylon.auth.domain.exceptions import UsernameHashValidationError
 from babylon.auth.domain.value_objects.canonical_base64 import (
@@ -20,7 +20,7 @@ class UsernameHash:
         value (str): The hashed username value.
     """
 
-    value: str
+    value: str = field(repr=False)
 
     def __post_init__(self) -> None:
         if not isinstance(self.value, str):

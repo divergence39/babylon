@@ -55,3 +55,16 @@ class TestUsernameIndex:
 
         with pytest.raises(FrozenInstanceError):
             username_index.value = "MpY6dddb+ipakoYR7mxT69OdERLt+aocCgrztICn9X8="
+
+
+class TestUsernameIndexConfidentiality:
+    """The index identifies a user in storage: it must not be logged."""
+
+    def test_repr_and_str_do_not_reveal_the_index(self) -> None:
+        index = UsernameIndex(VALID_INDEX)
+
+        assert VALID_INDEX not in repr(index)
+        assert VALID_INDEX not in str(index)
+
+    def test_a_container_repr_does_not_reveal_the_index(self) -> None:
+        assert VALID_INDEX not in repr([UsernameIndex(VALID_INDEX)])

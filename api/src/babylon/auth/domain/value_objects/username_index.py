@@ -1,6 +1,6 @@
 """Keyed blind index value object, the only username-derived value stored (ADR-009)."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from babylon.auth.domain.exceptions import UsernameIndexValidationError
 from babylon.auth.domain.value_objects.canonical_base64 import (
@@ -20,7 +20,7 @@ class UsernameIndex:
         value (str): The Base64-encoded index.
     """
 
-    value: str
+    value: str = field(repr=False)
 
     def __post_init__(self) -> None:
         if not isinstance(self.value, str):
