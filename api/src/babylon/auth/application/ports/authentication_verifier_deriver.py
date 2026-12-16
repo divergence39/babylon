@@ -18,6 +18,7 @@ class IAuthenticationVerifierDeriver(ABC):
             authentication_key: The key sent by the client.
 
         Returns:
-            A verifier that is always the same for the same key, and from which
-            neither the key nor a value accepted at login can be recovered.
+            A verifier that is always the same for the same key, cannot be
+            replayed at login, and cannot be used to test guesses without the
+            server secret.
         """
