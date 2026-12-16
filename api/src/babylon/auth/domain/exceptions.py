@@ -38,11 +38,18 @@ class MasterPasswordSaltValidationError(DomainValidationError):
         super().__init__("MasterPasswordSalt", reason)
 
 
-class ServerAuthHashValidationError(DomainValidationError):
-    """Raised when a ServerAuthHash value object is given an invalid value."""
+class AuthenticationKeyValidationError(DomainValidationError):
+    """Raised when an AuthenticationKey value object is given an invalid value."""
 
     def __init__(self, reason: str) -> None:
-        super().__init__("ServerAuthHash", reason)
+        super().__init__("AuthenticationKey", reason)
+
+
+class AuthenticationVerifierValidationError(DomainValidationError):
+    """Raised when an AuthenticationVerifier value object is given an invalid value."""
+
+    def __init__(self, reason: str) -> None:
+        super().__init__("AuthenticationVerifier", reason)
 
 
 class KdfConfigurationValidationError(DomainValidationError):

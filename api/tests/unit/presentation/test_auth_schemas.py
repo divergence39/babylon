@@ -1,3 +1,4 @@
+import base64
 from collections.abc import Callable
 from typing import Any, NamedTuple
 from uuid import uuid4
@@ -6,9 +7,6 @@ import pytest
 from pydantic import BaseModel, ValidationError
 
 from babylon.auth.domain.value_objects.master_password_salt import MAX_SALT_LENGTH
-from babylon.auth.domain.value_objects.server_auth_hash import (
-    MAX_SERVER_AUTH_HASH_LENGTH,
-)
 from babylon.auth.presentation.schemas import (
     LoginOptionsRequest,
     LoginRequest,
@@ -17,8 +15,7 @@ from babylon.auth.presentation.schemas import (
 )
 
 _VALID_USERNAME_HASH = "MpY6dddb+ipakoYR7mxT69OdERLt+aocCgrztICn9X8="
-_AUTH_HASH_PREFIX = "$argon2id$v=19$m=65536,t=3,p=4$c29tZXNhbHQ$"
-_VALID_AUTH_HASH = _AUTH_HASH_PREFIX + "YQ"
+_VALID_AUTHENTICATION_KEY = base64.b64encode(bytes(range(32))).decode()
 
 _RequestBuilder = Callable[[str], BaseModel]
 
@@ -28,13 +25,15 @@ def _login_options_request(username_hash: str) -> BaseModel:
 
 
 def _login_request(username_hash: str) -> BaseModel:
-    return LoginRequest(username_hash=username_hash, server_auth_hash=_VALID_AUTH_HASH)
+    return LoginRequest(
+        username_hash=username_hash, authentication_key=_VALID_AUTHENTICATION_KEY
+    )
 
 
 def _register_request(username_hash: str) -> BaseModel:
     payload: dict[str, Any] = {
         "username_hash": username_hash,
-        "server_auth_hash": _VALID_AUTH_HASH,
+        "authentication_key": _VALID_AUTHENTICATION_KEY,
         "salt": "a" * 32,
         "kdf_memory_kb": 65536,
         "kdf_iterations": 3,
@@ -86,22 +85,15 @@ _SALT_BOUNDARY = _LengthBoundary(
     longest="a" * MAX_SALT_LENGTH,
     oversized="a" * (MAX_SALT_LENGTH + 4),  # still valid Base64
 )
-_LONGEST_AUTH_HASH = _AUTH_HASH_PREFIX + "A" * (
-    MAX_SERVER_AUTH_HASH_LENGTH - len(_AUTH_HASH_PREFIX)
-)
-_AUTH_HASH_BOUNDARY = _LengthBoundary(
-    longest=_LONGEST_AUTH_HASH,
-    oversized=_LONGEST_AUTH_HASH + "A",
-)
 
 _VALID_PAYLOADS: dict[type[BaseModel], dict[str, Any]] = {
     LoginRequest: {
         "username_hash": _VALID_USERNAME_HASH,
-        "server_auth_hash": _VALID_AUTH_HASH,
+        "authentication_key": _VALID_AUTHENTICATION_KEY,
     },
     RegisterUserRequest: {
         "username_hash": _VALID_USERNAME_HASH,
-        "server_auth_hash": _VALID_AUTH_HASH,
+        "authentication_key": _VALID_AUTHENTICATION_KEY,
         "salt": "a" * 32,
         "kdf_memory_kb": 65536,
         "kdf_iterations": 3,
@@ -109,8 +101,8 @@ _VALID_PAYLOADS: dict[type[BaseModel], dict[str, Any]] = {
     },
     RotateCredentialsRequest: {
         "user_id": str(uuid4()),
-        "current_server_auth_hash": _VALID_AUTH_HASH,
-        "new_server_auth_hash": _VALID_AUTH_HASH,
+        "current_authentication_key": _VALID_AUTHENTICATION_KEY,
+        "new_authentication_key": _VALID_AUTHENTICATION_KEY,
         "new_salt": "a" * 32,
         "new_kdf_memory_kb": 65536,
         "new_kdf_iterations": 3,
@@ -121,11 +113,7 @@ _VALID_PAYLOADS: dict[type[BaseModel], dict[str, Any]] = {
 _BOUNDED_FIELDS = pytest.mark.parametrize(
     ("model", "field", "boundary"),
     [
-        (LoginRequest, "server_auth_hash", _AUTH_HASH_BOUNDARY),
-        (RegisterUserRequest, "server_auth_hash", _AUTH_HASH_BOUNDARY),
         (RegisterUserRequest, "salt", _SALT_BOUNDARY),
-        (RotateCredentialsRequest, "current_server_auth_hash", _AUTH_HASH_BOUNDARY),
-        (RotateCredentialsRequest, "new_server_auth_hash", _AUTH_HASH_BOUNDARY),
         (RotateCredentialsRequest, "new_salt", _SALT_BOUNDARY),
     ],
 )
@@ -152,3 +140,54 @@ class TestCredentialFieldLengths:
     ) -> None:
         with pytest.raises(ValidationError):
             model.model_validate({**_VALID_PAYLOADS[model], field: boundary.oversized})
+
+
+_AUTHENTICATION_KEY_FIELDS = pytest.mark.parametrize(
+    ("model", "field"),
+    [
+        (LoginRequest, "authentication_key"),
+        (RegisterUserRequest, "authentication_key"),
+        (RotateCredentialsRequest, "current_authentication_key"),
+        (RotateCredentialsRequest, "new_authentication_key"),
+    ],
+)
+
+
+class TestAuthenticationKeyFields:
+    """Every request carrying an Authentication Key documents and enforces it."""
+
+    @_AUTHENTICATION_KEY_FIELDS
+    def test_accepts_the_canonical_base64_encoding_of_32_bytes(
+        self, model: type[BaseModel], field: str
+    ) -> None:
+        payload = {**_VALID_PAYLOADS[model], field: _VALID_AUTHENTICATION_KEY}
+
+        assert getattr(model.model_validate(payload), field) == (
+            _VALID_AUTHENTICATION_KEY
+        )
+
+    @_AUTHENTICATION_KEY_FIELDS
+    @pytest.mark.parametrize(
+        "invalid_key",
+        [
+            "",
+            "$argon2id$v=19$m=65536,t=3,p=4$c29tZXNhbHQ$YQ",  # pre-ADR-010 format
+            _VALID_AUTHENTICATION_KEY + "AAAA",  # Base64, but of 35 bytes
+            chr(0x0660) * 42 + "A=",  # Unicode digits, matched by `\w` and `\d`
+            # The same 32 bytes as the valid key, in a non-canonical encoding.
+            _VALID_AUTHENTICATION_KEY[:-2] + "9=",
+        ],
+    )
+    def test_rejects_a_value_that_is_not_a_canonical_32_byte_key(
+        self, model: type[BaseModel], field: str, invalid_key: str
+    ) -> None:
+        with pytest.raises(ValidationError):
+            model.model_validate({**_VALID_PAYLOADS[model], field: invalid_key})
+
+    @_AUTHENTICATION_KEY_FIELDS
+    def test_request_repr_does_not_reveal_the_key(
+        self, model: type[BaseModel], field: str
+    ) -> None:
+        payload = {**_VALID_PAYLOADS[model], field: _VALID_AUTHENTICATION_KEY}
+
+        assert _VALID_AUTHENTICATION_KEY not in repr(model.model_validate(payload))

@@ -7,12 +7,15 @@ from uuid import UUID, uuid7
 
 import pytest
 from httpx import ASGITransport, AsyncClient, Response
-from sqlalchemy import update
+from sqlalchemy import select, update
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from babylon.auth.domain.entities import User
-from babylon.auth.domain.value_objects import UserId
+from babylon.auth.domain.value_objects import AuthenticationKey, UserId
+from babylon.auth.infrastructure.crypto.hmac_authentication_verifier_deriver import (
+    HmacAuthenticationVerifierDeriver,
+)
 from babylon.auth.infrastructure.crypto.hmac_fallback_salt_generator import (
     HmacFallbackSaltGenerator,
 )
@@ -20,6 +23,7 @@ from babylon.auth.infrastructure.database.models import UserModel
 from babylon.auth.infrastructure.database.repositories import SqlAlchemyUserRepository
 from babylon.auth.infrastructure.database.uow import SqlAlchemyUnitOfWork
 from babylon.auth.presentation.dependencies import (
+    get_authentication_verifier_deriver,
     get_fallback_salt_generator,
     get_uow,
 )
@@ -33,14 +37,24 @@ from babylon.auth.presentation.schemas import (
 )
 from babylon.main import app
 
-from .factories import UserFactory, sensitive_values
+from .factories import (
+    DEFAULT_AUTHENTICATION_KEY,
+    TEST_AUTH_PEPPER,
+    UserFactory,
+    sensitive_values,
+)
 
 UNKNOWN_USERNAME_HASH = "a" * 42 + "A="
 OTHER_UNKNOWN_USERNAME_HASH = "b" * 42 + "A="
 TEST_FALLBACK_SALT_KEY = b"k" * 32
+NEW_AUTHENTICATION_KEY = base64.b64encode(b"N" * 32).decode()
+OTHER_AUTHENTICATION_KEY = base64.b64encode(b"O" * 32).decode()
+# The same 32 bytes as DEFAULT_AUTHENTICATION_KEY, with the unused bits of the
+# last Base64 character set: well-formed but not canonical.
+NON_CANONICAL_AUTHENTICATION_KEY = DEFAULT_AUTHENTICATION_KEY[:-2] + "t="
 # Well-formed apart from their size: only a length limit can reject them.
 OVERSIZED_SALT = "a" * 10_000
-OVERSIZED_AUTH_HASH = "$argon2id$v=19$m=65536,t=3,p=4$c29tZXNhbHQ$" + "A" * 10_000
+OVERSIZED_AUTHENTICATION_KEY = "A" * 10_000
 
 
 def _override_dependencies(
@@ -50,6 +64,9 @@ def _override_dependencies(
     app.dependency_overrides[get_uow] = unit_of_work_factory
     app.dependency_overrides[get_fallback_salt_generator] = lambda: (
         HmacFallbackSaltGenerator(key=TEST_FALLBACK_SALT_KEY)
+    )
+    app.dependency_overrides[get_authentication_verifier_deriver] = lambda: (
+        HmacAuthenticationVerifierDeriver(pepper=TEST_AUTH_PEPPER)
     )
 
 
@@ -185,7 +202,7 @@ def _valid_register_payload(**overrides: Any) -> dict[str, Any]:
     """Provide a valid payload for registering a user."""
     return {
         "username_hash": "a" * 42 + "A=",
-        "server_auth_hash": "$argon2id$v=19$m=65536,t=3,p=4$c29tZXNhbHQ$YQ",
+        "authentication_key": DEFAULT_AUTHENTICATION_KEY,
         "salt": "a" * 32,
         "kdf_memory_kb": 65536,
         "kdf_iterations": 100,
@@ -198,21 +215,14 @@ def _valid_rotate_payload(**overrides: Any) -> dict[str, Any]:
     """Provide a valid payload for rotating user credentials."""
     return {
         "user_id": str(uuid7()),
-        "current_server_auth_hash": "$argon2id$v=19$m=65536,t=3,p=4$c29tZXNhbHQ$YQ",
-        "new_server_auth_hash": "$argon2id$v=19$m=65536,t=3,p=4$newsalt$NewHash",
+        "current_authentication_key": DEFAULT_AUTHENTICATION_KEY,
+        "new_authentication_key": NEW_AUTHENTICATION_KEY,
         "new_salt": "b" * 32,
         "new_kdf_memory_kb": 65536,
         "new_kdf_iterations": 100,
         "new_kdf_parallelism": 4,
         **overrides,
     }
-
-
-def _auth_hash_with_arabic_indic_memory_cost() -> str:
-    """Build a hash whose memory cost int() reads as 65536 but is not ASCII."""
-    arabic_indic_zero = 0x0660
-    memory_cost = "".join(chr(arabic_indic_zero + int(digit)) for digit in "65536")
-    return f"$argon2id$v=19$m={memory_cost},t=3,p=4$c29tZXNhbHQ$YQ"
 
 
 async def _post_login_options(client: AsyncClient, username_hash: str) -> Response:
@@ -223,14 +233,24 @@ async def _post_login_options(client: AsyncClient, username_hash: str) -> Respon
 
 
 async def _post_login(
-    client: AsyncClient, username_hash: str, server_auth_hash: str
+    client: AsyncClient, username_hash: str, authentication_key: str
 ) -> Response:
     return await client.post(
         "/auth/login",
         json=LoginRequest(
-            username_hash=username_hash, server_auth_hash=server_auth_hash
+            username_hash=username_hash, authentication_key=authentication_key
         ).model_dump(mode="json"),
     )
+
+
+async def _read_stored_verifier(db_session: AsyncSession, username_hash: str) -> str:
+    """Read the verifier column as a database dump would expose it."""
+    result = await db_session.execute(
+        select(UserModel.authentication_verifier).where(
+            UserModel.username == username_hash
+        )
+    )
+    return result.scalar_one()
 
 
 class TestGetLoginOptions:
@@ -350,7 +370,7 @@ class TestLogin:
 
         request_data = LoginRequest(
             username_hash=existing_user.username_hash.value,
-            server_auth_hash=existing_user.server_authentication_hash.value,
+            authentication_key=DEFAULT_AUTHENTICATION_KEY,
         )
 
         response = await client.post(
@@ -373,7 +393,7 @@ class TestLogin:
 
         request_data = LoginRequest(
             username_hash=existing_user.username_hash.value,
-            server_auth_hash="$argon2id$v=19$m=65536,t=3,p=4$invalidsalt$invalidhash",
+            authentication_key=OTHER_AUTHENTICATION_KEY,
         )
 
         response = await client.post(
@@ -391,7 +411,7 @@ class TestLogin:
 
         request_data = LoginRequest(
             username_hash="a" * 42 + "A=",
-            server_auth_hash="$argon2id$v=19$m=65536,t=3,p=4$c29tZXNhbHQ$YQ",
+            authentication_key=DEFAULT_AUTHENTICATION_KEY,
         )
 
         response = await client.post(
@@ -401,30 +421,48 @@ class TestLogin:
         assert response.status_code == HTTPStatus.UNAUTHORIZED
         assert response.json()["code"] == "INVALID_CREDENTIALS"
 
-    async def test_login_rejection_of_out_of_range_hash_does_not_reveal_user_existence(
+    async def test_a_verifier_read_from_the_database_is_rejected(
+        self,
+        client: AsyncClient,
+        db_session: AsyncSession,
+    ) -> None:
+        """Issue #32: a database dump must not be enough to log in (pass-the-hash)."""
+        payload = _valid_register_payload()
+        registration = await client.post("/users", json=payload)
+        assert registration.status_code == HTTPStatus.CREATED
+        stored_verifier = await _read_stored_verifier(
+            db_session, payload["username_hash"]
+        )
+
+        response = await _post_login(client, payload["username_hash"], stored_verifier)
+
+        assert response.status_code == HTTPStatus.UNAUTHORIZED
+        assert response.json()["code"] == "INVALID_CREDENTIALS"
+
+    async def test_login_rejection_of_a_malformed_key_does_not_reveal_user_existence(
         self,
         client: AsyncClient,
         create_registered_user: Callable[..., Awaitable[User]],
     ) -> None:
-        """Input the domain rejects must fail the same way for any username."""
+        """Rejected input must fail the same way for any username."""
         existing_user = await create_registered_user()
-        out_of_range_hash = "$argon2id$v=19$m=1,t=1,p=1$c29tZXNhbHQ$YQ"
 
         for_existing_user = await client.post(
             "/auth/login",
             json={
                 "username_hash": existing_user.username_hash.value,
-                "server_auth_hash": out_of_range_hash,
+                "authentication_key": NON_CANONICAL_AUTHENTICATION_KEY,
             },
         )
         for_unknown_user = await client.post(
             "/auth/login",
             json={
                 "username_hash": UNKNOWN_USERNAME_HASH,
-                "server_auth_hash": out_of_range_hash,
+                "authentication_key": NON_CANONICAL_AUTHENTICATION_KEY,
             },
         )
 
+        assert for_existing_user.status_code == HTTPStatus.UNPROCESSABLE_CONTENT
         assert for_existing_user.status_code == for_unknown_user.status_code
         assert for_existing_user.json() == for_unknown_user.json()
 
@@ -434,12 +472,16 @@ class TestLogin:
             {},
             {
                 "username_hash": "",
-                "server_auth_hash": "$argon2id$v=19$m=65536,t=3,p=4$c29tZXNhbHQ$YQ",
+                "authentication_key": DEFAULT_AUTHENTICATION_KEY,
             },
-            {"username_hash": "a" * 42 + "A=", "server_auth_hash": ""},
+            {"username_hash": "a" * 42 + "A=", "authentication_key": ""},
             {
                 "username_hash": "a" * 42 + "A=",
-                "server_auth_hash": OVERSIZED_AUTH_HASH,
+                "authentication_key": OVERSIZED_AUTHENTICATION_KEY,
+            },
+            {
+                "username_hash": "a" * 42 + "A=",
+                "authentication_key": NON_CANONICAL_AUTHENTICATION_KEY,
             },
         ],
     )
@@ -486,7 +528,7 @@ class TestRegisterUser:
         assert isinstance(body["user_id"], str)
         assert len(body["user_id"]) > 0
         login = await _post_login(
-            client, request_data.username_hash, request_data.server_auth_hash
+            client, request_data.username_hash, request_data.authentication_key
         )
         assert login.status_code == HTTPStatus.OK
         assert login.json()["user_id"] == body["user_id"]
@@ -497,6 +539,25 @@ class TestRegisterUser:
             kdf_iterations=request_data.kdf_iterations,
             kdf_parallelism=request_data.kdf_parallelism,
         ).model_dump(mode="json")
+
+    async def test_stored_value_is_the_peppered_verifier_and_not_the_key(
+        self,
+        client: AsyncClient,
+        db_session: AsyncSession,
+    ) -> None:
+        payload = _valid_register_payload()
+
+        response = await client.post("/users", json=payload)
+
+        assert response.status_code == HTTPStatus.CREATED
+        stored_verifier = await _read_stored_verifier(
+            db_session, payload["username_hash"]
+        )
+        assert stored_verifier != payload["authentication_key"]
+        expected = HmacAuthenticationVerifierDeriver(
+            pepper=TEST_AUTH_PEPPER
+        ).derive_verifier(AuthenticationKey(payload["authentication_key"]))
+        assert stored_verifier == expected.value
 
     async def test_register_user_with_existing_username(
         self,
@@ -523,10 +584,13 @@ class TestRegisterUser:
         [
             {},  # Missing all required fields
             _valid_register_payload(username_hash=""),
-            _valid_register_payload(server_auth_hash=""),
+            _valid_register_payload(authentication_key=""),
+            _valid_register_payload(
+                authentication_key=NON_CANONICAL_AUTHENTICATION_KEY
+            ),
             _valid_register_payload(salt=""),
             _valid_register_payload(salt=OVERSIZED_SALT),
-            _valid_register_payload(server_auth_hash=OVERSIZED_AUTH_HASH),
+            _valid_register_payload(authentication_key=OVERSIZED_AUTHENTICATION_KEY),
             _valid_register_payload(kdf_memory_kb=-1),
             _valid_register_payload(kdf_memory_kb=0),
             _valid_register_payload(kdf_iterations=-1),
@@ -573,10 +637,7 @@ class TestRotateCredentials:
         existing_user = await create_registered_user()
 
         request_data = RotateCredentialsRequest(
-            **_valid_rotate_payload(
-                user_id=str(existing_user.id.value),
-                current_server_auth_hash=existing_user.server_authentication_hash.value,
-            )
+            **_valid_rotate_payload(user_id=str(existing_user.id.value))
         )
 
         response = await client.put(
@@ -586,10 +647,10 @@ class TestRotateCredentials:
         assert response.status_code == HTTPStatus.NO_CONTENT
         username_hash = existing_user.username_hash.value
         old_login = await _post_login(
-            client, username_hash, request_data.current_server_auth_hash
+            client, username_hash, request_data.current_authentication_key
         )
         new_login = await _post_login(
-            client, username_hash, request_data.new_server_auth_hash
+            client, username_hash, request_data.new_authentication_key
         )
         assert old_login.status_code == HTTPStatus.UNAUTHORIZED
         assert new_login.status_code == HTTPStatus.OK
@@ -614,12 +675,35 @@ class TestRotateCredentials:
         request_data = RotateCredentialsRequest(
             **_valid_rotate_payload(
                 user_id=existing_user.id.value,
-                current_server_auth_hash="$argon2id$v=19$m=65536,t=3,p=4$invalidsalt$invalidhash",
+                current_authentication_key=OTHER_AUTHENTICATION_KEY,
             )
         )
 
         response = await client.put(
             "/users/me/credentials", json=request_data.model_dump(mode="json")
+        )
+
+        assert response.status_code == HTTPStatus.UNAUTHORIZED
+        assert response.json()["code"] == "INVALID_CREDENTIALS"
+
+    async def test_a_verifier_read_from_the_database_cannot_rotate_credentials(
+        self,
+        client: AsyncClient,
+        db_session: AsyncSession,
+        create_registered_user: Callable[..., Awaitable[User]],
+    ) -> None:
+        """Issue #32: a database dump must not allow taking over an account."""
+        existing_user = await create_registered_user()
+        stored_verifier = await _read_stored_verifier(
+            db_session, existing_user.username_hash.value
+        )
+
+        response = await client.put(
+            "/users/me/credentials",
+            json=_valid_rotate_payload(
+                user_id=str(existing_user.id.value),
+                current_authentication_key=stored_verifier,
+            ),
         )
 
         assert response.status_code == HTTPStatus.UNAUTHORIZED
@@ -646,12 +730,17 @@ class TestRotateCredentials:
             {},  # Missing all required fields
             _valid_rotate_payload(user_id=""),
             _valid_rotate_payload(user_id="not-a-uuid"),
-            _valid_rotate_payload(current_server_auth_hash=""),
-            _valid_rotate_payload(new_server_auth_hash=""),
+            _valid_rotate_payload(current_authentication_key=""),
+            _valid_rotate_payload(new_authentication_key=""),
+            _valid_rotate_payload(
+                new_authentication_key=NON_CANONICAL_AUTHENTICATION_KEY
+            ),
             _valid_rotate_payload(new_salt=""),
             _valid_rotate_payload(new_salt=OVERSIZED_SALT),
-            _valid_rotate_payload(current_server_auth_hash=OVERSIZED_AUTH_HASH),
-            _valid_rotate_payload(new_server_auth_hash=OVERSIZED_AUTH_HASH),
+            _valid_rotate_payload(
+                current_authentication_key=OVERSIZED_AUTHENTICATION_KEY
+            ),
+            _valid_rotate_payload(new_authentication_key=OVERSIZED_AUTHENTICATION_KEY),
             _valid_rotate_payload(new_kdf_memory_kb=-1),
             _valid_rotate_payload(new_kdf_memory_kb=0),
             _valid_rotate_payload(new_kdf_iterations=-1),
@@ -690,139 +779,127 @@ class TestRotateCredentials:
 class TestDomainValidationErrors:
     """Inputs accepted by the Pydantic schemas but rejected by the domain."""
 
-    @pytest.mark.parametrize(
-        "payload",
-        [
-            # Length passes the schema, but Base64 requires a multiple of four.
-            pytest.param(
-                _valid_register_payload(salt="a" * 33), id="salt-not-base64-aligned"
-            ),
-            # The Argon2id pattern accepts any digits; the domain bounds the cost.
-            pytest.param(
-                _valid_register_payload(
-                    server_auth_hash="$argon2id$v=19$m=1,t=3,p=4$c29tZXNhbHQ$YQ"
-                ),
-                id="memory-cost-too-low",
-            ),
-            pytest.param(
-                _valid_register_payload(
-                    server_auth_hash="$argon2id$v=19$m=65536,t=99,p=4$c29tZXNhbHQ$YQ"
-                ),
-                id="time-cost-too-high",
-            ),
-        ],
-    )
     async def test_register_user_rejects_domain_invalid_values_with_422(
-        self, client: AsyncClient, payload: dict[str, Any]
-    ) -> None:
-        response = await client.post("/users", json=payload)
-
-        assert response.status_code == HTTPStatus.UNPROCESSABLE_CONTENT
-        assert response.json()["code"] == "VALIDATION_ERROR"
-
-    async def test_register_user_rejects_non_ascii_digits_in_auth_hash_with_422(
         self, client: AsyncClient
     ) -> None:
-        arabic_indic_hash = _auth_hash_with_arabic_indic_memory_cost()
-
+        # Length passes the schema, but Base64 requires a multiple of four.
         response = await client.post(
-            "/users", json=_valid_register_payload(server_auth_hash=arabic_indic_hash)
+            "/users", json=_valid_register_payload(salt="a" * 33)
         )
 
         assert response.status_code == HTTPStatus.UNPROCESSABLE_CONTENT
         assert response.json()["code"] == "VALIDATION_ERROR"
 
-    async def test_login_with_non_ascii_digits_fails_the_same_for_any_username(
-        self,
-        non_raising_client: AsyncClient,
-        create_registered_user: Callable[..., Awaitable[User]],
-    ) -> None:
-        """A comparison error for existing users only would reveal who exists."""
-        existing_user = await create_registered_user()
-        arabic_indic_hash = _auth_hash_with_arabic_indic_memory_cost()
-
-        for_existing_user = await non_raising_client.post(
-            "/auth/login",
-            json={
-                "username_hash": existing_user.username_hash.value,
-                "server_auth_hash": arabic_indic_hash,
-            },
-        )
-        for_unknown_user = await non_raising_client.post(
-            "/auth/login",
-            json={
-                "username_hash": UNKNOWN_USERNAME_HASH,
-                "server_auth_hash": arabic_indic_hash,
-            },
-        )
-
-        assert for_existing_user.status_code == HTTPStatus.UNPROCESSABLE_CONTENT
-        assert for_existing_user.status_code == for_unknown_user.status_code
-        assert for_existing_user.json() == for_unknown_user.json()
-
-    async def test_domain_validation_response_does_not_echo_submitted_credentials(
-        self, client: AsyncClient
-    ) -> None:
-        rejected_hash = "$argon2id$v=19$m=1,t=3,p=4$c29tZXNhbHQ$YQ"
-
-        response = await client.post(
-            "/users", json=_valid_register_payload(server_auth_hash=rejected_hash)
-        )
-
-        assert response.status_code == HTTPStatus.UNPROCESSABLE_CONTENT
-        assert rejected_hash not in response.text
-
-    @pytest.mark.parametrize(
-        "overrides",
-        [
-            {"new_salt": "b" * 33},
-            {
-                "new_server_auth_hash": "$argon2id$v=19$m=1,t=3,p=4$c29tZXNhbHQ$YQ",
-            },
-        ],
-    )
     async def test_rotate_credentials_rejects_domain_invalid_values_with_422(
         self,
         client: AsyncClient,
         create_registered_user: Callable[..., Awaitable[User]],
-        overrides: dict[str, Any],
     ) -> None:
         existing_user = await create_registered_user()
 
         payload = _valid_rotate_payload(
-            user_id=str(existing_user.id.value),
-            current_server_auth_hash=existing_user.server_authentication_hash.value,
-            **overrides,
+            user_id=str(existing_user.id.value), new_salt="b" * 33
         )
         response = await client.put("/users/me/credentials", json=payload)
 
         assert response.status_code == HTTPStatus.UNPROCESSABLE_CONTENT
         assert response.json()["code"] == "VALIDATION_ERROR"
 
-    async def test_rotation_rejection_of_out_of_range_hash_does_not_reveal_user_id(
+    async def test_rotation_rejection_of_domain_invalid_input_does_not_reveal_user_id(
         self,
         client: AsyncClient,
         create_registered_user: Callable[..., Awaitable[User]],
     ) -> None:
         """Input the domain rejects must fail the same way for any user id."""
         existing_user = await create_registered_user()
-        out_of_range_hash = "$argon2id$v=19$m=1,t=1,p=1$c29tZXNhbHQ$YQ"
 
         for_existing_user = await client.put(
             "/users/me/credentials",
             json=_valid_rotate_payload(
-                user_id=str(existing_user.id.value),
-                current_server_auth_hash=existing_user.server_authentication_hash.value,
-                new_server_auth_hash=out_of_range_hash,
+                user_id=str(existing_user.id.value), new_salt="b" * 33
             ),
         )
         for_unknown_user = await client.put(
-            "/users/me/credentials",
-            json=_valid_rotate_payload(new_server_auth_hash=out_of_range_hash),
+            "/users/me/credentials", json=_valid_rotate_payload(new_salt="b" * 33)
         )
 
         assert for_existing_user.status_code == for_unknown_user.status_code
         assert for_existing_user.json() == for_unknown_user.json()
+
+
+class TestAuthenticationKeyConfidentiality:
+    """The Authentication Key is a live credential: no response or log carries it."""
+
+    @pytest.mark.parametrize(
+        ("method", "path", "payload"),
+        [
+            (
+                "POST",
+                "/auth/login",
+                {
+                    "username_hash": UNKNOWN_USERNAME_HASH,
+                    "authentication_key": NON_CANONICAL_AUTHENTICATION_KEY,
+                },
+            ),
+            (
+                "POST",
+                "/users",
+                _valid_register_payload(
+                    authentication_key=NON_CANONICAL_AUTHENTICATION_KEY
+                ),
+            ),
+            (
+                "PUT",
+                "/users/me/credentials",
+                _valid_rotate_payload(
+                    current_authentication_key=NON_CANONICAL_AUTHENTICATION_KEY
+                ),
+            ),
+            (
+                "PUT",
+                "/users/me/credentials",
+                _valid_rotate_payload(
+                    new_authentication_key=NON_CANONICAL_AUTHENTICATION_KEY
+                ),
+            ),
+        ],
+        ids=["login", "register", "rotate", "rotate-new"],
+    )
+    async def test_a_rejected_key_is_not_echoed_in_the_response(
+        self,
+        client: AsyncClient,
+        method: str,
+        path: str,
+        payload: dict[str, Any],
+    ) -> None:
+        response = await client.request(method, path, json=payload)
+
+        assert response.status_code == HTTPStatus.UNPROCESSABLE_CONTENT
+        assert NON_CANONICAL_AUTHENTICATION_KEY not in response.text
+
+    async def test_a_login_failing_on_a_corrupted_record_does_not_log_the_key(
+        self,
+        non_raising_client: AsyncClient,
+        create_registered_user: Callable[..., Awaitable[User]],
+        corrupt_user_record: Callable[[UserId], Awaitable[None]],
+        caplog: pytest.LogCaptureFixture,
+    ) -> None:
+        existing_user = await create_registered_user()
+        await corrupt_user_record(existing_user.id)
+
+        with caplog.at_level(logging.ERROR):
+            response = await _post_login(
+                non_raising_client,
+                existing_user.username_hash.value,
+                DEFAULT_AUTHENTICATION_KEY,
+            )
+
+        assert response.status_code == HTTPStatus.INTERNAL_SERVER_ERROR
+        # The log carries the full traceback, including the chained cause.
+        assert caplog.text
+        for secret in (DEFAULT_AUTHENTICATION_KEY, *sensitive_values(existing_user)):
+            assert secret not in caplog.text
+            assert secret not in response.text
 
 
 class TestConcurrentModification:
@@ -857,10 +934,7 @@ class TestConcurrentModification:
 
         response = await client.put(
             "/users/me/credentials",
-            json=_valid_rotate_payload(
-                user_id=str(existing_user.id.value),
-                current_server_auth_hash=existing_user.server_authentication_hash.value,
-            ),
+            json=_valid_rotate_payload(user_id=str(existing_user.id.value)),
         )
 
         assert response.status_code == HTTPStatus.CONFLICT
@@ -909,7 +983,7 @@ class TestDatabaseUnavailable:
                 "/auth/login",
                 {
                     "username_hash": "a" * 42 + "A=",
-                    "server_auth_hash": "$argon2id$v=19$m=65536,t=3,p=4$c29tZXNhbHQ$YQ",
+                    "authentication_key": DEFAULT_AUTHENTICATION_KEY,
                 },
             ),
             ("POST", "/users", _valid_register_payload()),

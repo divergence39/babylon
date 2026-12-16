@@ -8,6 +8,9 @@ from babylon.auth.application.authenticate import AuthenticateUser
 from babylon.auth.application.get_login_options import GetLoginOptions
 from babylon.auth.application.register import RegisterUser
 from babylon.auth.application.rotate_credentials import RotateCredentials
+from babylon.auth.infrastructure.crypto.hmac_authentication_verifier_deriver import (
+    HmacAuthenticationVerifierDeriver,
+)
 from babylon.auth.infrastructure.crypto.hmac_fallback_salt_generator import (
     HmacFallbackSaltGenerator,
 )
@@ -20,6 +23,16 @@ def get_fallback_salt_generator(request: Request) -> HmacFallbackSaltGenerator:
     settings: Settings = request.app.state.settings
     return HmacFallbackSaltGenerator(
         key=settings.fallback_salt_key.get_secret_value().encode()
+    )
+
+
+def get_authentication_verifier_deriver(
+    request: Request,
+) -> HmacAuthenticationVerifierDeriver:
+    """Dependency injection for the HmacAuthenticationVerifierDeriver."""
+    settings: Settings = request.app.state.settings
+    return HmacAuthenticationVerifierDeriver(
+        pepper=settings.auth_pepper.get_secret_value().encode()
     )
 
 
@@ -40,20 +53,32 @@ def get_login_options_use_case(
 
 def get_authenticate_user_use_case(
     uow: Annotated[SqlAlchemyUnitOfWork, Depends(get_uow)],
+    verifier_deriver: Annotated[
+        HmacAuthenticationVerifierDeriver,
+        Depends(get_authentication_verifier_deriver),
+    ],
 ) -> AuthenticateUser:
     """Dependency injection for the AuthenticateUser use case."""
-    return AuthenticateUser(uow=uow)
+    return AuthenticateUser(uow=uow, verifier_deriver=verifier_deriver)
 
 
 def get_register_user_use_case(
     uow: Annotated[SqlAlchemyUnitOfWork, Depends(get_uow)],
+    verifier_deriver: Annotated[
+        HmacAuthenticationVerifierDeriver,
+        Depends(get_authentication_verifier_deriver),
+    ],
 ) -> RegisterUser:
     """Dependency injection for the RegisterUser use case."""
-    return RegisterUser(uow=uow)
+    return RegisterUser(uow=uow, verifier_deriver=verifier_deriver)
 
 
 def get_rotate_credentials_use_case(
     uow: Annotated[SqlAlchemyUnitOfWork, Depends(get_uow)],
+    verifier_deriver: Annotated[
+        HmacAuthenticationVerifierDeriver,
+        Depends(get_authentication_verifier_deriver),
+    ],
 ) -> RotateCredentials:
     """Dependency injection for the RotateCredentials use case."""
-    return RotateCredentials(uow=uow)
+    return RotateCredentials(uow=uow, verifier_deriver=verifier_deriver)

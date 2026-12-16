@@ -1,6 +1,12 @@
+import asyncio
+from typing import Any
+
 import pytest
 from alembic import command
 from alembic.config import Config
+from alembic.script import ScriptDirectory
+from sqlalchemy import NullPool, text
+from sqlalchemy.ext.asyncio import create_async_engine
 
 from .conftest import ALEMBIC_INI_PATH
 
@@ -47,3 +53,115 @@ def test_an_explicit_database_url_takes_precedence_over_the_environment(
     config.set_main_option("sqlalchemy.url", test_database_url)
 
     command.upgrade(config, "head")
+
+
+def _run_sql(database_url: str, sql: str) -> list[Any]:
+    """Run one statement in its own transaction, outside any test fixture."""
+
+    async def _run() -> list[Any]:
+        engine = create_async_engine(database_url, poolclass=NullPool)
+        try:
+            async with engine.begin() as connection:
+                result = await connection.execute(text(sql))
+                return list(result.all()) if result.returns_rows else []
+        finally:
+            await engine.dispose()
+
+    return asyncio.run(_run())
+
+
+_VERIFIER_REVISION = "0002_authentication_verifier"
+
+# A placeholder per column type, so a row can be inserted whatever the schema
+# of the revision before the verifier migration looks like.
+_PLACEHOLDER_BY_TYPE = {
+    "uuid": "'018e6c4e-5e13-7fa3-aecd-8c4cc87ed165'",
+    "character varying": "'legacy'",
+    "text": "'legacy'",
+    "bytea": "decode('00', 'hex')",
+    "jsonb": "'{}'::jsonb",
+    "integer": "1",
+}
+
+
+def _insert_placeholder_user(database_url: str) -> None:
+    """Insert a user row filling every required column of the current schema."""
+    required_columns = _run_sql(
+        database_url,
+        "SELECT column_name, data_type FROM information_schema.columns "
+        "WHERE table_name = 'users' AND is_nullable = 'NO' "
+        "AND column_default IS NULL ORDER BY ordinal_position",
+    )
+    unsupported = [t for _, t in required_columns if t not in _PLACEHOLDER_BY_TYPE]
+    assert not unsupported, f"No placeholder for column types {unsupported}"
+    names = ", ".join(name for name, _ in required_columns)
+    values = ", ".join(_PLACEHOLDER_BY_TYPE[t] for _, t in required_columns)
+    _run_sql(database_url, f"INSERT INTO users ({names}) VALUES ({values})")  # noqa: S608
+
+
+def _revision_before_verifier_migration(alembic_config: Config) -> str:
+    """Derive, not hardcode, the parent: the migration may be renumbered later."""
+    previous_revision = (
+        ScriptDirectory
+        .from_config(alembic_config)
+        .get_revision(_VERIFIER_REVISION)
+        .down_revision
+    )
+    assert isinstance(previous_revision, str), "expected a single parent revision"
+    return previous_revision
+
+
+def _count_users(database_url: str) -> int:
+    return int(_run_sql(database_url, "SELECT count(*) FROM users")[0][0])
+
+
+def _credential_columns(database_url: str) -> list[Any]:
+    """Describe the credential columns the verifier migration swaps."""
+    return _run_sql(
+        database_url,
+        "SELECT column_name, character_maximum_length, is_nullable "
+        "FROM information_schema.columns WHERE table_name = 'users' "
+        "AND column_name IN ('server_auth_hash', 'authentication_verifier')",
+    )
+
+
+def test_verifier_migration_resets_users_and_replaces_the_auth_hash_column(
+    alembic_config: Config, test_database_url: str
+) -> None:
+    """ADR-010: stored PHC strings cannot become verifiers, so users are reset."""
+    command.downgrade(
+        alembic_config, _revision_before_verifier_migration(alembic_config)
+    )
+    try:
+        _insert_placeholder_user(test_database_url)
+        assert _count_users(test_database_url) == 1
+
+        command.upgrade(alembic_config, _VERIFIER_REVISION)
+
+        assert _count_users(test_database_url) == 0
+        assert _credential_columns(test_database_url) == [
+            ("authentication_verifier", 44, "NO")
+        ]
+    finally:
+        command.upgrade(alembic_config, "head")
+
+
+def test_verifier_migration_downgrade_resets_users_and_restores_the_auth_hash(
+    alembic_config: Config, test_database_url: str
+) -> None:
+    """Verifiers cannot become PHC strings either, so the downgrade resets too."""
+    command.downgrade(alembic_config, _VERIFIER_REVISION)
+    try:
+        _insert_placeholder_user(test_database_url)
+        assert _count_users(test_database_url) == 1
+
+        command.downgrade(
+            alembic_config, _revision_before_verifier_migration(alembic_config)
+        )
+
+        assert _count_users(test_database_url) == 0
+        assert _credential_columns(test_database_url) == [
+            ("server_auth_hash", None, "NO")
+        ]
+    finally:
+        command.upgrade(alembic_config, "head")

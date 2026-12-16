@@ -66,7 +66,7 @@ async def authenticate_user(
     """Endpoint to authenticate a user."""
     query = AuthenticateUserQueryDTO(
         username_hash=request.username_hash,
-        server_auth_hash=request.server_auth_hash,
+        authentication_key=request.authentication_key,
     )
     response = await use_case(query)
     return LoginResponse(user_id=response.user_id)
@@ -80,7 +80,7 @@ async def create_user(
     """Endpoint to create a new user."""
     command = RegisterUserCommandDTO(
         username_hash=request.username_hash,
-        server_auth_hash=request.server_auth_hash,
+        authentication_key=request.authentication_key,
         salt=request.salt,
         kdf_memory_kb=request.kdf_memory_kb,
         kdf_iterations=request.kdf_iterations,
@@ -98,9 +98,9 @@ async def rotate_credentials(
     """Endpoint to rotate a user's credentials."""
     command = RotateCredentialsCommandDTO(
         user_id=request.user_id,
-        current_server_auth_hash=request.current_server_auth_hash,
+        current_authentication_key=request.current_authentication_key,
         new_salt=request.new_salt,
-        new_server_auth_hash=request.new_server_auth_hash,
+        new_authentication_key=request.new_authentication_key,
         new_kdf_memory_kb=request.new_kdf_memory_kb,
         new_kdf_iterations=request.new_kdf_iterations,
         new_kdf_parallelism=request.new_kdf_parallelism,

@@ -12,18 +12,25 @@ from polyfactory.field_meta import FieldMeta
 from babylon.auth.domain.entities import User
 from babylon.auth.domain.value_objects import (
     AggregateVersion,
+    AuthenticationKey,
+    AuthenticationVerifier,
     KdfConfiguration,
     MasterPasswordSalt,
-    ServerAuthHash,
     UserId,
     UsernameHash,
 )
+from babylon.auth.infrastructure.crypto.hmac_authentication_verifier_deriver import (
+    HmacAuthenticationVerifierDeriver,
+)
+
+# The API under test must use the same pepper, or no factory-built user can log in.
+TEST_AUTH_PEPPER = b"p" * 32
+DEFAULT_AUTHENTICATION_KEY = base64.b64encode(b"K" * 32).decode()
 
 _DEFAULT_USER_ID = UUID("018e6c4e-5e13-7fa3-aecd-8c4cc87ed165")
 _DEFAULT_VERSION = AggregateVersion(1)
 _DEFAULT_USERNAME_HASH = "MpY6dddb+ipakoYR7mxT69OdERLt+aocCgrztICn9X8="
 _DEFAULT_SALT = base64.b64encode(b"A" * 32).decode()
-_DEFAULT_SERVER_AUTH_HASH = "$argon2id$v=19$m=65536,t=3,p=4$c29tZXNhbHQ$YQ"
 _DEFAULT_KDF_CONFIGURATION = KdfConfiguration(
     algorithm="argon2id", memory_kb=65536, iterations=3, parallelism=4
 )
@@ -47,10 +54,16 @@ class MasterPasswordSaltFactory(DataclassFactory[MasterPasswordSalt]):
     value = _DEFAULT_SALT
 
 
-class ServerAuthHashFactory(DataclassFactory[ServerAuthHash]):
-    """Build valid ServerAuthHash value objects for tests."""
+def derive_test_verifier(authentication_key: str) -> AuthenticationVerifier:
+    """Derive the verifier the API under test stores for an Authentication Key."""
+    deriver = HmacAuthenticationVerifierDeriver(pepper=TEST_AUTH_PEPPER)
+    return deriver.derive_verifier(AuthenticationKey(authentication_key))
 
-    value = _DEFAULT_SERVER_AUTH_HASH
+
+class AuthenticationVerifierFactory(DataclassFactory[AuthenticationVerifier]):
+    """Build the verifier of DEFAULT_AUTHENTICATION_KEY under TEST_AUTH_PEPPER."""
+
+    value = derive_test_verifier(DEFAULT_AUTHENTICATION_KEY).value
 
 
 class KdfConfigurationFactory(DataclassFactory[KdfConfiguration]):
@@ -77,7 +90,7 @@ class UserFactory(BaseFactory[User]):
     version = AggregateVersionFactory
     username_hash = UsernameHashFactory
     salt = MasterPasswordSaltFactory
-    server_authentication_hash = ServerAuthHashFactory
+    authentication_verifier = AuthenticationVerifierFactory
     kdf_configuration = KdfConfigurationFactory
 
     @classmethod
@@ -94,7 +107,7 @@ class UserFactory(BaseFactory[User]):
             FieldMeta.from_type(annotation=UsernameHash, name="username_hash"),
             FieldMeta.from_type(annotation=MasterPasswordSalt, name="salt"),
             FieldMeta.from_type(
-                annotation=ServerAuthHash, name="server_authentication_hash"
+                annotation=AuthenticationVerifier, name="authentication_verifier"
             ),
             FieldMeta.from_type(annotation=KdfConfiguration, name="kdf_configuration"),
         ]
@@ -106,9 +119,14 @@ class UserFactory(BaseFactory[User]):
         user_id: str | UUID | UserId | None = None,
         version: int | AggregateVersion | None = None,
         username_hash: str | UsernameHash | None = None,
+        authentication_key: str | None = None,
         **kwargs: Any,
     ) -> User:
-        """Build a User aggregate, accepting raw ID, version, and username overrides."""
+        """Build a User aggregate, accepting raw ID, version, and username overrides.
+
+        ``authentication_key`` sets the verifier the API derives for that key, so
+        the user can log in with it.
+        """
         if user_id is not None:
             kwargs["id"] = (
                 user_id
@@ -127,13 +145,15 @@ class UserFactory(BaseFactory[User]):
                 if isinstance(username_hash, UsernameHash)
                 else UsernameHashFactory.build(value=username_hash)
             )
+        if authentication_key is not None:
+            kwargs["authentication_verifier"] = derive_test_verifier(authentication_key)
         return super().build(**kwargs)
 
 
 def sensitive_values(user: User) -> tuple[str, ...]:
     """Return the stored values of a user that must never reach logs or messages."""
     return (
-        user.server_authentication_hash.value,
+        user.authentication_verifier.value,
         user.username_hash.value,
         user.salt.value,
     )

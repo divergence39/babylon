@@ -2,10 +2,14 @@
 
 import base64
 import copy
+import hashlib
 import types
 from uuid import UUID
 
-from babylon.auth.application.ports import IFallbackSaltGenerator
+from babylon.auth.application.ports import (
+    IAuthenticationVerifierDeriver,
+    IFallbackSaltGenerator,
+)
 from babylon.auth.domain.entities import User
 from babylon.auth.domain.ports.unit_of_work import IUnitOfWork
 from babylon.auth.domain.ports.user_repository import (
@@ -14,6 +18,8 @@ from babylon.auth.domain.ports.user_repository import (
     UserConcurrencyError,
 )
 from babylon.auth.domain.value_objects import (
+    AuthenticationKey,
+    AuthenticationVerifier,
     MasterPasswordSalt,
     UserId,
     UsernameHash,
@@ -99,3 +105,21 @@ class StubFallbackSaltGenerator(IFallbackSaltGenerator):
     def generate_fallback_salt(self, username_hash: UsernameHash) -> MasterPasswordSalt:
         self.calls.append(username_hash)
         return self.SALT
+
+
+class FakeAuthenticationVerifierDeriver(IAuthenticationVerifierDeriver):
+    """Derives a deterministic verifier that differs from the key.
+
+    Records every key it was asked for, so tests can check that the work is
+    done even when the user does not exist.
+    """
+
+    def __init__(self) -> None:
+        self.calls: list[AuthenticationKey] = []
+
+    def derive_verifier(
+        self, authentication_key: AuthenticationKey
+    ) -> AuthenticationVerifier:
+        self.calls.append(authentication_key)
+        digest = hashlib.sha256(b"fake-pepper" + authentication_key.value.encode())
+        return AuthenticationVerifier(base64.b64encode(digest.digest()).decode())

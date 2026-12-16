@@ -16,9 +16,9 @@ from babylon.auth.domain.ports.user_repository import (
 )
 from babylon.auth.domain.value_objects import (
     AggregateVersion,
+    AuthenticationVerifier,
     KdfConfiguration,
     MasterPasswordSalt,
-    ServerAuthHash,
     UserId,
     UsernameHash,
 )
@@ -62,7 +62,7 @@ class SqlAlchemyUserRepository(IUserRepository):
             .values(
                 username=user.username_hash.value,
                 salt=base64.b64decode(user.salt.value),
-                server_auth_hash=user.server_authentication_hash.value,
+                authentication_verifier=user.authentication_verifier.value,
                 kdf_configuration=_serialize_kdf(user.kdf_configuration),
                 version=user.version.value,
             )
@@ -120,8 +120,8 @@ def _model_to_domain(model: UserModel) -> User:
             version=AggregateVersion(value=model.version),
             username_hash=UsernameHash(value=model.username),
             salt=MasterPasswordSalt(value=base64.b64encode(model.salt).decode()),
-            server_authentication_hash=ServerAuthHash(
-                value=model.server_auth_hash,
+            authentication_verifier=AuthenticationVerifier(
+                value=model.authentication_verifier,
             ),
             kdf_configuration=_deserialize_kdf(model.kdf_configuration),
         )
@@ -135,7 +135,7 @@ def _domain_to_model(user: User) -> UserModel:
         id=user.id.value,
         username=user.username_hash.value,
         salt=base64.b64decode(user.salt.value),
-        server_auth_hash=user.server_authentication_hash.value,
+        authentication_verifier=user.authentication_verifier.value,
         kdf_configuration=_serialize_kdf(user.kdf_configuration),
         version=user.version.value,
     )

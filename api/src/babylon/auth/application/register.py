@@ -1,15 +1,16 @@
 """RegisterUser Use Case."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from uuid import UUID, uuid7
 
+from babylon.auth.application.ports import IAuthenticationVerifierDeriver
 from babylon.auth.domain.entities import User
 from babylon.auth.domain.ports import IUnitOfWork
 from babylon.auth.domain.value_objects import (
     AggregateVersion,
+    AuthenticationKey,
     KdfConfiguration,
     MasterPasswordSalt,
-    ServerAuthHash,
     UserId,
     UsernameHash,
 )
@@ -20,7 +21,7 @@ class RegisterUserCommandDTO:
     """Input Data Transfer Object for registering a new user."""
 
     username_hash: str
-    server_auth_hash: str
+    authentication_key: str = field(repr=False)
     salt: str
     kdf_memory_kb: int
     kdf_iterations: int
@@ -37,8 +38,11 @@ class RegisterUserResponseDTO:
 class RegisterUser:
     """Use case for registering a new user."""
 
-    def __init__(self, uow: IUnitOfWork):
+    def __init__(
+        self, uow: IUnitOfWork, verifier_deriver: IAuthenticationVerifierDeriver
+    ):
         self._uow = uow
+        self._verifier_deriver = verifier_deriver
 
     async def __call__(self, dto: RegisterUserCommandDTO) -> RegisterUserResponseDTO:
         """Register a new user based on provided information."""
@@ -47,7 +51,9 @@ class RegisterUser:
             version=AggregateVersion(1),
             username_hash=UsernameHash(dto.username_hash),
             salt=MasterPasswordSalt(dto.salt),
-            server_authentication_hash=ServerAuthHash(dto.server_auth_hash),
+            authentication_verifier=self._verifier_deriver.derive_verifier(
+                AuthenticationKey(dto.authentication_key)
+            ),
             kdf_configuration=KdfConfiguration(
                 algorithm="argon2id",
                 memory_kb=dto.kdf_memory_kb,

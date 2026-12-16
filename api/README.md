@@ -35,4 +35,4 @@ uv run mypy src tests
 uv run bandit -r src
 ```
 
-Configuration is read from environment variables, or from `.env` in this folder (template: `.env.example`). `DATABASE_URL` and `FALLBACK_SALT_KEY` are required.
+Configuration is read from environment variables, or from `.env` in this folder (template: `.env.example`). `DATABASE_URL`, `FALLBACK_SALT_KEY` and `AUTH_PEPPER` are required.
