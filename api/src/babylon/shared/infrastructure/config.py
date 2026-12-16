@@ -7,8 +7,9 @@ from typing import Final, Self
 from pydantic import Field, PostgresDsn, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
-# Every server secret, by field name. Each must be independent of the others, or
-# leaking one would also weaken what another protects (ADR-010).
+# Every server secret, by field name. Each must be generated independently, or
+# leaking one would also weaken what another protects; the API rejects the most
+# common mistake, a reused value (cryptographic specification §6).
 _INDEPENDENT_SECRETS: Final = ("fallback_salt_key", "auth_pepper")
 
 
@@ -29,12 +30,12 @@ class Settings(BaseSettings):
 
     @model_validator(mode="after")
     def _require_independent_secrets(self) -> Self:
-        for a, b in itertools.combinations(_INDEPENDENT_SECRETS, 2):
+        for first, second in itertools.combinations(_INDEPENDENT_SECRETS, 2):
             if secrets.compare_digest(
-                getattr(self, a).get_secret_value().encode(),
-                getattr(self, b).get_secret_value().encode(),
+                getattr(self, first).get_secret_value().encode(),
+                getattr(self, second).get_secret_value().encode(),
             ):
                 # Names only: the message ends up in the startup logs.
-                message = f"{b.upper()} must differ from {a.upper()}."
+                message = f"{second.upper()} must differ from {first.upper()}."
                 raise ValueError(message)
         return self
