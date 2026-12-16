@@ -34,6 +34,7 @@ class LoginOptionsRequest(BaseModel):
             min_length=BASE64_32_BYTES_LENGTH,
             max_length=BASE64_32_BYTES_LENGTH,
             pattern=CANONICAL_BASE64_32_BYTES_PATTERN,
+            repr=False,
         ),
     ]
 
@@ -59,6 +60,7 @@ class RegisterUserRequest(BaseModel):
             min_length=BASE64_32_BYTES_LENGTH,
             max_length=BASE64_32_BYTES_LENGTH,
             pattern=CANONICAL_BASE64_32_BYTES_PATTERN,
+            repr=False,
         ),
     ]
     authentication_key: Annotated[
@@ -182,6 +184,7 @@ class LoginRequest(BaseModel):
             min_length=BASE64_32_BYTES_LENGTH,
             max_length=BASE64_32_BYTES_LENGTH,
             pattern=CANONICAL_BASE64_32_BYTES_PATTERN,
+            repr=False,
         ),
     ]
     authentication_key: Annotated[
