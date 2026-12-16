@@ -1,6 +1,6 @@
 """Authentication verifier value object: the stored proof of an Authentication Key."""
 
-import hmac
+import secrets
 from dataclasses import dataclass, field
 
 from babylon.auth.domain.exceptions import AuthenticationVerifierValidationError
@@ -38,4 +38,4 @@ class AuthenticationVerifier:
     def __eq__(self, other: object) -> bool:
         if not isinstance(other, AuthenticationVerifier):
             return NotImplemented
-        return hmac.compare_digest(self.value, other.value)
+        return secrets.compare_digest(self.value, other.value)
