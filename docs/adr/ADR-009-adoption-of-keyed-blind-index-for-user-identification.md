@@ -18,14 +18,15 @@ Making the stored value unusable for a dictionary attack requires a secret. A se
 3. **Both**: adds the client-side cost of option 1 for a gain that only matters once the pepper has leaked too.
 
 ## Decision
-Babylon will identify users through a keyed blind index computed by the server. The exact algorithms and labels are fixed in the Cryptographic Specification.
+Babylon will identify users through a keyed blind index computed by the server. The exact algorithms and labels are fixed in the [Cryptographic Specification](../cryptographic-specification.md).
 - The client normalizes the username with the RFC 8265 `UsernameCaseMapped` profile, so usernames are case-insensitive and independent of the Unicode form produced by the device.
 - The client sends a domain-separated SHA-256 of the normalized username (the *lookup value*). The plaintext username never leaves the client.
 - The server computes `HMAC-SHA256(username_pepper, lookup value)` (the *blind index*) and uses it as the only stored and queried username-derived value. The lookup value itself is never stored or logged.
-- `username_pepper` is a dedicated server secret of at least 32 random bytes, read from the environment, independent of every other server secret, never stored in the database.
+- `username_pepper` is a dedicated server secret of at least 32 characters from a cryptographically secure random source, read from the environment, generated independently of every other server secret, never stored in the database.
 
-### Mitigations restated from ADR-005
+### Mitigations carried over from ADR-005
 * **Decoy responses**: for an unknown user, the login-options endpoint returns a deterministic decoy salt and the default KDF parameters, and login fails with the same error as a wrong password.
+* **Uniform responses**: responses for unknown and existing users have the same shape, and the server does comparable work for both, computing the index whether or not the account exists. ADR-005 asked for constant-time responses; this is relaxed to comparable work, because registration already reveals whether a username is taken, so strict timing parity on the other endpoints would not prevent enumeration.
 * **Rate limiting**: the registration, login-options and login endpoints must be rate limited.
 
 ## Consequences
@@ -40,4 +41,6 @@ Babylon will identify users through a keyed blind index computed by the server. 
 * **Visible lookup value**: the lookup value is not secret. A party that sees it in transit or in a running server's memory can test candidate usernames against it, so it relies on TLS for confidentiality.
 * **No pepper rotation**: changing `username_pepper` invalidates every stored index. Rotation is not supported in this version.
 * **Data reset**: existing rows hold the unkeyed hash and cannot be converted without the original usernames. Since Babylon is a PoC with no production data, the database is reset when this decision is implemented. A deployed system would need a migration that re-indexes each user at the next login.
+* **Registration reveals existence**: registering a taken username fails distinctly, so only rate limiting slows enumeration through it.
+* **Lost pepper**: losing `username_pepper` makes every account unreachable. It must be backed up with the same care as the database, but separately from it.
 * **Enumeration through the KDF parameters**: a user who chose non-default KDF parameters is distinguishable from an unknown user, because decoys always carry the defaults. This is accepted: deviating from the defaults is a deliberate choice of the user.

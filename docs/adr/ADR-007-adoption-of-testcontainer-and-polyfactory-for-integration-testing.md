@@ -21,7 +21,7 @@ To ensure the reliability of the persistence layer, integration tests must execu
 The solution chosen is to adopt Testcontainers for database orchestration and Polyfactory for test data generation in babylon integration test suite.
 - testcontainers.postgres.PostgresContainer will replace docker-compose in the conftest.py setup, spinning up an ephemeral database and exposing a dynamically generated DATABASE_URL to the test suite.
 - polyfactory will be used to create a UserFactory that builds User domain entities and their nested Value Objects (UserId, UsernameHash, MasterPasswordSalt, etc.) from a single set of valid, fixed defaults, which each test overrides only where it matters.
-- Randomized generation is deliberately not used. Tests must be deterministic, so a failure can be reproduced, and the Value Objects accept only canonical formats (canonical Base64, bounded KDF parameters) that random strings would almost never satisfy. Edge cases are covered by explicit unit tests on each Value Object instead.
+- Randomized generation is deliberately not used. Tests must be deterministic, so a failure can be reproduced, and the Value Objects accept only strict formats (fixed-length Base64, bounded KDF parameters) that random strings would almost never satisfy. Edge cases are covered by explicit unit tests on each Value Object instead.
 
 ## Consequences
 ### Positive

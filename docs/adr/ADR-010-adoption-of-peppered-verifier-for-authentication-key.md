@@ -19,12 +19,12 @@ The server must store a one-way function of what the client sends, so that what 
 4. **Augmented PAKE (SRP, OPAQUE)**: the server never sees a value that lets it impersonate the user. Already rejected in ADR-006 for its implementation complexity.
 
 ## Decision
-The server will store a peppered verifier of the Authentication Key. The exact encoding is fixed in the Cryptographic Specification.
+The server will store a peppered verifier of the Authentication Key. The exact encoding is fixed in the [Cryptographic Specification](../cryptographic-specification.md).
 - The client sends the raw Authentication Key (32 bytes, Base64) on registration, login and credential rotation, instead of a PHC string.
 - The server computes `HMAC-SHA256(auth_pepper, Authentication Key)` and stores only this verifier. The Authentication Key is never stored or logged.
 - On login, the server recomputes the verifier from the received key and compares it with the stored one in constant time.
-- `auth_pepper` is a dedicated server secret of at least 32 random bytes, read from the environment, independent of every other server secret, never stored in the database.
-- The server models the value received from the client (the Authentication Key) and the stored verifier as two distinct types, replacing the current model of a client-supplied PHC string.
+- `auth_pepper` is a dedicated server secret of at least 32 characters from a cryptographically secure random source, read from the environment, generated independently of every other server secret, never stored in the database.
+- The server treats the received Authentication Key and the stored verifier as distinct values that are never interchangeable.
 
 ## Consequences
 ### Positive
@@ -35,6 +35,7 @@ The server will store a peppered verifier of the Authentication Key. The exact e
 
 ### Negative / Risks
 * **Server compromise**: an attacker holding both the database and `auth_pepper` can test guesses offline again. Each guess still costs a full client-side Argon2id with the user's salt and parameters.
-* **Live impersonation**: a compromised running server, or an observer who breaks TLS, sees the Authentication Keys of users who log in and can impersonate them toward the API. It still cannot derive the Encryption Key or decrypt any vault (ADR-006). Removing this would require an augmented PAKE (option 4).
+* **Live impersonation**: a compromised running server, or an observer who breaks TLS, sees the Authentication Keys of users who log in, can impersonate them toward the API and can test master password guesses offline against an observed key, at one client-side Argon2id run per guess. It cannot decrypt a vault without guessing the master password, provided the client code is not delivered by the compromised server. Removing this would require an augmented PAKE (option 4).
 * **No pepper rotation**: changing `auth_pepper` invalidates every stored verifier. Rotation is not supported in this version.
+* **Lost pepper**: losing `auth_pepper` locks every user out. It must be backed up with the same care as the database, but separately from it.
 * **Data reset**: the stored PHC strings cannot be converted into verifiers. Since Babylon is a PoC with no production data, the database is reset when this decision is implemented. A deployed system would need to accept both formats and upgrade each user at the next login.
