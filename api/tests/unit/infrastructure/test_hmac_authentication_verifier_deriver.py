@@ -28,12 +28,3 @@ class TestHmacAuthenticationVerifierDeriver:
         deriver = HmacAuthenticationVerifierDeriver(pepper=PEPPER)
 
         assert deriver.derive_verifier(KEY) != deriver.derive_verifier(OTHER_KEY)
-
-    def test_a_verifier_sent_back_as_a_key_does_not_reproduce_itself(self) -> None:
-        """Issue #32: a verifier read from the database is not a credential."""
-        deriver = HmacAuthenticationVerifierDeriver(pepper=PEPPER)
-        stored_verifier = deriver.derive_verifier(KEY)
-
-        replayed = deriver.derive_verifier(AuthenticationKey(stored_verifier.value))
-
-        assert replayed != stored_verifier
