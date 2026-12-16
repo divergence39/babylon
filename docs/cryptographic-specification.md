@@ -11,7 +11,7 @@ This document is the Cryptographic Specification registry announced by ADR-006. 
 - **Text** is converted to bytes as UTF-8, after the normalization stated for it.
 - **`||`** is byte concatenation; `0x00` is a single zero byte.
 - **Labels** such as `"babylon/username/v1"` are ASCII strings. They separate domains: the same input never yields the same output in two roles. The `v1` suffix lets a later scheme coexist with this one.
-- **Randomness** comes from the platform CSPRNG: Web Crypto `getRandomValues` in the client, the `secrets` module in the server.
+- **Randomness** comes from a cryptographically secure random number generator, on both the client and the server.
 
 ## 2. Overview
 
@@ -37,7 +37,7 @@ kdf_salt + parameters ─────┘                          └─ HKDF �
 | Verifier | server | no | yes |
 | `username_pepper`, `auth_pepper`, `fallback_salt_key` | operator | no | server environment only, never in the database |
 
-Every request travels over TLS, terminated by Caddy.
+Every request travels over TLS.
 
 ## 3. Username
 
@@ -120,7 +120,7 @@ Not specified in this version. The Encryption Key is the root of every vault key
 verifier = HMAC-SHA256(auth_pepper, Authentication Key)
 ```
 
-The input is the 32 decoded bytes of the key, sent in the API field `authentication_key`. The output is stored Base64-encoded. The server computes the verifier at registration and rotation and stores it. At login it recomputes the verifier from the received key and compares it with the stored one in constant time (`secrets.compare_digest`). The server never stores or logs the Authentication Key. It decodes the key into a `bytearray` and zeroes it after use. This is best effort only: the Base64 text received and the intermediate decoded copy are immutable and cannot be wiped (ADR-010).
+The input is the 32 decoded bytes of the key, sent in the API field `authentication_key`. The output is stored Base64-encoded. The server computes the verifier at registration and rotation and stores it. At login it recomputes the verifier from the received key and compares it with the stored one in constant time. The server never stores or logs the Authentication Key. Where the platform allows it, the server keeps the decoded key in a buffer that it overwrites after use. This is best effort only: copies made by the runtime, such as the received text, may not be erasable (ADR-010).
 
 ### 5.2 Unknown users
 
@@ -140,7 +140,7 @@ together with the default KDF parameters of §4.2. The decoy is stable for the s
 | `auth_pepper` | `AUTH_PEPPER` | §5.1 | at least 32 random characters |
 | `fallback_salt_key` | `FALLBACK_SALT_KEY` | §5.2 | at least 32 random characters |
 
-Each secret is the UTF-8 encoding of its environment value, which must be at least 32 characters of random text, for example generated with `secrets.token_urlsafe(32)`.
+Each secret is the UTF-8 encoding of its environment value, which must be at least 32 characters drawn from a cryptographically secure random source.
 
 The three secrets are independent: one leaking does not weaken the others, and the API refuses to start if two of them are equal. They are read from the environment and never committed, logged or stored in the database. The API refuses to start if any of them is missing or too short.
 
@@ -166,16 +166,3 @@ This version does not support rotating them:
 | Running server | Sees the lookup values and Authentication Keys of users who log in, so it can impersonate them toward the API. It cannot derive the Encryption Key or decrypt a vault (ADR-006). |
 | Broken TLS on a request | Same as a running server, limited to the observed requests. |
 | Access to the API only | Enumeration is slowed by decoy responses and uniform errors (§5.2), and must be throttled by rate limiting (ADR-009). |
-
-## 9. Implementation status
-
-This specification describes the target protocol.
-
-| Section | Status |
-|---|---|
-| §3.1, §3.2, §4 | Client not yet built. The server only validates the lookup value's format. |
-| §3.3 username index | In progress, issue #40. The server currently stores the lookup value as is. |
-| §4.2 parameter bounds | The server still accepts up to 2 GiB and 1 000 iterations; to be aligned with the maximums above. |
-| §5.1 verifier | In progress, issue #32. The server currently stores a client-supplied Argon2id PHC string, which can be replayed. |
-| §5.2 decoy salts | Implemented (`HmacFallbackSaltGenerator`). |
-| Rate limiting | Not implemented, issue #41. |

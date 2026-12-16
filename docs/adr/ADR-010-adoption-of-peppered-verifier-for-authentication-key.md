@@ -15,16 +15,16 @@ The server must store a one-way function of what the client sends, so that what 
 ## Considered Options
 1. **Plain SHA-256 of the Authentication Key**: stops replay. A leaked database still lets an attacker test master password guesses offline: each guess costs only the client-side Argon2id, with the salt and parameters taken from the same dump.
 2. **Server-side Argon2id with a per-user salt**: stops replay and makes each offline guess more expensive, but costs memory and CPU on every login (a denial-of-service surface) and requires a new dependency. The client-side Argon2id already dominates the cost of a guess, so a second run adds roughly a factor of two.
-3. **HMAC-SHA256 under a server-side secret (pepper)**: stops replay. Without the pepper, an attacker holding the database cannot compute the verifier for a guess, so offline guessing is impossible rather than slower. It is cheap and needs only the standard library.
+3. **HMAC-SHA256 under a server-side secret (pepper)**: stops replay. Without the pepper, an attacker holding the database cannot compute the verifier for a guess, so offline guessing is impossible rather than slower. It is cheap and available in every standard cryptographic library, so it needs no new dependency.
 4. **Augmented PAKE (SRP, OPAQUE)**: the server never sees a value that lets it impersonate the user. Already rejected in ADR-006 for its implementation complexity.
 
 ## Decision
 The server will store a peppered verifier of the Authentication Key. The exact encoding is fixed in the Cryptographic Specification.
 - The client sends the raw Authentication Key (32 bytes, Base64) on registration, login and credential rotation, instead of a PHC string.
 - The server computes `HMAC-SHA256(auth_pepper, Authentication Key)` and stores only this verifier. The Authentication Key is never stored or logged.
-- On login, the server recomputes the verifier from the received key and compares it with the stored one in constant time (`secrets.compare_digest`).
+- On login, the server recomputes the verifier from the received key and compares it with the stored one in constant time.
 - `auth_pepper` is a dedicated server secret of at least 32 random bytes, read from the environment, independent of every other server secret, never stored in the database.
-- The domain model distinguishes the value received from the client (the Authentication Key) from the stored verifier. The current `ServerAuthHash` value object, which models an Argon2id PHC string, is replaced accordingly.
+- The server models the value received from the client (the Authentication Key) and the stored verifier as two distinct types, replacing the current model of a client-supplied PHC string.
 
 ## Consequences
 ### Positive
