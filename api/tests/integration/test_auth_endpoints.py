@@ -855,8 +855,15 @@ class TestAuthenticationKeyConfidentiality:
                     current_authentication_key=NON_CANONICAL_AUTHENTICATION_KEY
                 ),
             ),
+            (
+                "PUT",
+                "/users/me/credentials",
+                _valid_rotate_payload(
+                    new_authentication_key=NON_CANONICAL_AUTHENTICATION_KEY
+                ),
+            ),
         ],
-        ids=["login", "register", "rotate"],
+        ids=["login", "register", "rotate", "rotate-new"],
     )
     async def test_a_rejected_key_is_not_echoed_in_the_response(
         self,
