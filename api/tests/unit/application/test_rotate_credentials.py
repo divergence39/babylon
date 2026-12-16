@@ -62,14 +62,20 @@ class TestRotateCredentials:
         assert user.kdf_configuration.parallelism == 2
         assert user.version.value == existing_user.version.value + 1
 
-    async def test_rotate_credentials_user_not_found(
+    async def test_an_unknown_user_is_rejected_after_deriving_both_verifiers(
         self, uow, verifier_deriver, authentication_key
     ):
+        # Specification §7: both verifiers are computed before the lookup, so
+        # an unknown user id does not skip that work.
         use_case = RotateCredentials(uow, verifier_deriver)
 
         with pytest.raises(UserNotFoundError):
             await use_case(_command(uuid.uuid7(), authentication_key))
 
+        assert verifier_deriver.calls == [
+            AuthenticationKey(authentication_key),
+            AuthenticationKey(NEW_AUTHENTICATION_KEY),
+        ]
         assert not uow.committed
         assert uow.rolled_back
 
