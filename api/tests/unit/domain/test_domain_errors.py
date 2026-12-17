@@ -16,6 +16,8 @@ from babylon.shared.domain.exceptions import (
     ConflictError,
     DomainError,
     DomainValidationError,
+    ErrorWithoutRootError,
+    MissingErrorCodeError,
     NotFoundError,
 )
 
@@ -92,7 +94,45 @@ class TestErrorCodes:
         assert isinstance(error.code, str)
 
     def test_an_error_without_a_code_cannot_be_defined(self) -> None:
-        with pytest.raises(TypeError, match="code"):
+        with pytest.raises(MissingErrorCodeError, match="must declare a code"):
 
             class _CodelessError(NotFoundError):
+                pass
+
+    def test_an_error_inherits_the_code_of_its_parent(self) -> None:
+        class _InheritingError(DomainValidationError):
+            pass
+
+        assert _InheritingError.code == DomainValidationError.code
+
+
+class TestRootDeclaration:
+    def test_an_error_cannot_derive_from_the_base_instead_of_a_root(self) -> None:
+        with pytest.raises(ErrorWithoutRootError, match="must derive from a root"):
+
+            class _RootlessError(DomainError):
+                code = "ROOTLESS"
+
+    def test_an_error_cannot_skip_the_check_by_also_deriving_from_the_base(
+        self,
+    ) -> None:
+        with pytest.raises(ErrorWithoutRootError, match="must derive from a root"):
+
+            class _MultiplyDerivedError(NotFoundError, DomainError):
+                code = "MULTIPLY_DERIVED"
+
+    def test_a_root_is_declared_with_a_class_keyword_and_needs_no_code(self) -> None:
+        class _DeclaredRootError(DomainError, root=True):
+            pass
+
+        assert issubclass(_DeclaredRootError, DomainError)
+        assert not hasattr(_DeclaredRootError, "code")
+
+    def test_a_root_does_not_make_its_subclasses_roots(self) -> None:
+        class _AnotherRootError(DomainError, root=True):
+            pass
+
+        with pytest.raises(MissingErrorCodeError):
+
+            class _CodelessChildError(_AnotherRootError):
                 pass
