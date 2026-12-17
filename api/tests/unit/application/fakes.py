@@ -1,7 +1,6 @@
 """Fake implementations for Application Layer unit tests."""
 
 import base64
-import copy
 import hashlib
 import types
 from uuid import UUID
@@ -12,12 +11,12 @@ from babylon.auth.application.ports import (
     IUsernameIndexer,
 )
 from babylon.auth.domain.entities import User
-from babylon.auth.domain.ports.unit_of_work import IUnitOfWork
-from babylon.auth.domain.ports.user_repository import (
-    IUserRepository,
+from babylon.auth.domain.exceptions import (
     UserAlreadyExistsError,
     UserConcurrencyError,
 )
+from babylon.auth.domain.ports.unit_of_work import IUnitOfWork
+from babylon.auth.domain.ports.user_repository import IUserRepository
 from babylon.auth.domain.value_objects import (
     AuthenticationKey,
     AuthenticationVerifier,
@@ -26,6 +25,22 @@ from babylon.auth.domain.value_objects import (
     UsernameHash,
     UsernameIndex,
 )
+
+
+def _rehydrate(user: User) -> User:
+    """Rebuild a user from its state, as the SQLAlchemy adapter does from a row.
+
+    The rebuilt user is detached from the original and treats its version as the
+    one it was loaded with, so a user read after a save can be saved again.
+    """
+    return User(
+        id=user.id,
+        version=user.version,
+        username_index=user.username_index,
+        salt=user.salt,
+        authentication_verifier=user.authentication_verifier,
+        kdf_configuration=user.kdf_configuration,
+    )
 
 
 class FakeUserRepository(IUserRepository):
@@ -41,7 +56,7 @@ class FakeUserRepository(IUserRepository):
                 and existing_id != user.id.value
             ):
                 raise UserAlreadyExistsError()
-        self._users[user.id.value] = copy.deepcopy(user)
+        self._users[user.id.value] = _rehydrate(user)
 
     async def update(self, user: User) -> None:
         for existing_id, existing_user in self._users.items():
@@ -51,19 +66,20 @@ class FakeUserRepository(IUserRepository):
             ):
                 raise UserAlreadyExistsError()
         existing_user = self._users[user.id.value]
-        if existing_user.version.value != user.version.value - 1:
+        if existing_user.version != user.original_version:
             raise UserConcurrencyError(str(user.id.value))
-        self._users[user.id.value] = copy.deepcopy(user)
+        self._users[user.id.value] = _rehydrate(user)
 
     async def find_by_id(self, id: UserId) -> User | None:
-        return copy.deepcopy(self._users.get(id.value))
+        user = self._users.get(id.value)
+        return None if user is None else _rehydrate(user)
 
     async def find_by_username_index(
         self, username_index: UsernameIndex
     ) -> User | None:
         for u in self._users.values():
             if u.username_index == username_index:
-                return copy.deepcopy(u)
+                return _rehydrate(u)
         return None
 
 

@@ -9,11 +9,11 @@ from sqlalchemy.exc import IntegrityError, OperationalError, TimeoutError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from babylon.auth.domain.entities import User
-from babylon.auth.domain.ports.user_repository import (
-    IUserRepository,
+from babylon.auth.domain.exceptions import (
     UserAlreadyExistsError,
     UserConcurrencyError,
 )
+from babylon.auth.domain.ports.user_repository import IUserRepository
 from babylon.auth.domain.value_objects import (
     AggregateVersion,
     AuthenticationVerifier,
@@ -63,7 +63,7 @@ class SqlAlchemyUserRepository(IUserRepository):
             update(UserModel)
             .where(
                 UserModel.id == user.id.value,
-                UserModel.version == user.version.value - 1,
+                UserModel.version == user.original_version.value,
             )
             .values(
                 username_index=user.username_index.value,

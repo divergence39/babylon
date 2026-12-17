@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Any, Final
+from typing import Final
 from uuid import UUID
 
 from sqlalchemy import (
@@ -19,7 +19,7 @@ from sqlalchemy import (
     text,
 )
 from sqlalchemy.dialects.postgresql import JSONB
-from sqlalchemy.orm import Mapped, declared_attr, mapped_column
+from sqlalchemy.orm import Mapped, mapped_column
 
 from babylon.auth.domain.value_objects.canonical_base64 import BASE64_32_BYTES_LENGTH
 from babylon.shared.infrastructure.database.base import Base
@@ -60,10 +60,3 @@ class UserModel(Base):
         nullable=False,
         server_default=text("1"),
     )
-
-    @declared_attr.directive
-    def __mapper_args__(cls) -> dict[str, Any]:
-        return {
-            "version_id_col": cls.version,
-            "version_id_generator": False,
-        }

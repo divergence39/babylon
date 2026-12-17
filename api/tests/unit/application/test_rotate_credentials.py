@@ -63,6 +63,19 @@ class TestRotateCredentials:
         assert user.version.value == existing_user.version.value + 1
         assert user.username_index == existing_user.username_index
 
+    async def test_a_rotated_user_can_rotate_again(
+        self, uow, verifier_deriver, existing_user, authentication_key
+    ):
+        # Reloading a saved user is not a conflict: the stored version is the
+        # one the reloaded user was built with.
+        use_case = RotateCredentials(uow, verifier_deriver)
+        await use_case(_command(existing_user.id.value, authentication_key))
+
+        await use_case(_command(existing_user.id.value, NEW_AUTHENTICATION_KEY))
+
+        user = await uow.users.find_by_id(existing_user.id)
+        assert user.version.value == existing_user.version.value + 2
+
     async def test_an_unknown_user_is_rejected_after_deriving_both_verifiers(
         self, uow, verifier_deriver, authentication_key
     ):
