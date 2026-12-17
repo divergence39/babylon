@@ -1,3 +1,4 @@
+import base64
 import uuid
 
 import pytest
@@ -30,7 +31,7 @@ class TestUserEntity:
 
     @pytest.fixture
     def valid_salt(self) -> MasterPasswordSalt:
-        return MasterPasswordSalt("a" * 32)
+        return MasterPasswordSalt(base64.b64encode(b"a" * 32).decode())
 
     @pytest.fixture
     def valid_verifier(self) -> AuthenticationVerifier:
@@ -151,7 +152,7 @@ class TestUserEntity:
             kdf_configuration=valid_kdf,
         )
 
-        new_salt = MasterPasswordSalt("b" * 64)
+        new_salt = MasterPasswordSalt(base64.b64encode(b"b" * 32).decode())
         new_verifier = AuthenticationVerifier("B" * 42 + "A=")
         new_kdf = KdfConfiguration("argon2id", 131072, 4, 4)
 
@@ -294,7 +295,7 @@ class TestUserEntity:
 
         wrong_verifier = AuthenticationVerifier("C" * 42 + "A=")
 
-        new_salt = MasterPasswordSalt("b" * 64)
+        new_salt = MasterPasswordSalt(base64.b64encode(b"b" * 32).decode())
         new_verifier = AuthenticationVerifier("B" * 42 + "A=")
         new_kdf = KdfConfiguration("argon2id", 131072, 4, 4)
 

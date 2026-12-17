@@ -65,6 +65,8 @@ OTHER_AUTHENTICATION_KEY = base64.b64encode(b"O" * 32).decode()
 NON_CANONICAL_AUTHENTICATION_KEY = DEFAULT_AUTHENTICATION_KEY[:-2] + "t="
 TEST_USERNAME_PEPPER = b"u" * 32
 # Well-formed apart from their size: only a length limit can reject them.
+VALID_SALT = base64.b64encode(b"a" * 32).decode()
+NEW_SALT = base64.b64encode(b"b" * 32).decode()
 OVERSIZED_SALT = "a" * 10_000
 OVERSIZED_AUTHENTICATION_KEY = "A" * 10_000
 
@@ -231,9 +233,9 @@ def _valid_register_payload(**overrides: Any) -> dict[str, Any]:
     return {
         "username_hash": "a" * 42 + "A=",
         "authentication_key": DEFAULT_AUTHENTICATION_KEY,
-        "salt": "a" * 32,
+        "salt": VALID_SALT,
         "kdf_memory_kb": 65536,
-        "kdf_iterations": 100,
+        "kdf_iterations": 10,
         "kdf_parallelism": 8,
         **overrides,
     }
@@ -245,9 +247,9 @@ def _valid_rotate_payload(**overrides: Any) -> dict[str, Any]:
         "user_id": str(uuid7()),
         "current_authentication_key": DEFAULT_AUTHENTICATION_KEY,
         "new_authentication_key": NEW_AUTHENTICATION_KEY,
-        "new_salt": "b" * 32,
+        "new_salt": NEW_SALT,
         "new_kdf_memory_kb": 65536,
-        "new_kdf_iterations": 100,
+        "new_kdf_iterations": 10,
         "new_kdf_parallelism": 4,
         **overrides,
     }
@@ -566,6 +568,17 @@ class TestRegisterUser:
             kdf_parallelism=request_data.kdf_parallelism,
         ).model_dump(mode="json")
 
+    async def test_register_user_accepts_the_maximum_kdf_parameters(
+        self, client: AsyncClient
+    ) -> None:
+        payload = _valid_register_payload(
+            kdf_memory_kb=1_048_576, kdf_iterations=10, kdf_parallelism=16
+        )
+
+        response = await client.post("/users", json=payload)
+
+        assert response.status_code == HTTPStatus.CREATED
+
     async def test_stored_value_is_the_peppered_verifier_and_not_the_key(
         self,
         client: AsyncClient,
@@ -616,11 +629,20 @@ class TestRegisterUser:
             ),
             _valid_register_payload(salt=""),
             _valid_register_payload(salt=OVERSIZED_SALT),
+            _valid_register_payload(salt=VALID_SALT[:-1]),  # 43 characters
+            _valid_register_payload(salt=VALID_SALT + "A"),  # 45 characters
+            _valid_register_payload(salt=base64.b64encode(b"a" * 31).decode()),
+            _valid_register_payload(salt=base64.b64encode(b"a" * 33).decode()),
+            _valid_register_payload(salt=VALID_SALT[:-2] + "9="),  # non-canonical
             _valid_register_payload(authentication_key=OVERSIZED_AUTHENTICATION_KEY),
             _valid_register_payload(kdf_memory_kb=-1),
             _valid_register_payload(kdf_memory_kb=0),
+            _valid_register_payload(kdf_memory_kb=65_535),
+            _valid_register_payload(kdf_memory_kb=1_048_577),
             _valid_register_payload(kdf_iterations=-1),
             _valid_register_payload(kdf_iterations=0),
+            _valid_register_payload(kdf_iterations=2),
+            _valid_register_payload(kdf_iterations=11),
             _valid_register_payload(kdf_parallelism=-1),
             _valid_register_payload(kdf_parallelism=0),
         ],
@@ -689,6 +711,23 @@ class TestRotateCredentials:
             kdf_iterations=request_data.new_kdf_iterations,
             kdf_parallelism=request_data.new_kdf_parallelism,
         ).model_dump(mode="json")
+
+    async def test_rotate_credentials_accepts_the_maximum_kdf_parameters(
+        self,
+        client: AsyncClient,
+        create_registered_user: Callable[..., Awaitable[User]],
+    ) -> None:
+        existing_user = await create_registered_user()
+        payload = _valid_rotate_payload(
+            user_id=str(existing_user.id.value),
+            new_kdf_memory_kb=1_048_576,
+            new_kdf_iterations=10,
+            new_kdf_parallelism=16,
+        )
+
+        response = await client.put("/users/me/credentials", json=payload)
+
+        assert response.status_code == HTTPStatus.NO_CONTENT
 
     async def test_rotate_credentials_with_invalid_data(
         self,
@@ -764,14 +803,23 @@ class TestRotateCredentials:
             ),
             _valid_rotate_payload(new_salt=""),
             _valid_rotate_payload(new_salt=OVERSIZED_SALT),
+            _valid_rotate_payload(new_salt=NEW_SALT[:-1]),  # 43 characters
+            _valid_rotate_payload(new_salt=NEW_SALT + "A"),  # 45 characters
+            _valid_rotate_payload(new_salt=base64.b64encode(b"b" * 31).decode()),
+            _valid_rotate_payload(new_salt=base64.b64encode(b"b" * 33).decode()),
+            _valid_rotate_payload(new_salt=NEW_SALT[:-2] + "9="),  # non-canonical
             _valid_rotate_payload(
                 current_authentication_key=OVERSIZED_AUTHENTICATION_KEY
             ),
             _valid_rotate_payload(new_authentication_key=OVERSIZED_AUTHENTICATION_KEY),
             _valid_rotate_payload(new_kdf_memory_kb=-1),
             _valid_rotate_payload(new_kdf_memory_kb=0),
+            _valid_rotate_payload(new_kdf_memory_kb=65_535),
+            _valid_rotate_payload(new_kdf_memory_kb=1_048_577),
             _valid_rotate_payload(new_kdf_iterations=-1),
             _valid_rotate_payload(new_kdf_iterations=0),
+            _valid_rotate_payload(new_kdf_iterations=2),
+            _valid_rotate_payload(new_kdf_iterations=11),
             _valid_rotate_payload(new_kdf_parallelism=-1),
             _valid_rotate_payload(new_kdf_parallelism=0),
         ],
@@ -871,21 +919,20 @@ class TestUsernameBlindIndex:
                 assert username_value not in response.text
 
 
-class TestDomainValidationErrors:
-    """Inputs accepted by the Pydantic schemas but rejected by the domain."""
+class TestSaltValidationErrors:
+    """A malformed salt is rejected with 422 before any lookup."""
 
-    async def test_register_user_rejects_domain_invalid_values_with_422(
+    async def test_register_user_rejects_a_malformed_salt_with_422(
         self, client: AsyncClient
     ) -> None:
-        # Length passes the schema, but Base64 requires a multiple of four.
         response = await client.post(
-            "/users", json=_valid_register_payload(salt="a" * 33)
+            "/users", json=_valid_register_payload(salt=VALID_SALT + "A")
         )
 
         assert response.status_code == HTTPStatus.UNPROCESSABLE_CONTENT
         assert response.json()["code"] == "VALIDATION_ERROR"
 
-    async def test_rotate_credentials_rejects_domain_invalid_values_with_422(
+    async def test_rotate_credentials_rejects_a_malformed_salt_with_422(
         self,
         client: AsyncClient,
         create_registered_user: Callable[..., Awaitable[User]],
@@ -893,29 +940,29 @@ class TestDomainValidationErrors:
         existing_user = await create_registered_user()
 
         payload = _valid_rotate_payload(
-            user_id=str(existing_user.id.value), new_salt="b" * 33
+            user_id=str(existing_user.id.value), new_salt=NEW_SALT + "A"
         )
         response = await client.put("/users/me/credentials", json=payload)
 
         assert response.status_code == HTTPStatus.UNPROCESSABLE_CONTENT
         assert response.json()["code"] == "VALIDATION_ERROR"
 
-    async def test_rotation_rejection_of_domain_invalid_input_does_not_reveal_user_id(
+    async def test_rotation_rejection_of_a_malformed_salt_does_not_reveal_user_id(
         self,
         client: AsyncClient,
         create_registered_user: Callable[..., Awaitable[User]],
     ) -> None:
-        """Input the domain rejects must fail the same way for any user id."""
+        """A malformed salt must fail the same way for any user id."""
         existing_user = await create_registered_user()
 
         for_existing_user = await client.put(
             "/users/me/credentials",
             json=_valid_rotate_payload(
-                user_id=str(existing_user.id.value), new_salt="b" * 33
+                user_id=str(existing_user.id.value), new_salt=NEW_SALT + "A"
             ),
         )
         for_unknown_user = await client.put(
-            "/users/me/credentials", json=_valid_rotate_payload(new_salt="b" * 33)
+            "/users/me/credentials", json=_valid_rotate_payload(new_salt=NEW_SALT + "A")
         )
 
         assert for_existing_user.status_code == for_unknown_user.status_code

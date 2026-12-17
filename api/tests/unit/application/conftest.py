@@ -23,6 +23,7 @@ from .fakes import (
 
 AUTHENTICATION_KEY = base64.b64encode(b"K" * 32).decode()
 OTHER_AUTHENTICATION_KEY = base64.b64encode(b"O" * 32).decode()
+DEFAULT_SALT = base64.b64encode(b"B" * 32).decode()
 
 
 @pytest.fixture
@@ -69,7 +70,7 @@ def user_factory(
     )
 
     def _create_user(
-        username_hash: str, salt: str = "B" * 32, kdf_mem: int = 65536
+        username_hash: str, salt: str = DEFAULT_SALT, kdf_mem: int = 65536
     ) -> User:
         username_index = username_indexer.compute_index(UsernameHash(username_hash))
         # Only the use case under test may be observed calling the indexer.

@@ -12,6 +12,7 @@ class TestKdfConfiguration:
         [
             ("argon2id", 65536, 3, 4),  # Standard OWASP recommended minimums
             ("argon2id", 131072, 4, 8),
+            ("argon2id", 1_048_576, 10, 16),  # Maximums of the specification
         ],
     )
     def test_create_valid_configuration(
@@ -53,10 +54,14 @@ class TestKdfConfiguration:
         [
             ("argon2id", 8192, 1, 4),  # Memory and iterations too low (Unsafe)
             ("argon2id", 65536, 1, 4),  # Iterations too low
-            ("argon2id", 10485760, 3, 4),  # Memory too high
+            ("argon2id", 10485760, 3, 4),  # Memory far too high
+            ("argon2id", 1_048_577, 3, 4),  # Memory one above the maximum
+            ("argon2id", 2_097_152, 3, 4),  # The former, laxer maximum
+            ("argon2id", 65536, 11, 4),  # Iterations one above the maximum
             ("argon2id", 65536, 2000, 4),
             ("argon2id", 65536, 3, 0),
-            ("argon2id", 65536, 3, 100),  # Iterations too high
+            ("argon2id", 65536, 3, 17),  # Parallelism one above the maximum
+            ("argon2id", 65536, 3, 100),  # Parallelism far too high
         ],
     )
     def test_cannot_create_unsafe_configuration(

@@ -107,7 +107,7 @@ async def test_last_modification_time_updates_on_change(
 
     user.rotate_credentials(
         current_authentication_verifier=user.authentication_verifier,
-        new_salt=MasterPasswordSalt(value="E" * 32),
+        new_salt=MasterPasswordSalt(value=base64.b64encode(b"E" * 32).decode()),
         new_authentication_verifier=AuthenticationVerifier(value="E" * 42 + "A="),
         new_kdf_configuration=KdfConfiguration(
             algorithm="argon2id", memory_kb=65536, iterations=3, parallelism=4
@@ -344,9 +344,7 @@ async def test_update_existing_user(
         await uow.users.add(user)
         await uow.commit()
 
-    new_salt = MasterPasswordSalt(
-        value=base64.b64encode(b"CCCCCCCCCCCCCCCCCCCCCCCCCCCCCCCC").decode()
-    )
+    new_salt = MasterPasswordSalt(value=base64.b64encode(b"C" * 32).decode())
     new_verifier = AuthenticationVerifier(value="F" * 42 + "A=")
     new_kdf = KdfConfiguration(
         algorithm="argon2id", memory_kb=128000, iterations=4, parallelism=4
@@ -449,7 +447,7 @@ async def test_concurrent_updates_raise_conflict(
 
     user_a.rotate_credentials(
         current_authentication_verifier=user_a.authentication_verifier,
-        new_salt=MasterPasswordSalt(value="C" * 32),
+        new_salt=MasterPasswordSalt(value=base64.b64encode(b"C" * 32).decode()),
         new_authentication_verifier=AuthenticationVerifier(value="G" * 42 + "A="),
         new_kdf_configuration=KdfConfiguration(
             algorithm="argon2id", memory_kb=65536, iterations=3, parallelism=4
@@ -462,7 +460,7 @@ async def test_concurrent_updates_raise_conflict(
 
     user_b.rotate_credentials(
         current_authentication_verifier=user_b.authentication_verifier,
-        new_salt=MasterPasswordSalt(value="D" * 32),
+        new_salt=MasterPasswordSalt(value=base64.b64encode(b"D" * 32).decode()),
         new_authentication_verifier=AuthenticationVerifier(value="H" * 42 + "A="),
         new_kdf_configuration=KdfConfiguration(
             algorithm="argon2id", memory_kb=65536, iterations=3, parallelism=4

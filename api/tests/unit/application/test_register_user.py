@@ -21,7 +21,7 @@ def _command(authentication_key: str, **overrides: Any) -> RegisterUserCommandDT
     return RegisterUserCommandDTO(**{
         "username_hash": USERNAME_HASH,
         "authentication_key": authentication_key,
-        "salt": "Y29ycmVjdF9zYWx0X3ZhbHVlX2hlcmU=",
+        "salt": "Y2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2M=",
         "kdf_memory_kb": 65536,
         "kdf_iterations": 3,
         "kdf_parallelism": 4,
