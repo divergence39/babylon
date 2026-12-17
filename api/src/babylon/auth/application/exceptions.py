@@ -1,11 +1,9 @@
-"""Application-level exception hierarchy for infrastructure failures."""
+"""Application-level exceptions of the authentication context."""
 
-from babylon.shared.application.exceptions import (
-    ResourceNotFoundError,
-)
+from babylon.shared.domain.exceptions import NotFoundError
 
 
-class UserNotFoundError(ResourceNotFoundError):
+class UserNotFoundError(NotFoundError):
     """Raised when attempting to operate on a user ID that does not exist."""
 
     def __init__(self, user_id: str) -> None:
