@@ -72,36 +72,64 @@ class TestAuthExceptionHandlers:
     and return the expected responses."""
 
     @pytest.mark.parametrize(
-        ("route", "expected_status", "expected_code"),
+        ("route", "expected_status", "expected_body"),
         [
             (
                 "/test/invalid-credentials",
                 HTTPStatus.UNAUTHORIZED,
-                "INVALID_CREDENTIALS",
+                {
+                    "code": "INVALID_CREDENTIALS",
+                    "detail": "Invalid authentication credentials provided.",
+                },
             ),
-            ("/test/user-not-found", HTTPStatus.NOT_FOUND, "USER_NOT_FOUND"),
-            ("/test/user-already-exists", HTTPStatus.CONFLICT, "USER_ALREADY_EXISTS"),
+            (
+                "/test/user-not-found",
+                HTTPStatus.NOT_FOUND,
+                {
+                    "code": "USER_NOT_FOUND",
+                    "detail": "Requested user was not found.",
+                },
+            ),
+            (
+                "/test/user-already-exists",
+                HTTPStatus.CONFLICT,
+                {
+                    "code": "USER_ALREADY_EXISTS",
+                    "detail": "User with given username already exists.",
+                },
+            ),
             (
                 "/test/user-concurrency",
                 HTTPStatus.CONFLICT,
-                "USER_CONCURRENT_MODIFICATION",
+                {
+                    "code": "USER_CONCURRENT_MODIFICATION",
+                    "detail": (
+                        "User was modified concurrently. "
+                        "Reload and retry the operation."
+                    ),
+                },
+            ),
+            (
+                "/test/user-validation",
+                HTTPStatus.UNPROCESSABLE_CONTENT,
+                {
+                    "code": "VALIDATION_ERROR",
+                    "detail": "Validation failed for User: must be well-formed.",
+                },
             ),
         ],
     )
-    async def test_domain_exceptions_map_to_http_responses(
+    async def test_domain_exceptions_map_to_exact_http_responses(
         self,
         async_client: AsyncClient,
         route: str,
         expected_status: HTTPStatus,
-        expected_code: str,
+        expected_body: dict[str, str],
     ) -> None:
         response = await async_client.get(route)
 
         assert response.status_code == expected_status
-        body = response.json()
-        assert body["code"] == expected_code
-        assert isinstance(body["detail"], str)
-        assert len(body["detail"]) > 0
+        assert response.json() == expected_body
 
     async def test_concurrency_error_does_not_leak_user_id(
         self, async_client: AsyncClient
