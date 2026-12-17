@@ -17,7 +17,7 @@ from babylon.auth.domain.value_objects import AuthenticationKey
 
 USERNAME_HASH = "MpY6dddb+ipakoYR7mxT69OdERLt+aocCgrztICn9X8="
 NEW_AUTHENTICATION_KEY = base64.b64encode(b"N" * 32).decode()
-NEW_SALT = "Y29ycmVjdF9zYWx0X3ZhbHVlX2hlcmU="
+NEW_SALT = base64.b64encode(b"T" * 32).decode()
 
 
 def _command(

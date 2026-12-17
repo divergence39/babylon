@@ -1,16 +1,12 @@
-"""Master-password salt value object with minimum entropy-related constraints."""
+"""Master-password salt value object: the KDF salt chosen by the client."""
 
-import re
 from dataclasses import dataclass
-from typing import Final
 
 from babylon.auth.domain.exceptions import MasterPasswordSaltValidationError
-
-MIN_SALT_LENGTH: Final[int] = 32
-# Generous upper bound (a 32-byte salt is 44 characters): it only stops unbounded
-# input; the exact salt length is left to the cryptographic specification (#36).
-MAX_SALT_LENGTH: Final[int] = 128
-BASE64_PATTERN: Final = re.compile(r"^[A-Za-z0-9+/]+={0,2}$")
+from babylon.auth.domain.value_objects.canonical_base64 import (
+    BASE64_32_BYTES_LENGTH,
+    CANONICAL_BASE64_32_BYTES_PATTERN,
+)
 
 
 @dataclass(frozen=True)
@@ -18,7 +14,7 @@ class MasterPasswordSalt:
     """Represents the persisted salt associated with master-password derivation.
 
     Attributes:
-        value (str): The salt string value.
+        value (str): The 32-byte salt as canonical standard Base64.
     """
 
     value: str
@@ -27,17 +23,8 @@ class MasterPasswordSalt:
         if not isinstance(self.value, str):
             raise MasterPasswordSaltValidationError(reason="must be a string.")
 
-        if len(self.value) < MIN_SALT_LENGTH:
+        if not CANONICAL_BASE64_32_BYTES_PATTERN.fullmatch(self.value):
             raise MasterPasswordSaltValidationError(
-                reason=f"must have at least {MIN_SALT_LENGTH} characters.",
-            )
-
-        if len(self.value) > MAX_SALT_LENGTH:
-            raise MasterPasswordSaltValidationError(
-                reason=f"must have at most {MAX_SALT_LENGTH} characters.",
-            )
-
-        if not BASE64_PATTERN.fullmatch(self.value) or len(self.value) % 4 != 0:
-            raise MasterPasswordSaltValidationError(
-                reason="must be a valid Base64 encoded string with proper padding.",
+                reason=f"must be the canonical Base64 encoding of 32 bytes "
+                f"({BASE64_32_BYTES_LENGTH} characters, one trailing '=')."
             )

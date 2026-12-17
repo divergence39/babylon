@@ -1,3 +1,4 @@
+import base64
 import uuid
 
 import pytest
@@ -80,7 +81,7 @@ class TestGetLoginOptions:
             id=UserId(uuid.uuid7()),
             version=AggregateVersion(1),
             username_index=UsernameIndex(LOOKUP_VALUE),
-            salt=MasterPasswordSalt("B" * 32),
+            salt=MasterPasswordSalt(base64.b64encode(b"B" * 32).decode()),
             authentication_verifier=verifier_deriver.derive_verifier(
                 AuthenticationKey(authentication_key)
             ),
