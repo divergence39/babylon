@@ -1,12 +1,11 @@
 import base64
 from collections.abc import Callable
-from typing import Any, NamedTuple
+from typing import Any
 from uuid import uuid4
 
 import pytest
 from pydantic import BaseModel, ValidationError
 
-from babylon.auth.domain.value_objects.master_password_salt import MAX_SALT_LENGTH
 from babylon.auth.presentation.schemas import (
     LoginOptionsRequest,
     LoginRequest,
@@ -16,6 +15,7 @@ from babylon.auth.presentation.schemas import (
 
 _VALID_USERNAME_HASH = "MpY6dddb+ipakoYR7mxT69OdERLt+aocCgrztICn9X8="
 _VALID_AUTHENTICATION_KEY = base64.b64encode(bytes(range(32))).decode()
+_VALID_SALT = base64.b64encode(bytes(range(32, 64))).decode()
 
 _RequestBuilder = Callable[[str], BaseModel]
 
@@ -34,7 +34,7 @@ def _register_request(username_hash: str) -> BaseModel:
     payload: dict[str, Any] = {
         "username_hash": username_hash,
         "authentication_key": _VALID_AUTHENTICATION_KEY,
-        "salt": "a" * 32,
+        "salt": _VALID_SALT,
         "kdf_memory_kb": 65536,
         "kdf_iterations": 3,
         "kdf_parallelism": 4,
@@ -82,16 +82,6 @@ class TestUsernameHashField:
         assert _VALID_USERNAME_HASH not in repr(build_request(_VALID_USERNAME_HASH))
 
 
-class _LengthBoundary(NamedTuple):
-    longest: str
-    oversized: str
-
-
-_SALT_BOUNDARY = _LengthBoundary(
-    longest="a" * MAX_SALT_LENGTH,
-    oversized="a" * (MAX_SALT_LENGTH + 4),  # still valid Base64
-)
-
 _VALID_PAYLOADS: dict[type[BaseModel], dict[str, Any]] = {
     LoginRequest: {
         "username_hash": _VALID_USERNAME_HASH,
@@ -100,7 +90,7 @@ _VALID_PAYLOADS: dict[type[BaseModel], dict[str, Any]] = {
     RegisterUserRequest: {
         "username_hash": _VALID_USERNAME_HASH,
         "authentication_key": _VALID_AUTHENTICATION_KEY,
-        "salt": "a" * 32,
+        "salt": _VALID_SALT,
         "kdf_memory_kb": 65536,
         "kdf_iterations": 3,
         "kdf_parallelism": 4,
@@ -109,43 +99,54 @@ _VALID_PAYLOADS: dict[type[BaseModel], dict[str, Any]] = {
         "user_id": str(uuid4()),
         "current_authentication_key": _VALID_AUTHENTICATION_KEY,
         "new_authentication_key": _VALID_AUTHENTICATION_KEY,
-        "new_salt": "a" * 32,
+        "new_salt": _VALID_SALT,
         "new_kdf_memory_kb": 65536,
         "new_kdf_iterations": 3,
         "new_kdf_parallelism": 4,
     },
 }
 
-_BOUNDED_FIELDS = pytest.mark.parametrize(
-    ("model", "field", "boundary"),
+_SALT_FIELDS = pytest.mark.parametrize(
+    ("model", "field"),
     [
-        (RegisterUserRequest, "salt", _SALT_BOUNDARY),
-        (RotateCredentialsRequest, "new_salt", _SALT_BOUNDARY),
+        (RegisterUserRequest, "salt"),
+        (RotateCredentialsRequest, "new_salt"),
     ],
 )
 
 
-class TestCredentialFieldLengths:
-    """Oversized credentials are rejected by the schema, before any use case runs.
+class TestSaltFields:
+    """Registration and rotation accept only the canonical encoding of 32 bytes."""
 
-    The value objects enforce the same limits and map to the same 422, so only
-    these tests notice if a limit goes missing from a request schema.
-    """
-
-    @_BOUNDED_FIELDS
-    def test_accepts_a_value_of_the_maximum_length(
-        self, model: type[BaseModel], field: str, boundary: _LengthBoundary
+    @_SALT_FIELDS
+    def test_accepts_the_canonical_base64_encoding_of_32_bytes(
+        self, model: type[BaseModel], field: str
     ) -> None:
-        payload = {**_VALID_PAYLOADS[model], field: boundary.longest}
+        payload = {**_VALID_PAYLOADS[model], field: _VALID_SALT}
 
-        assert getattr(model.model_validate(payload), field) == boundary.longest
+        assert getattr(model.model_validate(payload), field) == _VALID_SALT
 
-    @_BOUNDED_FIELDS
-    def test_rejects_a_well_formed_value_above_the_maximum_length(
-        self, model: type[BaseModel], field: str, boundary: _LengthBoundary
+    @_SALT_FIELDS
+    @pytest.mark.parametrize(
+        "invalid_salt",
+        [
+            "",
+            _VALID_SALT[:-1],  # 43 characters
+            _VALID_SALT + "A",  # 45 characters
+            "a" * 10_000,  # oversized, well-formed Base64 alphabet
+            base64.b64encode(bytes(31)).decode(),  # valid Base64 of 31 bytes
+            base64.b64encode(bytes(33)).decode(),  # valid Base64 of 33 bytes
+            "!" * 44,  # right length, not Base64
+            chr(0x0660) * 42 + "A=",  # Unicode digits, matched by `\w` and `\d`
+            # The same 32 bytes as the valid salt, in a non-canonical encoding.
+            _VALID_SALT[:-2] + "9=",
+        ],
+    )
+    def test_rejects_a_value_that_is_not_a_canonical_32_byte_salt(
+        self, model: type[BaseModel], field: str, invalid_salt: str
     ) -> None:
         with pytest.raises(ValidationError):
-            model.model_validate({**_VALID_PAYLOADS[model], field: boundary.oversized})
+            model.model_validate({**_VALID_PAYLOADS[model], field: invalid_salt})
 
 
 _AUTHENTICATION_KEY_FIELDS = pytest.mark.parametrize(

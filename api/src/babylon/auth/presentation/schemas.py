@@ -17,11 +17,6 @@ from babylon.auth.domain.value_objects.kdf_configuration import (
     MIN_MEMORY_KB,
     MIN_PARALLELISM,
 )
-from babylon.auth.domain.value_objects.master_password_salt import (
-    BASE64_PATTERN,
-    MAX_SALT_LENGTH,
-    MIN_SALT_LENGTH,
-)
 
 
 class LoginOptionsRequest(BaseModel):
@@ -76,10 +71,10 @@ class RegisterUserRequest(BaseModel):
     salt: Annotated[
         str,
         Field(
-            description="Salt used for the authentication KDF",
-            min_length=MIN_SALT_LENGTH,
-            max_length=MAX_SALT_LENGTH,
-            pattern=BASE64_PATTERN,
+            description="Salt used for the authentication KDF (32 bytes, Base64)",
+            min_length=BASE64_32_BYTES_LENGTH,
+            max_length=BASE64_32_BYTES_LENGTH,
+            pattern=CANONICAL_BASE64_32_BYTES_PATTERN,
         ),
     ]
     kdf_memory_kb: Annotated[
@@ -142,10 +137,10 @@ class RotateCredentialsRequest(BaseModel):
     new_salt: Annotated[
         str,
         Field(
-            description="New salt used for the authentication KDF",
-            min_length=MIN_SALT_LENGTH,
-            max_length=MAX_SALT_LENGTH,
-            pattern=BASE64_PATTERN,
+            description="New salt used for the authentication KDF (32 bytes, Base64)",
+            min_length=BASE64_32_BYTES_LENGTH,
+            max_length=BASE64_32_BYTES_LENGTH,
+            pattern=CANONICAL_BASE64_32_BYTES_PATTERN,
         ),
     ]
     new_kdf_memory_kb: Annotated[
