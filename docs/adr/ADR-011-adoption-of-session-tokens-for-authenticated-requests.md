@@ -1,7 +1,7 @@
 # ADR-011: Authentication - Session Tokens for Authenticated Requests
 
 ## Status
-Proposed. Draft for discussion: the options are listed, no decision has been taken yet.
+Proposed. The token model and most of its rules are agreed; the absolute lifetime, the cleanup of expired sessions and the transport are still open.
 
 ## Context
 ADR-006 states that the Authentication Key is sent to the server "to generate session tokens", but no ADR defines what a session token is. Today the login endpoint verifies the Authentication Key (ADR-010) and returns only the user id. Nothing ties a later request to that login:
@@ -10,6 +10,8 @@ ADR-006 states that the Authentication Key is sent to the server "to generate se
 
 The server therefore needs to issue, at login, a credential that proves "this caller authenticated as user X", and to verify it on every authenticated request.
 
+A property of Babylon shapes the choice. The client keeps the Encryption Key in memory only, so after a page reload it can no longer decrypt the vault and the user must type the master password again, which is all a new login needs. A session that outlives the page therefore gives the user nothing: long-lived sessions, and the machinery that keeps them alive, have no use here.
+
 Constraints that apply to every option:
 * **Zero knowledge (ADR-001, refined by ADR-010)**: the token carries no key material and nothing derived from the master password. It authorizes API calls only; it can never decrypt a vault, nor be used to test master password guesses.
 * **Uniform failures (ADR-009)**: a rejected token gives no hint about whether the user it names exists.
@@ -17,69 +19,79 @@ Constraints that apply to every option:
 * **Vetted libraries only** (project rule): no hand-written token format, signature or parsing.
 * **New dependencies need explicit approval** (project rule).
 * **Secrets out of logs and exceptions**: a token is a bearer credential and is treated like the Authentication Key.
-* **Clean Architecture (ADR-002)**: issuance and verification sit behind application ports, implemented in infrastructure.
-
-The questions below are independent enough to be discussed one at a time, but some answers constrain others (for example, opaque tokens make the algorithm and library questions moot).
+* **Clean Architecture (ADR-002)**: issuance, verification and revocation sit behind application ports, implemented in infrastructure.
 
 ## Considered Options
 
 ### A. Token model
-1. **Stateless signed token (JWT, RFC 7519)**: the server signs the claims (`sub`, `exp`, ...) and verifies the signature on each request, without a database lookup. Widely understood and well supported. A token stays valid until it expires: revocation needs extra state (see E). The payload is readable by whoever holds the token (signed, not encrypted).
-2. **Opaque server-side session**: the server returns a random token (`secrets.token_urlsafe`) and stores only its SHA-256 in a `sessions` table with the user id and the expiry. Every request costs one indexed lookup. Revocation (logout, credential rotation) is a delete. Needs no new dependency, but needs a table, a migration and a cleanup of expired rows.
-3. **PASETO**: a signed or encrypted token format designed to avoid JWT's algorithm agility. Same stateless trade-offs as option 1. Less widespread, Python libraries are less mature, and it is not an IETF standard.
-4. **Hybrid**: a short-lived stateless access token (option 1) plus a long-lived opaque refresh token (option 2) used only to obtain new access tokens. Cheap verification on every request and revocation at refresh time, at the cost of two mechanisms and a refresh endpoint.
+1. **Stateless signed token (JWT, RFC 7519)**: the server signs the claims (`sub`, `exp`, ...) and verifies the signature on each request, without a database lookup. A token stays valid until it expires, so revocation needs extra state. The payload is readable by whoever holds the token, including logs and proxies. Correct use depends on pinning the algorithm and validating every claim (RFC 8725). Needs a JWT library.
+2. **Opaque server-side session**: the server returns a random token and stores only its hash, with the user id and the expiry. Every request costs one indexed lookup. Revocation (logout, credential rotation) is a delete. The token reveals nothing. Needs no new dependency.
+3. **Short-lived JWT plus refresh token with reuse detection**: the access token is verified without a lookup; a long-lived opaque refresh token, rotated at every use, renews it, and the reuse of a spent refresh token revokes its whole chain. It keeps sessions alive for days, which Babylon does not need (see Context), at the cost of two mechanisms, a refresh endpoint and a long-lived secret stored by the client.
 
-### B. Signing algorithm (options A1, A4)
-1. **HS256 (HMAC-SHA256, shared secret)**: one server both issues and verifies, so a symmetric key is enough. Same primitive and secret-handling pattern as the existing peppers. Anyone holding the key can also forge tokens.
-2. **EdDSA (Ed25519, RFC 8037) or ES256**: only the private key can sign; the public key can be published for third parties to verify. Babylon has no third-party verifier today. Requires the `cryptography` package in addition to the JWT library.
+For options 1 and 3, the signature would be HS256 (HMAC-SHA256): the same service issues and verifies the tokens, so an asymmetric algorithm (EdDSA, ES256), useful only when third parties verify them, is not needed.
 
-Whatever the algorithm, the verifier accepts exactly one, fixed in code, and rejects `alg: none` and any other value in the header (RFC 8725 §3.1).
+### B. Session store (option A2)
+1. **PostgreSQL**: already deployed. Sessions are revoked in the same transaction as the credential rotation that invalidates them. Expiry is enforced by comparing timestamps, and expired rows need an explicit cleanup.
+2. **Redis**: native key expiry and lower latency, but a new service in the stack, a new client dependency and its configuration. Revocation can no longer share a transaction with the credential rotation. At Babylon's scale, an indexed lookup in PostgreSQL is not a bottleneck.
+3. **Memory of the API process**: sessions would die with the process, but the API runs several workers that share no memory, so a session created by one would be unknown to the others.
 
-### C. Library (options A1, A3, A4)
-1. **PyJWT**: small, focused on JWT, supports HS256 without extra packages and EdDSA/ES256 with `cryptography`.
-2. **joserfc** (or Authlib, from the same authors): covers the whole JOSE family (JWS, JWE, JWK). More than this use case needs.
-3. **No library**: only possible with option A2, which needs nothing beyond `secrets` and `hashlib`. Implementing JWS by hand is excluded by the vetted-libraries rule.
+### C. Expiry
+* **Idle timeout**: the session expires after a period without requests; each request extends it.
+* **Absolute lifetime**: the session expires at a fixed time after login, however active it is. Without it, an attacker holding a stolen token could keep it alive indefinitely by sending a request before each idle timeout.
 
-### D. Lifetime and renewal
-1. **Short-lived access token only** (for example 15 minutes): on expiry the user logs in again, which means typing the master password, because the client does not keep the Authentication Key. Simple; acts like an automatic vault lock.
-2. **Access token plus refresh token** (option A4): sessions last longer without re-entering the master password, but a long-lived credential must be stored by the client and revoked by the server.
-3. **Sliding expiry** (each request extends the session): natural with option A2, awkward with stateless tokens.
+### D. Token rotation
+1. **None**: the token stays the same for the whole session.
+2. **At every request, with reuse detection**: each response carries a new token, and the reuse of a spent one revokes the session. Parallel requests and retries after a lost response look like reuse and log the user out, unless a tolerance window is added.
+3. **Periodic**: a new token every few minutes. Same failure modes as option 2, less often.
 
-### E. Revocation (logout, credential rotation)
-A password manager rotates credentials precisely when it suspects a compromise, so the question is whether tokens issued before the rotation keep working.
-1. **None**: tokens stay valid until they expire; the risk is bounded by a short lifetime. Today the only authenticated endpoint (credential rotation) also requires the current Authentication Key, so a stolen token alone achieves nothing there. The risk grows once vault endpoints exist.
-2. **Credential epoch**: the token records when it was issued (`iat`) or a credential generation number; the server rejects tokens older than the user's last rotation. Needs one lookup of the user on every authenticated request. Two variants:
-   * a dedicated column (a rotation timestamp or counter), changed only by credential rotation;
-   * the existing aggregate `version`, which today only credential rotation increments. It needs no schema change, but ties token validity to optimistic locking: any future change to the user would also invalidate its tokens.
-3. **Denylist by token id (`jti`)**: revoked ids are stored until their expiry. Needs storage and a lookup on every request: most of the cost of option A2 while keeping the complexity of option A1.
-4. **Inherent** with option A2: delete the session rows.
+### E. Sessions at credential rotation
+1. **Revoke every session of the user**, including the one that performed the rotation.
+2. **Revoke every session except the current one.**
 
-### F. Transport
-1. **`Authorization: Bearer` header (RFC 6750)**: explicit, not sent automatically by the browser, so no CSRF exposure. The client keeps the token in JavaScript memory, where an XSS can read it. For a password manager an XSS is already fatal, since it can read the decrypted vault in the same memory.
-2. **`HttpOnly` cookie**: out of reach of JavaScript, but sent automatically, so it needs CSRF protection (`SameSite`, origin checks). The client stack is not chosen yet.
+### F. Logout
+1. **Current session only.**
+2. **Current session, plus an endpoint that revokes every session of the user** ("log out everywhere").
 
-### G. Token content and secret (options A1, A3, A4)
-* **Claims**: `sub` (user id), `exp`, `iat`; `iss` and `aud` to bind the token to this API; `jti` only if option E3 is chosen. No other user data.
-* **Signing secret**: a new server secret (for example `ACCESS_TOKEN_KEY`), at least 32 characters from a cryptographically secure random source, read from the environment, generated independently of `username_pepper`, `auth_pepper` and `fallback_salt_key`, following the rules of Cryptographic Specification §6. Unlike the peppers, rotating or losing it does not lock anyone out: it only invalidates outstanding tokens, and users log in again.
+### G. Cleanup of expired sessions
+Expired sessions are rejected whether or not their rows still exist, so cleanup affects storage only, never security.
+1. **At login**: the login transaction deletes the expired sessions (of the user, or of everyone). Rows of users who never log in again remain until someone else logs in, if the deletion is global.
+2. **Lazily, at verification**: a request presenting an expired token deletes its row. Sessions never presented again remain.
+3. **Periodic job**: removes every expired row on a schedule, but needs a scheduler that the stack does not have today.
+
+### H. Transport
+1. **`Authorization: Bearer` header (RFC 6750)**: the client sends the token explicitly. The browser never attaches it on its own, so there is no CSRF exposure. Kept in JavaScript memory only, it disappears on page reload together with the Encryption Key. Works for any client (web, browser extension, mobile, CLI). An XSS can read it, but an XSS can already read the decrypted vault in the same memory.
+2. **`HttpOnly` cookie**: JavaScript cannot read the token, but the browser attaches it to every request to the API, so it needs CSRF protection (`SameSite`, origin checks), credentialed CORS and a domain setup shared by client and API. A cookie also survives page reloads, which the session does not need (see Context). Awkward for non-browser clients.
 
 ## Decision
-Pending. To be settled in discussion, in this order:
-1. Token model (A).
-2. If stateless: algorithm (B) and library (C), the latter subject to dependency approval.
-3. Lifetime and renewal (D).
-4. Revocation (E), and whether it is needed now or deferred to the vault ADR.
-5. Transport (F), possibly deferred until the client stack is chosen.
+Agreed so far:
+- **Opaque server-side sessions** (A2). JWT (A1) and JWT with refresh tokens (A3) are rejected: they add a library, readable claims or a second mechanism, to obtain stateless verification or long sessions that Babylon does not need.
+- **PostgreSQL** stores the sessions (B1).
+- The server generates the token from a cryptographically secure random source and stores only a hash of it, never the token itself: a database dump yields nothing that can be replayed, as for the verifier of ADR-010. The token has at least 256 bits of entropy, so the hash needs no pepper, and finding a session by the hash of the presented token is not exposed to timing attacks: the caller cannot choose the hash it makes the server look up.
+- **Idle timeout of 15 minutes** (C).
+- **No token rotation** (D1).
+- **Credential rotation revokes every session of the user** (E1), in the same transaction.
+- **Logout revokes the current session only** (F1). Other devices log out on their own or expire.
 
-Once decided, the exact token format, claims, lifetime and secret move to the Cryptographic Specification (new section, version 2), as for ADR-009 and ADR-010.
+Still open:
+- The absolute lifetime (C).
+- The cleanup of expired sessions (G).
+- The transport (H).
+
+Once decided, the token length, the hash, the lifetimes and the API fields move to the Cryptographic Specification (new section, version 2), as for ADR-009 and ADR-010.
 
 ## Consequences
-To be completed once the decision is taken. Consequences shared by every option:
-
 ### Positive
-* **Bound identity**: authenticated endpoints take the user from the token, not from the request body. `PUT /users/me/credentials` drops its `user_id` field.
+* **Bound identity**: authenticated endpoints take the user from the session, not from the request body. `PUT /users/me/credentials` drops its `user_id` field.
 * **Fewer Authentication Key transmissions**: the key crosses the network at login, registration and rotation only, never on vault requests.
+* **Immediate revocation**: logout and credential rotation take effect on the next request.
+* **Nothing to read or forge**: the token carries no information, and a database dump holds only hashes.
+* **No new dependency and no new service**: the standard library and the existing database are enough.
 
 ### Negative / Risks
-* **New bearer credential**: whoever holds a valid token acts as the user toward the API until it expires or is revoked. It never grants access to vault plaintext (ADR-001, ADR-006).
+* **A lookup on every authenticated request**, and a write to extend the idle timeout. The write can be throttled (for example at most once a minute per session), at the cost of that much precision on the timeout.
+* **New table and migration**, plus the cleanup of expired rows.
+* **Stolen token**: whoever holds a valid token acts as the user toward the API until the session expires or is revoked. It never grants access to vault plaintext (ADR-001, ADR-006).
+* **Orphan sessions**: the server cannot tell that a page was reloaded or closed, so the abandoned session stays valid until its idle timeout.
+* **Frequent logins**: users type the master password again after every reload and every timeout. This is intended for a password manager.
 * **Breaking API change**: the login response and the credential rotation request change shape. Acceptable while no client exists.
-* **Logging discipline**: the `Authorization` header and the token must be kept out of logs, exception messages and tracebacks, like the Authentication Key.
+* **Logging discipline**: the token, and the header or cookie that carries it, must be kept out of logs, exception messages and tracebacks, like the Authentication Key.
