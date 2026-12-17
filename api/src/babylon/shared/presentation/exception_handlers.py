@@ -1,23 +1,43 @@
-"""Application-wide exception handlers, independent of any bounded context."""
+"""The single place where exceptions are mapped to HTTP responses."""
 
 import logging
+from collections.abc import Awaitable, Callable, Mapping
+from typing import Final
 
 from fastapi import FastAPI, Request, status
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 
-from babylon.shared.domain.exceptions import DomainValidationError
+from babylon.shared.domain.exceptions import (
+    AuthenticationError,
+    ConflictError,
+    DomainError,
+    DomainValidationError,
+    NotFoundError,
+)
 from babylon.shared.infrastructure.database.exceptions import DatabaseUnavailableError
 from babylon.shared.presentation.error_response import error_response
 
 logger = logging.getLogger(__name__)
 
+# A domain error takes the status of its root, so a new error needs no change
+# here. A domain error outside every root is a bug and surfaces as a 500.
+STATUS_CODE_BY_ROOT: Final[dict[type[DomainError], int]] = {
+    DomainValidationError: status.HTTP_422_UNPROCESSABLE_CONTENT,
+    AuthenticationError: status.HTTP_401_UNAUTHORIZED,
+    NotFoundError: status.HTTP_404_NOT_FOUND,
+    ConflictError: status.HTTP_409_CONFLICT,
+}
 
-def register_shared_exception_handlers(app: FastAPI) -> None:
-    """Register the exception handlers that apply to the whole application.
 
-    Bounded contexts may register handlers for subclasses of the exceptions
-    handled here: the most specific handler wins.
+def register_exception_handlers(app: FastAPI, error_details: Mapping[str, str]) -> None:
+    """Register the handlers that turn every exception into an HTTP response.
+
+    Args:
+        app: The application to register the handlers on.
+        error_details: The client-facing description of each domain error, keyed
+            by error code. Validation errors are the exception: they describe
+            the rule they enforce.
     """
 
     @app.exception_handler(RequestValidationError)
@@ -35,16 +55,9 @@ def register_shared_exception_handlers(app: FastAPI) -> None:
             detail=errors,
         )
 
-    @app.exception_handler(DomainValidationError)
-    async def domain_validation_exception_handler(
-        _request: Request, exc: DomainValidationError
-    ) -> JSONResponse:
-        # Domain reasons are static, human-readable rules and never echo the
-        # rejected value, so they are safe to return to the client.
-        return error_response(
-            status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-            code="VALIDATION_ERROR",
-            detail=exc.message,
+    for root, status_code in STATUS_CODE_BY_ROOT.items():
+        app.exception_handler(root)(
+            _build_domain_error_handler(status_code, error_details)
         )
 
     @app.exception_handler(DatabaseUnavailableError)
@@ -80,3 +93,28 @@ def register_shared_exception_handlers(app: FastAPI) -> None:
             code="INTERNAL_SERVER_ERROR",
             detail="An unexpected error occurred.",
         )
+
+
+def _build_domain_error_handler(
+    status_code: int, error_details: Mapping[str, str]
+) -> Callable[[Request, DomainError], Awaitable[JSONResponse]]:
+    async def domain_exception_handler(
+        _request: Request, exc: DomainError
+    ) -> JSONResponse:
+        return error_response(
+            status_code=status_code,
+            code=exc.code,
+            detail=_client_detail(exc, error_details),
+        )
+
+    return domain_exception_handler
+
+
+def _client_detail(exc: DomainError, error_details: Mapping[str, str]) -> str:
+    if isinstance(exc, DomainValidationError):
+        # Domain reasons are static, human-readable rules and never echo the
+        # rejected value, so they are safe to return to the client.
+        return exc.message
+    # Other messages may name identifiers for diagnosis, so the client gets the
+    # description registered for the error code instead.
+    return error_details[exc.code]

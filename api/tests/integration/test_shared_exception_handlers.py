@@ -9,9 +9,7 @@ from pydantic import BaseModel
 
 from babylon.shared.domain.exceptions import DomainValidationError
 from babylon.shared.infrastructure.database.exceptions import DatabaseUnavailableError
-from babylon.shared.presentation.exception_handlers import (
-    register_shared_exception_handlers,
-)
+from babylon.shared.presentation.exception_handlers import register_exception_handlers
 
 _DATABASE_DRIVER_DIAGNOSTIC = "SELECT ... WHERE authentication_verifier = 'leaky-value'"
 
@@ -32,7 +30,7 @@ class _DriverError(Exception):
 def dummy_app() -> FastAPI:
     """Create a dummy FastAPI application for testing."""
     app = FastAPI()
-    register_shared_exception_handlers(app)
+    register_exception_handlers(app, error_details={})
 
     @app.post("/test/validation-error")
     def raise_validation_error(payload: _DummyPayload) -> dict[str, int]:

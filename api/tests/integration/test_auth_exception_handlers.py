@@ -14,21 +14,15 @@ from babylon.auth.domain.exceptions import (
     UserConcurrencyError,
     UserValidationError,
 )
-from babylon.auth.presentation.exception_handlers import (
-    register_auth_exception_handlers,
-)
-from babylon.shared.presentation.exception_handlers import (
-    register_shared_exception_handlers,
-)
+from babylon.auth.presentation.error_details import AUTH_ERROR_DETAILS
+from babylon.shared.presentation.exception_handlers import register_exception_handlers
 
 
 @pytest.fixture
 def dummy_app() -> FastAPI:
     """Create a dummy FastAPI application for testing."""
     app = FastAPI()
-    # Shared handlers are registered too: they serve the validation error.
-    register_shared_exception_handlers(app)
-    register_auth_exception_handlers(app)
+    register_exception_handlers(app, error_details=AUTH_ERROR_DETAILS)
 
     @app.get("/test/invalid-credentials")
     def raise_invalid_credentials():
