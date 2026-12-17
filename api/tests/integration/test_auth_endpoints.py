@@ -233,7 +233,7 @@ def _valid_register_payload(**overrides: Any) -> dict[str, Any]:
         "authentication_key": DEFAULT_AUTHENTICATION_KEY,
         "salt": "a" * 32,
         "kdf_memory_kb": 65536,
-        "kdf_iterations": 100,
+        "kdf_iterations": 10,
         "kdf_parallelism": 8,
         **overrides,
     }
@@ -247,7 +247,7 @@ def _valid_rotate_payload(**overrides: Any) -> dict[str, Any]:
         "new_authentication_key": NEW_AUTHENTICATION_KEY,
         "new_salt": "b" * 32,
         "new_kdf_memory_kb": 65536,
-        "new_kdf_iterations": 100,
+        "new_kdf_iterations": 10,
         "new_kdf_parallelism": 4,
         **overrides,
     }
@@ -566,6 +566,17 @@ class TestRegisterUser:
             kdf_parallelism=request_data.kdf_parallelism,
         ).model_dump(mode="json")
 
+    async def test_register_user_accepts_the_maximum_kdf_parameters(
+        self, client: AsyncClient
+    ) -> None:
+        payload = _valid_register_payload(
+            kdf_memory_kb=1_048_576, kdf_iterations=10, kdf_parallelism=16
+        )
+
+        response = await client.post("/users", json=payload)
+
+        assert response.status_code == HTTPStatus.CREATED
+
     async def test_stored_value_is_the_peppered_verifier_and_not_the_key(
         self,
         client: AsyncClient,
@@ -619,8 +630,12 @@ class TestRegisterUser:
             _valid_register_payload(authentication_key=OVERSIZED_AUTHENTICATION_KEY),
             _valid_register_payload(kdf_memory_kb=-1),
             _valid_register_payload(kdf_memory_kb=0),
+            _valid_register_payload(kdf_memory_kb=65_535),
+            _valid_register_payload(kdf_memory_kb=1_048_577),
             _valid_register_payload(kdf_iterations=-1),
             _valid_register_payload(kdf_iterations=0),
+            _valid_register_payload(kdf_iterations=2),
+            _valid_register_payload(kdf_iterations=11),
             _valid_register_payload(kdf_parallelism=-1),
             _valid_register_payload(kdf_parallelism=0),
         ],
@@ -689,6 +704,23 @@ class TestRotateCredentials:
             kdf_iterations=request_data.new_kdf_iterations,
             kdf_parallelism=request_data.new_kdf_parallelism,
         ).model_dump(mode="json")
+
+    async def test_rotate_credentials_accepts_the_maximum_kdf_parameters(
+        self,
+        client: AsyncClient,
+        create_registered_user: Callable[..., Awaitable[User]],
+    ) -> None:
+        existing_user = await create_registered_user()
+        payload = _valid_rotate_payload(
+            user_id=str(existing_user.id.value),
+            new_kdf_memory_kb=1_048_576,
+            new_kdf_iterations=10,
+            new_kdf_parallelism=16,
+        )
+
+        response = await client.put("/users/me/credentials", json=payload)
+
+        assert response.status_code == HTTPStatus.NO_CONTENT
 
     async def test_rotate_credentials_with_invalid_data(
         self,
@@ -770,8 +802,12 @@ class TestRotateCredentials:
             _valid_rotate_payload(new_authentication_key=OVERSIZED_AUTHENTICATION_KEY),
             _valid_rotate_payload(new_kdf_memory_kb=-1),
             _valid_rotate_payload(new_kdf_memory_kb=0),
+            _valid_rotate_payload(new_kdf_memory_kb=65_535),
+            _valid_rotate_payload(new_kdf_memory_kb=1_048_577),
             _valid_rotate_payload(new_kdf_iterations=-1),
             _valid_rotate_payload(new_kdf_iterations=0),
+            _valid_rotate_payload(new_kdf_iterations=2),
+            _valid_rotate_payload(new_kdf_iterations=11),
             _valid_rotate_payload(new_kdf_parallelism=-1),
             _valid_rotate_payload(new_kdf_parallelism=0),
         ],

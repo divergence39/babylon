@@ -6,9 +6,9 @@ from typing import Final
 from babylon.auth.domain.exceptions import KdfConfigurationValidationError
 
 MIN_MEMORY_KB: Final[int] = 65_536
-MAX_MEMORY_KB: Final[int] = 2_097_152
+MAX_MEMORY_KB: Final[int] = 1_048_576
 MIN_ITERATIONS: Final[int] = 3
-MAX_ITERATIONS: Final[int] = 1_000
+MAX_ITERATIONS: Final[int] = 10
 MIN_PARALLELISM: Final[int] = 1
 MAX_PARALLELISM: Final[int] = 16
 _SUPPORTED_ALGO: Final[str] = "argon2id"
