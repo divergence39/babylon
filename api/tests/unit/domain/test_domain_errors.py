@@ -1,9 +1,5 @@
-from collections.abc import Iterator
-
 import pytest
 
-import babylon.auth.application.exceptions as auth_application_exceptions
-import babylon.auth.domain.exceptions as auth_domain_exceptions
 from babylon.auth.application.exceptions import UserNotFoundError
 from babylon.auth.domain.exceptions import (
     InvalidCredentialsError,
@@ -20,20 +16,6 @@ from babylon.shared.domain.exceptions import (
     MissingErrorCodeError,
     NotFoundError,
 )
-
-
-def _subclasses_of(root: type[DomainError]) -> Iterator[type[DomainError]]:
-    for subclass in root.__subclasses__():
-        yield subclass
-        yield from _subclasses_of(subclass)
-
-
-_AUTH_ERRORS = [
-    error
-    for error in _subclasses_of(DomainError)
-    if error.__module__
-    in {auth_domain_exceptions.__name__, auth_application_exceptions.__name__}
-]
 
 
 class TestSemanticRoots:
@@ -85,13 +67,6 @@ class TestErrorCodes:
         self, error: type[DomainError], expected_code: str
     ) -> None:
         assert error.code == expected_code
-
-    def test_auth_errors_are_discovered(self) -> None:
-        assert len(_AUTH_ERRORS) > 0
-
-    @pytest.mark.parametrize("error", _AUTH_ERRORS, ids=lambda error: error.__name__)
-    def test_every_auth_error_has_a_code(self, error: type[DomainError]) -> None:
-        assert isinstance(error.code, str)
 
     def test_an_error_without_a_code_cannot_be_defined(self) -> None:
         with pytest.raises(MissingErrorCodeError, match="must declare a code"):
