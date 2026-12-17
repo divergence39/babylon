@@ -1,7 +1,7 @@
 # ADR-011: Authentication - Session Tokens for Authenticated Requests
 
 ## Status
-Proposed. The token model and most of its rules are agreed; the absolute lifetime, the cleanup of expired sessions and the transport are still open.
+Accepted.
 
 ## Context
 ADR-006 states that the Authentication Key is sent to the server "to generate session tokens", but no ADR defines what a session token is. Today the login endpoint verifies the Authentication Key (ADR-010) and returns only the user id. Nothing ties a later request to that login:
@@ -63,21 +63,17 @@ Expired sessions are rejected whether or not their rows still exist, so cleanup 
 2. **`HttpOnly` cookie**: JavaScript cannot read the token, but the browser attaches it to every request to the API, so it needs CSRF protection (`SameSite`, origin checks), credentialed CORS and a domain setup shared by client and API. A cookie also survives page reloads, which the session does not need (see Context). Awkward for non-browser clients.
 
 ## Decision
-Agreed so far:
 - **Opaque server-side sessions** (A2). JWT (A1) and JWT with refresh tokens (A3) are rejected: they add a library, readable claims or a second mechanism, to obtain stateless verification or long sessions that Babylon does not need.
 - **PostgreSQL** stores the sessions (B1).
 - The server generates the token from a cryptographically secure random source and stores only a hash of it, never the token itself: a database dump yields nothing that can be replayed, as for the verifier of ADR-010. The token has at least 256 bits of entropy, so the hash needs no pepper, and finding a session by the hash of the presented token is not exposed to timing attacks: the caller cannot choose the hash it makes the server look up.
-- **Idle timeout of 15 minutes** (C).
+- **Idle timeout of 15 minutes and absolute lifetime of 4 hours** (C). A password manager is opened for short tasks; the absolute lifetime caps how long a stolen token can be kept alive.
 - **No token rotation** (D1).
 - **Credential rotation revokes every session of the user** (E1), in the same transaction.
 - **Logout revokes the current session only** (F1). Other devices log out on their own or expire.
+- **Expired sessions are deleted at login, for every user** (G1). The cleanup is housekeeping, not part of authenticating the caller: it runs after the new session is committed, in its own transaction, and a failure is logged and does not fail the login. The client never sees an error unrelated to its own login.
+- **`Authorization: Bearer` header** (H1). The client keeps the token in memory only, never in persistent browser storage or a cookie, so it is lost on page reload together with the Encryption Key.
 
-Still open:
-- The absolute lifetime (C).
-- The cleanup of expired sessions (G).
-- The transport (H).
-
-Once decided, the token length, the hash, the lifetimes and the API fields move to the Cryptographic Specification (new section, version 2), as for ADR-009 and ADR-010.
+The token length, the hash, the lifetimes and the API fields are fixed in the Cryptographic Specification (new section, version 2), as for ADR-009 and ADR-010.
 
 ## Consequences
 ### Positive
@@ -89,8 +85,10 @@ Once decided, the token length, the hash, the lifetimes and the API fields move 
 
 ### Negative / Risks
 * **A lookup on every authenticated request**, and a write to extend the idle timeout. The write can be throttled (for example at most once a minute per session), at the cost of that much precision on the timeout.
-* **New table and migration**, plus the cleanup of expired rows.
-* **Stolen token**: whoever holds a valid token acts as the user toward the API until the session expires or is revoked. It never grants access to vault plaintext (ADR-001, ADR-006).
+* **New table and migration.**
+* **Stale rows**: expired sessions stay in the table until the next login of any user, and longer if a cleanup fails. They are rejected regardless, so this costs storage only.
+* **Stolen token**: whoever holds a valid token acts as the user toward the API until the session expires (at most 4 hours after login) or is revoked. It never grants access to vault plaintext (ADR-001, ADR-006).
+* **Token readable by an XSS**: a token kept in JavaScript memory can be read by injected script. This is accepted: an XSS in the client can already read the decrypted vault, so the defense belongs to the client (for example a strict Content Security Policy), not to the transport.
 * **Orphan sessions**: the server cannot tell that a page was reloaded or closed, so the abandoned session stays valid until its idle timeout.
 * **Frequent logins**: users type the master password again after every reload and every timeout. This is intended for a password manager.
 * **Breaking API change**: the login response and the credential rotation request change shape. Acceptable while no client exists.
