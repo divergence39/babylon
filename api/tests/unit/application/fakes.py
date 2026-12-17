@@ -51,7 +51,7 @@ class FakeUserRepository(IUserRepository):
             ):
                 raise UserAlreadyExistsError()
         existing_user = self._users[user.id.value]
-        if existing_user.version.value != user.version.value - 1:
+        if existing_user.version != user.original_version:
             raise UserConcurrencyError(str(user.id.value))
         self._users[user.id.value] = copy.deepcopy(user)
 

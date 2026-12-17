@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import (
     async_sessionmaker,
 )
 
+from babylon.auth.domain.entities import User
 from babylon.auth.domain.ports.user_repository import (
     UserAlreadyExistsError,
     UserConcurrencyError,
@@ -279,8 +280,9 @@ async def test_update_to_a_taken_username_index_raises_user_already_exists(
         await uow.commit()
 
     other_with_taken_index = user_factory.build(
-        user_id=other.id, version=2, username_index=taken_index
+        user_id=other.id, username_index=taken_index
     )
+    _rotate_credentials_times(other_with_taken_index, times=1, seed=100)
 
     with pytest.raises(UserAlreadyExistsError):  # noqa: PT012
         async with uow:
@@ -474,3 +476,87 @@ async def test_concurrent_updates_raise_conflict(
 
     with pytest.raises(UserConcurrencyError):
         await _test_update_b()
+
+
+def _rotate_credentials_times(user: User, times: int, seed: int) -> None:
+    """Rotate the credentials several times, bumping the version on each rotation.
+
+    The seed makes the resulting verifiers of two writers differ.
+    """
+    for rotation in range(times):
+        user.rotate_credentials(
+            current_authentication_verifier=user.authentication_verifier,
+            new_salt=MasterPasswordSalt(
+                value=base64.b64encode(bytes([seed + rotation]) * 32).decode()
+            ),
+            new_authentication_verifier=AuthenticationVerifier(
+                value=base64.b64encode(bytes([seed + rotation]) * 32).decode()
+            ),
+            new_kdf_configuration=KdfConfiguration(
+                algorithm="argon2id", memory_kb=65536, iterations=3, parallelism=4
+            ),
+        )
+
+
+@pytest.mark.asyncio
+async def test_update_after_several_changes_is_not_a_conflict(
+    uow: SqlAlchemyUnitOfWork,
+    user_factory: type[UserFactory],
+) -> None:
+    """Asserts an update is accepted however many times the version was bumped."""
+    user = user_factory.build()
+    async with uow:
+        await uow.users.add(user)
+        await uow.commit()
+
+    async with uow:
+        loaded_user = await uow.users.find_by_id(user.id)
+        assert loaded_user is not None
+        _rotate_credentials_times(loaded_user, times=2, seed=100)
+        await uow.users.update(loaded_user)
+        await uow.commit()
+
+    async with uow:
+        stored_user = await uow.users.find_by_id(user.id)
+
+    assert stored_user is not None
+    assert stored_user.version == AggregateVersion(3)
+    assert stored_user.authentication_verifier == loaded_user.authentication_verifier
+
+
+@pytest.mark.asyncio
+async def test_stale_update_is_rejected_however_many_times_it_bumped_the_version(
+    session_factory: async_sessionmaker[AsyncSession],
+    user_factory: type[UserFactory],
+) -> None:
+    """Asserts a stale writer cannot overwrite a newer row by bumping more often."""
+    user = user_factory.build()
+    async with SqlAlchemyUnitOfWork(session_factory=session_factory) as uow_setup:
+        await uow_setup.users.add(user)
+        await uow_setup.commit()
+
+    uow_winner = SqlAlchemyUnitOfWork(session_factory=session_factory)
+    uow_stale = SqlAlchemyUnitOfWork(session_factory=session_factory)
+    async with uow_winner:
+        winner = await uow_winner.users.find_by_id(user.id)
+    async with uow_stale:
+        stale = await uow_stale.users.find_by_id(user.id)
+    assert winner is not None
+    assert stale is not None
+
+    _rotate_credentials_times(winner, times=1, seed=100)
+    async with uow_winner:
+        await uow_winner.users.update(winner)
+        await uow_winner.commit()
+
+    _rotate_credentials_times(stale, times=2, seed=200)
+    with pytest.raises(UserConcurrencyError):  # noqa: PT012
+        async with uow_stale:
+            await uow_stale.users.update(stale)
+            await uow_stale.commit()
+
+    async with uow_winner:
+        stored_user = await uow_winner.users.find_by_id(user.id)
+    assert stored_user is not None
+    assert stored_user.version == AggregateVersion(2)
+    assert stored_user.authentication_verifier == winner.authentication_verifier

@@ -63,7 +63,7 @@ class SqlAlchemyUserRepository(IUserRepository):
             update(UserModel)
             .where(
                 UserModel.id == user.id.value,
-                UserModel.version == user.version.value - 1,
+                UserModel.version == user.original_version.value,
             )
             .values(
                 username_index=user.username_index.value,
