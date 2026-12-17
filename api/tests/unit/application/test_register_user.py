@@ -9,9 +9,9 @@ from babylon.auth.application.register import (
 )
 from babylon.auth.domain.exceptions import (
     AuthenticationKeyValidationError,
+    UserAlreadyExistsError,
     UsernameHashValidationError,
 )
-from babylon.auth.domain.ports.user_repository import UserAlreadyExistsError
 from babylon.auth.domain.value_objects import AuthenticationKey, UsernameHash
 
 USERNAME_HASH = "MpY6dddb+ipakoYR7mxT69OdERLt+aocCgrztICn9X8="

@@ -9,11 +9,11 @@ from sqlalchemy.exc import IntegrityError, OperationalError, TimeoutError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from babylon.auth.domain.entities import User
-from babylon.auth.domain.ports.user_repository import (
-    IUserRepository,
+from babylon.auth.domain.exceptions import (
     UserAlreadyExistsError,
     UserConcurrencyError,
 )
+from babylon.auth.domain.ports.user_repository import IUserRepository
 from babylon.auth.domain.value_objects import (
     AggregateVersion,
     AuthenticationVerifier,

@@ -12,7 +12,7 @@ from sqlalchemy.ext.asyncio import (
 )
 
 from babylon.auth.domain.entities import User
-from babylon.auth.domain.ports.user_repository import (
+from babylon.auth.domain.exceptions import (
     UserAlreadyExistsError,
     UserConcurrencyError,
 )

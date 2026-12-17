@@ -4,30 +4,6 @@ from abc import ABC, abstractmethod
 
 from babylon.auth.domain.entities import User
 from babylon.auth.domain.value_objects import UserId, UsernameIndex
-from babylon.shared.domain.exceptions import DomainError
-
-
-class UserRepositoryError(DomainError):
-    """Base class for user repository errors."""
-
-    pass
-
-
-class UserAlreadyExistsError(UserRepositoryError):
-    """Raised when attempting to register a user with an already taken username."""
-
-    def __init__(self) -> None:
-        # The username-derived value stays out of the message: exception messages
-        # reach logs and tracebacks.
-        super().__init__("User with the given username already exists.")
-
-
-class UserConcurrencyError(UserRepositoryError):
-    """Raised when a user update conflicts with a concurrent write."""
-
-    def __init__(self, user_id: str) -> None:
-        self.user_id = user_id
-        super().__init__(f"User '{user_id}' was updated concurrently.")
 
 
 class IUserRepository(ABC):
@@ -39,6 +15,9 @@ class IUserRepository(ABC):
 
         Args:
             user (User): The user entity to add.
+
+        Raises:
+            UserAlreadyExistsError: If the username is already taken.
         """
         pass
 
@@ -48,6 +27,11 @@ class IUserRepository(ABC):
 
         Args:
             user (User): The user entity to update.
+
+        Raises:
+            UserAlreadyExistsError: If the new username is already taken.
+            UserConcurrencyError: If the stored user no longer has the version
+                the entity was loaded with.
         """
         pass
 

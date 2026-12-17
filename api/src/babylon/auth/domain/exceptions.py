@@ -1,6 +1,6 @@
-"""Domain-level exception hierarchy for business-rule validation failures."""
+"""Domain-level exceptions of the authentication context."""
 
-from babylon.shared.domain.exceptions import DomainValidationError
+from babylon.shared.domain.exceptions import ConflictError, DomainValidationError
 
 
 class InvalidCredentialsError(DomainValidationError):
@@ -71,3 +71,20 @@ class AggregateVersionValidationError(DomainValidationError):
 
     def __init__(self, reason: str) -> None:
         super().__init__("AggregateVersion", reason)
+
+
+class UserAlreadyExistsError(ConflictError):
+    """Raised when attempting to register a user with an already taken username."""
+
+    def __init__(self) -> None:
+        # The username-derived value stays out of the message: exception messages
+        # reach logs and tracebacks.
+        super().__init__("User with the given username already exists.")
+
+
+class UserConcurrencyError(ConflictError):
+    """Raised when a user update conflicts with a concurrent write."""
+
+    def __init__(self, user_id: str) -> None:
+        self.user_id = user_id
+        super().__init__(f"User '{user_id}' was updated concurrently.")

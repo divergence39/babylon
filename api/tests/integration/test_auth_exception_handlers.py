@@ -10,11 +10,9 @@ from babylon.auth.application.exceptions import (
 )
 from babylon.auth.domain.exceptions import (
     InvalidCredentialsError,
-    UserValidationError,
-)
-from babylon.auth.domain.ports.user_repository import (
     UserAlreadyExistsError,
     UserConcurrencyError,
+    UserValidationError,
 )
 from babylon.auth.presentation.exception_handlers import (
     register_auth_exception_handlers,

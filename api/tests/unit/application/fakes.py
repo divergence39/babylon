@@ -12,12 +12,12 @@ from babylon.auth.application.ports import (
     IUsernameIndexer,
 )
 from babylon.auth.domain.entities import User
-from babylon.auth.domain.ports.unit_of_work import IUnitOfWork
-from babylon.auth.domain.ports.user_repository import (
-    IUserRepository,
+from babylon.auth.domain.exceptions import (
     UserAlreadyExistsError,
     UserConcurrencyError,
 )
+from babylon.auth.domain.ports.unit_of_work import IUnitOfWork
+from babylon.auth.domain.ports.user_repository import IUserRepository
 from babylon.auth.domain.value_objects import (
     AuthenticationKey,
     AuthenticationVerifier,

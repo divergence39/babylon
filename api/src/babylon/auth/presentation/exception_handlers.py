@@ -4,8 +4,8 @@ from fastapi import FastAPI, Request, status
 from fastapi.responses import JSONResponse
 
 from babylon.auth.application.exceptions import UserNotFoundError
-from babylon.auth.domain.exceptions import InvalidCredentialsError
-from babylon.auth.domain.ports.user_repository import (
+from babylon.auth.domain.exceptions import (
+    InvalidCredentialsError,
     UserAlreadyExistsError,
     UserConcurrencyError,
 )
