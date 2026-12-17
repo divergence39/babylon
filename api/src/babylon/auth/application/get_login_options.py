@@ -1,8 +1,8 @@
 """GetLoginOptions Use Case."""
 
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
-from babylon.auth.application.ports import IFallbackSaltGenerator
+from babylon.auth.application.ports import IFallbackSaltGenerator, IUsernameIndexer
 from babylon.auth.domain.ports import IUnitOfWork
 from babylon.auth.domain.value_objects import DEFAULT_KDF_CONFIGURATION, UsernameHash
 
@@ -11,7 +11,7 @@ from babylon.auth.domain.value_objects import DEFAULT_KDF_CONFIGURATION, Usernam
 class GetLoginOptionsQueryDTO:
     """Input Data Transfer Object for retrieving login options."""
 
-    username_hash: str
+    username_hash: str = field(repr=False)
 
 
 @dataclass(frozen=True)
@@ -27,17 +27,25 @@ class GetLoginOptionsResponseDTO:
 class GetLoginOptions:
     """Use case for retrieving login options for a given username."""
 
-    def __init__(self, uow: IUnitOfWork, salt_generator: IFallbackSaltGenerator):
+    def __init__(
+        self,
+        uow: IUnitOfWork,
+        salt_generator: IFallbackSaltGenerator,
+        username_indexer: IUsernameIndexer,
+    ):
         self._uow = uow
         self._salt_generator = salt_generator
+        self._username_indexer = username_indexer
 
     async def __call__(
         self, dto: GetLoginOptionsQueryDTO
     ) -> GetLoginOptionsResponseDTO:
         """Retrieve login options for a given username."""
+        username_hash = UsernameHash(dto.username_hash)
+        username_index = self._username_indexer.compute_index(username_hash)
+
         async with self._uow as uow:
-            username_hash = UsernameHash(dto.username_hash)
-            user = await uow.users.find_by_username_hash(username_hash)
+            user = await uow.users.find_by_username_index(username_index)
 
             if user:
                 return GetLoginOptionsResponseDTO(

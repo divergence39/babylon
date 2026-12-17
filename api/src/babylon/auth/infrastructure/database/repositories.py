@@ -20,9 +20,12 @@ from babylon.auth.domain.value_objects import (
     KdfConfiguration,
     MasterPasswordSalt,
     UserId,
-    UsernameHash,
+    UsernameIndex,
 )
-from babylon.auth.infrastructure.database.models import UserModel
+from babylon.auth.infrastructure.database.models import (
+    USERNAME_INDEX_CONSTRAINT,
+    UserModel,
+)
 from babylon.shared.domain.exceptions import DomainValidationError
 from babylon.shared.infrastructure.database.exceptions import (
     CorruptedRecordError,
@@ -45,8 +48,11 @@ class SqlAlchemyUserRepository(IUserRepository):
         try:
             await self._session.flush()
         except IntegrityError as exc:
-            if _is_unique_violation(exc):
-                raise UserAlreadyExistsError(user.username_hash.value) from exc
+            if _is_username_index_violation(exc):
+                # "from None" keeps the driver error, which carries the duplicate
+                # key value, out of tracebacks: it is not shown there, although
+                # it stays attached as __context__.
+                raise UserAlreadyExistsError() from None
             raise
         except (OperationalError, TimeoutError) as exc:
             raise DatabaseUnavailableError() from exc
@@ -60,7 +66,7 @@ class SqlAlchemyUserRepository(IUserRepository):
                 UserModel.version == user.version.value - 1,
             )
             .values(
-                username=user.username_hash.value,
+                username_index=user.username_index.value,
                 salt=base64.b64decode(user.salt.value),
                 authentication_verifier=user.authentication_verifier.value,
                 kdf_configuration=_serialize_kdf(user.kdf_configuration),
@@ -77,8 +83,11 @@ class SqlAlchemyUserRepository(IUserRepository):
 
             await self._session.flush()
         except IntegrityError as exc:
-            if _is_unique_violation(exc):
-                raise UserAlreadyExistsError(user.username_hash.value) from exc
+            if _is_username_index_violation(exc):
+                # "from None" keeps the driver error, which carries the duplicate
+                # key value, out of tracebacks: it is not shown there, although
+                # it stays attached as __context__.
+                raise UserAlreadyExistsError() from None
             raise
         except (OperationalError, TimeoutError) as exc:
             raise DatabaseUnavailableError() from exc
@@ -93,11 +102,13 @@ class SqlAlchemyUserRepository(IUserRepository):
             return None
         return _model_to_domain(model)
 
-    async def find_by_username_hash(self, username_hash: UsernameHash) -> User | None:
-        """Find a single user by their canonical username."""
+    async def find_by_username_index(
+        self, username_index: UsernameIndex
+    ) -> User | None:
+        """Find a single user by the keyed blind index of their username."""
         try:
             statement = select(UserModel).where(
-                UserModel.username == username_hash.value
+                UserModel.username_index == username_index.value
             )
             result = await self._session.execute(statement)
         except (OperationalError, TimeoutError) as exc:
@@ -118,7 +129,7 @@ def _model_to_domain(model: UserModel) -> User:
         return User(
             id=UserId(value=model.id),
             version=AggregateVersion(value=model.version),
-            username_hash=UsernameHash(value=model.username),
+            username_index=UsernameIndex(value=model.username_index),
             salt=MasterPasswordSalt(value=base64.b64encode(model.salt).decode()),
             authentication_verifier=AuthenticationVerifier(
                 value=model.authentication_verifier,
@@ -133,7 +144,7 @@ def _domain_to_model(user: User) -> UserModel:
     """Convert a domain User aggregate into a persisted ORM model."""
     return UserModel(
         id=user.id.value,
-        username=user.username_hash.value,
+        username_index=user.username_index.value,
         salt=base64.b64decode(user.salt.value),
         authentication_verifier=user.authentication_verifier.value,
         kdf_configuration=_serialize_kdf(user.kdf_configuration),
@@ -161,13 +172,21 @@ def _deserialize_kdf(config: dict[str, int | str]) -> KdfConfiguration:
     )
 
 
-def _is_unique_violation(error: IntegrityError) -> bool:
-    """Return True when the database raises a unique-constraint violation."""
+def _is_username_index_violation(error: IntegrityError) -> bool:
+    """Return True when the error violates the uniqueness of the username index.
+
+    Any other integrity error, such as a duplicate primary key, is a different
+    fault and must not be reported as a taken username.
+    """
     if error.orig is None:
         return False
 
-    sqlstate = getattr(error.orig, "sqlstate", None) or getattr(
-        error.orig, "pgcode", None
-    )
+    # Both attributes rely on asyncpg, the only driver the project uses:
+    # SQLAlchemy's adapter exposes the SQLSTATE and chains the original asyncpg
+    # exception, which is the one that names the violated constraint.
+    if getattr(error.orig, "sqlstate", None) != _UNIQUE_VIOLATION_CODE:
+        return False
 
-    return sqlstate == _UNIQUE_VIOLATION_CODE
+    driver_error = error.orig.__cause__
+    constraint_name = getattr(driver_error, "constraint_name", None)
+    return constraint_name == USERNAME_INDEX_CONSTRAINT

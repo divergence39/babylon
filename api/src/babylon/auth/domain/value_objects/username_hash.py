@@ -1,38 +1,38 @@
-"""Hashed-username value object identifying a user without storing the username."""
+"""Lookup value sent by the client: a hash of the username, never stored (ADR-009)."""
 
-import re
-from dataclasses import dataclass
-from typing import Final
+from dataclasses import dataclass, field
 
 from babylon.auth.domain.exceptions import UsernameHashValidationError
-
-HASHED_USERNAME_LENGTH: Final[int] = 44  # Length of a SHA-256 hash in base64 encoding
-
-# 32 bytes encode to 43 Base64 characters plus one padding character. The 43rd
-# character carries only 4 data bits: its 2 unused bits must be zero, which
-# leaves a single canonical encoding per digest, so one user has one key.
-# `^...$` keeps the OpenAPI pattern meaningful under Pydantic's search
-# semantics, but `$` also tolerates a trailing "\n": fullmatch in the value
-# object stays the authoritative check.
-USERNAME_HASH_PATTERN: Final = re.compile(r"^[A-Za-z0-9+/]{42}[AEIMQUYcgkosw048]=$")
+from babylon.auth.domain.value_objects.canonical_base64 import (
+    BASE64_32_BYTES_LENGTH,
+    CANONICAL_BASE64_32_BYTES_PATTERN,
+)
 
 
 @dataclass(frozen=True)
 class UsernameHash:
-    """Represents a hashed username identifier.
+    """Represents the lookup value the client derives from the username.
+
+    The server only derives the stored UsernameIndex from it: the lookup value
+    itself must never be stored or logged.
 
     Attributes:
         value (str): The hashed username value.
     """
 
-    value: str
+    value: str = field(repr=False)
 
     def __post_init__(self) -> None:
         if not isinstance(self.value, str):
             raise UsernameHashValidationError(reason="must be a string.")
 
-        if not USERNAME_HASH_PATTERN.fullmatch(self.value):
+        # Canonical encoding matters here beyond input hygiene: the index is
+        # computed on the decoded bytes, but the decoy salt of an unknown user is
+        # computed on the Base64 text. Several encodings of the same bytes would
+        # give an unknown user several decoy salts, while a real user always has
+        # one, and that difference would reveal which usernames exist.
+        if not CANONICAL_BASE64_32_BYTES_PATTERN.fullmatch(self.value):
             raise UsernameHashValidationError(
                 reason=f"must be the canonical Base64 encoding of a SHA-256 digest "
-                f"({HASHED_USERNAME_LENGTH} characters, one trailing '=')."
+                f"({BASE64_32_BYTES_LENGTH} characters, one trailing '=')."
             )

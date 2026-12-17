@@ -14,6 +14,9 @@ from babylon.auth.infrastructure.crypto.hmac_authentication_verifier_deriver imp
 from babylon.auth.infrastructure.crypto.hmac_fallback_salt_generator import (
     HmacFallbackSaltGenerator,
 )
+from babylon.auth.infrastructure.crypto.hmac_username_indexer import (
+    HmacUsernameIndexer,
+)
 from babylon.auth.infrastructure.database.uow import SqlAlchemyUnitOfWork
 from babylon.shared.infrastructure.config import Settings
 
@@ -36,6 +39,14 @@ def get_authentication_verifier_deriver(
     )
 
 
+def get_username_indexer(request: Request) -> HmacUsernameIndexer:
+    """Dependency injection for the HmacUsernameIndexer."""
+    settings: Settings = request.app.state.settings
+    return HmacUsernameIndexer(
+        pepper=settings.username_pepper.get_secret_value().encode()
+    )
+
+
 def get_uow(request: Request) -> SqlAlchemyUnitOfWork:
     """Dependency injection for the SqlAlchemyUnitOfWork."""
     return SqlAlchemyUnitOfWork(session_factory=request.app.state.session_factory)
@@ -46,9 +57,12 @@ def get_login_options_use_case(
     salt_generator: Annotated[
         HmacFallbackSaltGenerator, Depends(get_fallback_salt_generator)
     ],
+    username_indexer: Annotated[HmacUsernameIndexer, Depends(get_username_indexer)],
 ) -> GetLoginOptions:
     """Dependency injection for the GetLoginOptions use case."""
-    return GetLoginOptions(uow=uow, salt_generator=salt_generator)
+    return GetLoginOptions(
+        uow=uow, salt_generator=salt_generator, username_indexer=username_indexer
+    )
 
 
 def get_authenticate_user_use_case(
@@ -57,9 +71,12 @@ def get_authenticate_user_use_case(
         HmacAuthenticationVerifierDeriver,
         Depends(get_authentication_verifier_deriver),
     ],
+    username_indexer: Annotated[HmacUsernameIndexer, Depends(get_username_indexer)],
 ) -> AuthenticateUser:
     """Dependency injection for the AuthenticateUser use case."""
-    return AuthenticateUser(uow=uow, verifier_deriver=verifier_deriver)
+    return AuthenticateUser(
+        uow=uow, verifier_deriver=verifier_deriver, username_indexer=username_indexer
+    )
 
 
 def get_register_user_use_case(
@@ -68,9 +85,12 @@ def get_register_user_use_case(
         HmacAuthenticationVerifierDeriver,
         Depends(get_authentication_verifier_deriver),
     ],
+    username_indexer: Annotated[HmacUsernameIndexer, Depends(get_username_indexer)],
 ) -> RegisterUser:
     """Dependency injection for the RegisterUser use case."""
-    return RegisterUser(uow=uow, verifier_deriver=verifier_deriver)
+    return RegisterUser(
+        uow=uow, verifier_deriver=verifier_deriver, username_indexer=username_indexer
+    )
 
 
 def get_rotate_credentials_use_case(

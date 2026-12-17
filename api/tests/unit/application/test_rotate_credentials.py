@@ -61,6 +61,7 @@ class TestRotateCredentials:
         assert user.kdf_configuration.iterations == 4
         assert user.kdf_configuration.parallelism == 2
         assert user.version.value == existing_user.version.value + 1
+        assert user.username_index == existing_user.username_index
 
     async def test_an_unknown_user_is_rejected_after_deriving_both_verifiers(
         self, uow, verifier_deriver, authentication_key

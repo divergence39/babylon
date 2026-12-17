@@ -24,7 +24,7 @@ Requires Docker with Compose v2.
    cp .env.example .env           # Postgres credentials, read by Docker Compose
    cp api/.env.example api/.env   # API settings
    ```
-2. Fill in the empty values (`POSTGRES_PASSWORD`, `FALLBACK_SALT_KEY`, `AUTH_PEPPER`). Generate each one separately with:
+2. Fill in the empty values (`POSTGRES_PASSWORD`, `FALLBACK_SALT_KEY`, `AUTH_PEPPER`, `USERNAME_PEPPER`). Generate each one separately with:
    ```sh
    python -c "import secrets; print(secrets.token_urlsafe(32))"
    ```

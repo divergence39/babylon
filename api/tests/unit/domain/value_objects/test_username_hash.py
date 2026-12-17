@@ -8,6 +8,8 @@ import pytest
 from babylon.auth.domain.exceptions import UsernameHashValidationError
 from babylon.auth.domain.value_objects import UsernameHash
 
+_VALID_HASH = "MpY6dddb+ipakoYR7mxT69OdERLt+aocCgrztICn9X8="
+
 
 class TestUsernameHash:
     @pytest.mark.parametrize(
@@ -78,3 +80,16 @@ class TestUsernameHash:
 
         with pytest.raises(FrozenInstanceError):
             username_hash.value = "ziciPa56GT7tKXHt5xua255MCsQAAjsFQEQFfWcZyUU="
+
+
+class TestUsernameHashConfidentiality:
+    """The lookup value is a dictionary-checkable digest: it must not be logged."""
+
+    def test_repr_and_str_do_not_reveal_the_lookup_value(self) -> None:
+        username_hash = UsernameHash(_VALID_HASH)
+
+        assert _VALID_HASH not in repr(username_hash)
+        assert _VALID_HASH not in str(username_hash)
+
+    def test_a_container_repr_does_not_reveal_the_lookup_value(self) -> None:
+        assert _VALID_HASH not in repr([UsernameHash(_VALID_HASH)])

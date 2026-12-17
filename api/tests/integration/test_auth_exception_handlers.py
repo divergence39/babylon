@@ -44,8 +44,7 @@ def dummy_app() -> FastAPI:
 
     @app.get("/test/user-already-exists")
     def raise_user_already_exists():
-        username_hash = "existing_user"
-        raise UserAlreadyExistsError(username_hash=username_hash)
+        raise UserAlreadyExistsError()
 
     @app.get("/test/user-concurrency")
     def raise_user_concurrency():

@@ -3,7 +3,7 @@
 from abc import ABC, abstractmethod
 
 from babylon.auth.domain.entities import User
-from babylon.auth.domain.value_objects import UserId, UsernameHash
+from babylon.auth.domain.value_objects import UserId, UsernameIndex
 from babylon.shared.domain.exceptions import DomainError
 
 
@@ -16,8 +16,10 @@ class UserRepositoryError(DomainError):
 class UserAlreadyExistsError(UserRepositoryError):
     """Raised when attempting to register a user with an already taken username."""
 
-    def __init__(self, username_hash: str) -> None:
-        super().__init__(f"User with username {username_hash} already exists.")
+    def __init__(self) -> None:
+        # The username-derived value stays out of the message: exception messages
+        # reach logs and tracebacks.
+        super().__init__("User with the given username already exists.")
 
 
 class UserConcurrencyError(UserRepositoryError):
@@ -62,11 +64,13 @@ class IUserRepository(ABC):
         pass
 
     @abstractmethod
-    async def find_by_username_hash(self, username_hash: UsernameHash) -> User | None:
-        """Find a single user by their canonical username hash..
+    async def find_by_username_index(
+        self, username_index: UsernameIndex
+    ) -> User | None:
+        """Find a single user by the keyed blind index of their username.
 
         Args:
-            username_hash (UsernameHash): The canonical username hash to search by.
+            username_index (UsernameIndex): The username index to search by.
 
         Returns:
             User | None: The user entity if found, None otherwise.

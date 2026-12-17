@@ -9,6 +9,7 @@ from uuid import UUID
 from babylon.auth.application.ports import (
     IAuthenticationVerifierDeriver,
     IFallbackSaltGenerator,
+    IUsernameIndexer,
 )
 from babylon.auth.domain.entities import User
 from babylon.auth.domain.ports.unit_of_work import IUnitOfWork
@@ -23,6 +24,7 @@ from babylon.auth.domain.value_objects import (
     MasterPasswordSalt,
     UserId,
     UsernameHash,
+    UsernameIndex,
 )
 
 
@@ -32,22 +34,22 @@ class FakeUserRepository(IUserRepository):
 
     async def add(self, user: User) -> None:
         if user.id.value in self._users:
-            raise UserAlreadyExistsError(user.username_hash.value)
+            raise UserAlreadyExistsError()
         for existing_id, existing_user in self._users.items():
             if (
-                existing_user.username_hash == user.username_hash
+                existing_user.username_index == user.username_index
                 and existing_id != user.id.value
             ):
-                raise UserAlreadyExistsError(user.username_hash.value)
+                raise UserAlreadyExistsError()
         self._users[user.id.value] = copy.deepcopy(user)
 
     async def update(self, user: User) -> None:
         for existing_id, existing_user in self._users.items():
             if (
-                existing_user.username_hash == user.username_hash
+                existing_user.username_index == user.username_index
                 and existing_id != user.id.value
             ):
-                raise UserAlreadyExistsError(user.username_hash.value)
+                raise UserAlreadyExistsError()
         existing_user = self._users[user.id.value]
         if existing_user.version.value != user.version.value - 1:
             raise UserConcurrencyError(str(user.id.value))
@@ -56,9 +58,11 @@ class FakeUserRepository(IUserRepository):
     async def find_by_id(self, id: UserId) -> User | None:
         return copy.deepcopy(self._users.get(id.value))
 
-    async def find_by_username_hash(self, username_hash: UsernameHash) -> User | None:
+    async def find_by_username_index(
+        self, username_index: UsernameIndex
+    ) -> User | None:
         for u in self._users.values():
-            if u.username_hash == username_hash:
+            if u.username_index == username_index:
                 return copy.deepcopy(u)
         return None
 
@@ -123,3 +127,18 @@ class FakeAuthenticationVerifierDeriver(IAuthenticationVerifierDeriver):
         self.calls.append(authentication_key)
         digest = hashlib.sha256(b"fake-pepper" + authentication_key.value.encode())
         return AuthenticationVerifier(base64.b64encode(digest.digest()).decode())
+
+
+class FakeUsernameIndexer(IUsernameIndexer):
+    """Derives a deterministic index that differs from the lookup value.
+
+    Records the lookup values it was asked for.
+    """
+
+    def __init__(self) -> None:
+        self.calls: list[UsernameHash] = []
+
+    def compute_index(self, username_hash: UsernameHash) -> UsernameIndex:
+        self.calls.append(username_hash)
+        digest = hashlib.sha256(username_hash.value.encode()).digest()
+        return UsernameIndex(base64.b64encode(digest).decode())

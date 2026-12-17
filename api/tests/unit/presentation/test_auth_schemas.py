@@ -75,6 +75,12 @@ class TestUsernameHashField:
         with pytest.raises(ValidationError):
             build_request(invalid_hash)
 
+    @_REQUEST_BUILDERS
+    def test_request_repr_does_not_reveal_the_username_hash(
+        self, build_request: _RequestBuilder
+    ) -> None:
+        assert _VALID_USERNAME_HASH not in repr(build_request(_VALID_USERNAME_HASH))
+
 
 class _LengthBoundary(NamedTuple):
     longest: str

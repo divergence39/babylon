@@ -11,6 +11,7 @@ from babylon.auth.domain.value_objects import (
     MasterPasswordSalt,
     UserId,
     UsernameHash,
+    UsernameIndex,
 )
 
 
@@ -24,8 +25,8 @@ class TestUserEntity:
         return AggregateVersion(1)
 
     @pytest.fixture
-    def valid_username(self) -> UsernameHash:
-        return UsernameHash("MpY6dddb+ipakoYR7mxT69OdERLt+aocCgrztICn9X8=")
+    def valid_username_index(self) -> UsernameIndex:
+        return UsernameIndex("MpY6dddb+ipakoYR7mxT69OdERLt+aocCgrztICn9X8=")
 
     @pytest.fixture
     def valid_salt(self) -> MasterPasswordSalt:
@@ -45,7 +46,7 @@ class TestUserEntity:
         self,
         base_id: UserId,
         valid_version: AggregateVersion,
-        valid_username: UsernameHash,
+        valid_username_index: UsernameIndex,
         valid_salt: MasterPasswordSalt,
         valid_verifier: AuthenticationVerifier,
         valid_kdf: KdfConfiguration,
@@ -54,7 +55,7 @@ class TestUserEntity:
         user = User(
             id=base_id,
             version=valid_version,
-            username_hash=valid_username,
+            username_index=valid_username_index,
             salt=valid_salt,
             authentication_verifier=valid_verifier,
             kdf_configuration=valid_kdf,
@@ -62,7 +63,7 @@ class TestUserEntity:
 
         assert user.id == base_id
         assert user.version == valid_version
-        assert user.username_hash == valid_username
+        assert user.username_index == valid_username_index
         assert user.kdf_configuration == valid_kdf
         assert user.salt == valid_salt
         assert user.authentication_verifier == valid_verifier
@@ -71,18 +72,18 @@ class TestUserEntity:
         self,
         base_id: UserId,
         valid_version: AggregateVersion,
-        valid_username: UsernameHash,
+        valid_username_index: UsernameIndex,
         valid_salt: MasterPasswordSalt,
         valid_verifier: AuthenticationVerifier,
         valid_kdf: KdfConfiguration,
     ) -> None:
         """DDD Rule: Two entities with the same ID are the exact same entity,
-        even if their attributes differ (e.g., the user changed their username_hash).
+        even if their attributes differ (e.g., the user changed their username_index).
         """
         user_1 = User(
             id=base_id,
             version=valid_version,
-            username_hash=valid_username,
+            username_index=valid_username_index,
             salt=valid_salt,
             authentication_verifier=valid_verifier,
             kdf_configuration=valid_kdf,
@@ -91,7 +92,9 @@ class TestUserEntity:
         user_2 = User(
             id=base_id,  # SAME ID
             version=valid_version,
-            username_hash=UsernameHash("ziciPa56GT7tKXHt5xua255MCsQAAjsFQEQFfWcZyUU="),
+            username_index=UsernameIndex(
+                "ziciPa56GT7tKXHt5xua255MCsQAAjsFQEQFfWcZyUU="
+            ),
             salt=valid_salt,
             authentication_verifier=valid_verifier,
             kdf_configuration=valid_kdf,
@@ -102,7 +105,7 @@ class TestUserEntity:
     def test_entities_with_different_ids_are_not_equal(
         self,
         valid_version: AggregateVersion,
-        valid_username: UsernameHash,
+        valid_username_index: UsernameIndex,
         valid_salt: MasterPasswordSalt,
         valid_verifier: AuthenticationVerifier,
         valid_kdf: KdfConfiguration,
@@ -110,7 +113,7 @@ class TestUserEntity:
         user_1 = User(
             id=UserId(uuid.uuid7()),
             version=valid_version,
-            username_hash=valid_username,
+            username_index=valid_username_index,
             salt=valid_salt,
             authentication_verifier=valid_verifier,
             kdf_configuration=valid_kdf,
@@ -119,7 +122,7 @@ class TestUserEntity:
         user_2 = User(
             id=UserId(uuid.uuid7()),  # DIFFERENT ID
             version=valid_version,
-            username_hash=valid_username,  # SAME username_hash
+            username_index=valid_username_index,  # SAME username_index
             salt=valid_salt,
             authentication_verifier=valid_verifier,
             kdf_configuration=valid_kdf,
@@ -131,7 +134,7 @@ class TestUserEntity:
         self,
         base_id: UserId,
         valid_version: AggregateVersion,
-        valid_username: UsernameHash,
+        valid_username_index: UsernameIndex,
         valid_salt: MasterPasswordSalt,
         valid_verifier: AuthenticationVerifier,
         valid_kdf: KdfConfiguration,
@@ -142,7 +145,7 @@ class TestUserEntity:
         user = User(
             id=base_id,
             version=valid_version,
-            username_hash=valid_username,
+            username_index=valid_username_index,
             salt=valid_salt,
             authentication_verifier=valid_verifier,
             kdf_configuration=valid_kdf,
@@ -162,7 +165,7 @@ class TestUserEntity:
     def test_cannot_create_user_with_invalid_id_type(
         self,
         valid_version: AggregateVersion,
-        valid_username: UsernameHash,
+        valid_username_index: UsernameIndex,
         valid_salt: MasterPasswordSalt,
         valid_verifier: AuthenticationVerifier,
         valid_kdf: KdfConfiguration,
@@ -171,7 +174,7 @@ class TestUserEntity:
             User(
                 id="invalid_id",  # type: ignore
                 version=valid_version,
-                username_hash=valid_username,
+                username_index=valid_username_index,
                 salt=valid_salt,
                 authentication_verifier=valid_verifier,
                 kdf_configuration=valid_kdf,
@@ -180,7 +183,7 @@ class TestUserEntity:
     def test_cannot_create_user_with_invalid_version_type(
         self,
         base_id: UserId,
-        valid_username: UsernameHash,
+        valid_username_index: UsernameIndex,
         valid_salt: MasterPasswordSalt,
         valid_verifier: AuthenticationVerifier,
         valid_kdf: KdfConfiguration,
@@ -191,7 +194,7 @@ class TestUserEntity:
             User(
                 id=base_id,
                 version="invalid_version",  # type: ignore
-                username_hash=valid_username,
+                username_index=valid_username_index,
                 salt=valid_salt,
                 authentication_verifier=valid_verifier,
                 kdf_configuration=valid_kdf,
@@ -206,12 +209,35 @@ class TestUserEntity:
         valid_kdf: KdfConfiguration,
     ) -> None:
         with pytest.raises(
-            UserValidationError, match="username hash must be a UsernameHash"
+            UserValidationError, match="username index must be a UsernameIndex"
         ):
             User(
                 id=base_id,
                 version=valid_version,
-                username_hash="invalid_username",  # type: ignore
+                username_index="invalid_username",  # type: ignore
+                salt=valid_salt,
+                authentication_verifier=valid_verifier,
+                kdf_configuration=valid_kdf,
+            )
+
+    def test_cannot_create_user_with_the_lookup_value_instead_of_its_index(
+        self,
+        base_id: UserId,
+        valid_version: AggregateVersion,
+        valid_salt: MasterPasswordSalt,
+        valid_verifier: AuthenticationVerifier,
+        valid_kdf: KdfConfiguration,
+    ) -> None:
+        """The lookup value sent by the client must never be stored (ADR-009)."""
+        lookup_value = UsernameHash("MpY6dddb+ipakoYR7mxT69OdERLt+aocCgrztICn9X8=")
+
+        with pytest.raises(
+            UserValidationError, match="username index must be a UsernameIndex"
+        ):
+            User(
+                id=base_id,
+                version=valid_version,
+                username_index=lookup_value,  # type: ignore[arg-type]
                 salt=valid_salt,
                 authentication_verifier=valid_verifier,
                 kdf_configuration=valid_kdf,
@@ -221,7 +247,7 @@ class TestUserEntity:
         self,
         base_id: UserId,
         valid_version: AggregateVersion,
-        valid_username: UsernameHash,
+        valid_username_index: UsernameIndex,
         valid_salt: MasterPasswordSalt,
         valid_verifier: AuthenticationVerifier,
         valid_kdf: KdfConfiguration,
@@ -229,7 +255,7 @@ class TestUserEntity:
         user = User(
             id=base_id,
             version=valid_version,
-            username_hash=valid_username,
+            username_index=valid_username_index,
             salt=valid_salt,
             authentication_verifier=valid_verifier,
             kdf_configuration=valid_kdf,
@@ -252,7 +278,7 @@ class TestUserEntity:
         self,
         base_id: UserId,
         valid_version: AggregateVersion,
-        valid_username: UsernameHash,
+        valid_username_index: UsernameIndex,
         valid_salt: MasterPasswordSalt,
         valid_verifier: AuthenticationVerifier,
         valid_kdf: KdfConfiguration,
@@ -260,7 +286,7 @@ class TestUserEntity:
         user = User(
             id=base_id,
             version=valid_version,
-            username_hash=valid_username,
+            username_index=valid_username_index,
             salt=valid_salt,
             authentication_verifier=valid_verifier,
             kdf_configuration=valid_kdf,

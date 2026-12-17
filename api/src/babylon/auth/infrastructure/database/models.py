@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from datetime import datetime
-from typing import Any
+from typing import Any, Final
 from uuid import UUID
 
 from sqlalchemy import (
@@ -22,8 +22,9 @@ from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, declared_attr, mapped_column
 
 from babylon.auth.domain.value_objects.canonical_base64 import BASE64_32_BYTES_LENGTH
-from babylon.auth.domain.value_objects.username_hash import HASHED_USERNAME_LENGTH
 from babylon.shared.infrastructure.database.base import Base
+
+USERNAME_INDEX_CONSTRAINT: Final[str] = "uq_users_username_index"
 
 
 class UserModel(Base):
@@ -31,13 +32,14 @@ class UserModel(Base):
 
     __tablename__ = "users"
     __table_args__ = (
-        UniqueConstraint("username", name="uq_users_username"),
+        # Also the lookup index: Postgres backs a unique constraint with a btree.
+        UniqueConstraint("username_index", name=USERNAME_INDEX_CONSTRAINT),
         CheckConstraint("version > 0", name="ck_users_version_positive"),
     )
 
     id: Mapped[UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True)
-    username: Mapped[str] = mapped_column(
-        String(length=HASHED_USERNAME_LENGTH), nullable=False
+    username_index: Mapped[str] = mapped_column(
+        String(length=BASE64_32_BYTES_LENGTH), nullable=False
     )
     salt: Mapped[bytes] = mapped_column(LargeBinary, nullable=False)
     authentication_verifier: Mapped[str] = mapped_column(
