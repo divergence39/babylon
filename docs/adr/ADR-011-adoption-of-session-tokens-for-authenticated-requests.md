@@ -6,12 +6,13 @@ Proposed. Draft for discussion: the options are listed, no decision has been tak
 ## Context
 ADR-006 states that the Authentication Key is sent to the server "to generate session tokens", but no ADR defines what a session token is. Today the login endpoint verifies the Authentication Key (ADR-010) and returns only the user id. Nothing ties a later request to that login:
 * `PUT /users/me/credentials` takes the `user_id` in the request body. The "me" in the path is not bound to any session: the caller states who they are.
-* The vault endpoints (future work) will need to know which user is calling on every request. Sending the Authentication Key with each of them is not an option: the client discards it once the login request is sent (Cryptographic Specification §4.3), and every extra transmission widens the exposure described in ADR-010 (live impersonation).
+* The vault endpoints (future work) will need to know which user is calling on every request. Sending the Authentication Key with each of them is not an option: the client discards it once the request that uses it is sent (Cryptographic Specification §4.3), and every extra transmission widens the exposure described in ADR-010 (live impersonation): whoever observes the key can impersonate the user and test master password guesses offline against it.
 
 The server therefore needs to issue, at login, a credential that proves "this caller authenticated as user X", and to verify it on every authenticated request.
 
 Constraints that apply to every option:
-* **Zero knowledge (ADR-001)**: the token carries no key material and nothing derived from the master password. It authorizes API calls only; it can never decrypt a vault.
+* **Zero knowledge (ADR-001, refined by ADR-010)**: the token carries no key material and nothing derived from the master password. It authorizes API calls only; it can never decrypt a vault, nor be used to test master password guesses.
+* **Uniform failures (ADR-009)**: a rejected token gives no hint about whether the user it names exists.
 * **No external identity provider** (issue #6).
 * **Vetted libraries only** (project rule): no hand-written token format, signature or parsing.
 * **New dependencies need explicit approval** (project rule).
@@ -47,7 +48,9 @@ Whatever the algorithm, the verifier accepts exactly one, fixed in code, and rej
 ### E. Revocation (logout, credential rotation)
 A password manager rotates credentials precisely when it suspects a compromise, so the question is whether tokens issued before the rotation keep working.
 1. **None**: tokens stay valid until they expire; the risk is bounded by a short lifetime. Today the only authenticated endpoint (credential rotation) also requires the current Authentication Key, so a stolen token alone achieves nothing there. The risk grows once vault endpoints exist.
-2. **Credential epoch**: the token records when it was issued (`iat`) or a credential generation number; the server rejects tokens older than the user's last rotation. Needs a column and one lookup of the user on every authenticated request.
+2. **Credential epoch**: the token records when it was issued (`iat`) or a credential generation number; the server rejects tokens older than the user's last rotation. Needs one lookup of the user on every authenticated request. Two variants:
+   * a dedicated column (a rotation timestamp or counter), changed only by credential rotation;
+   * the existing aggregate `version`, which today only credential rotation increments. It needs no schema change, but ties token validity to optimistic locking: any future change to the user would also invalidate its tokens.
 3. **Denylist by token id (`jti`)**: revoked ids are stored until their expiry. Needs storage and a lookup on every request: most of the cost of option A2 while keeping the complexity of option A1.
 4. **Inherent** with option A2: delete the session rows.
 
@@ -57,7 +60,7 @@ A password manager rotates credentials precisely when it suspects a compromise, 
 
 ### G. Token content and secret (options A1, A3, A4)
 * **Claims**: `sub` (user id), `exp`, `iat`; `iss` and `aud` to bind the token to this API; `jti` only if option E3 is chosen. No other user data.
-* **Signing secret**: a new server secret (for example `ACCESS_TOKEN_KEY`), at least 32 random characters, read from the environment, independent of `username_pepper`, `auth_pepper` and `fallback_salt_key`, following the rules of Cryptographic Specification §6. Rotating it invalidates every outstanding token, which is acceptable for short-lived tokens.
+* **Signing secret**: a new server secret (for example `ACCESS_TOKEN_KEY`), at least 32 characters from a cryptographically secure random source, read from the environment, generated independently of `username_pepper`, `auth_pepper` and `fallback_salt_key`, following the rules of Cryptographic Specification §6. Unlike the peppers, rotating or losing it does not lock anyone out: it only invalidates outstanding tokens, and users log in again.
 
 ## Decision
 Pending. To be settled in discussion, in this order:
