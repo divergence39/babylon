@@ -116,5 +116,7 @@ def _client_detail(exc: DomainError, error_details: Mapping[str, str]) -> str:
         # rejected value, so they are safe to return to the client.
         return exc.message
     # Other messages may name identifiers for diagnosis, so the client gets the
-    # description registered for the error code instead.
+    # description registered for the error code instead. A missing entry raises
+    # KeyError on purpose, which yields the generic 500: test_every_error_code_
+    # has_a_client_detail guards it, so do not soften this into .get().
     return error_details[exc.code]
