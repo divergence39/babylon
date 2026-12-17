@@ -26,8 +26,7 @@ from babylon.shared.presentation.exception_handlers import (
 def dummy_app() -> FastAPI:
     """Create a dummy FastAPI application for testing."""
     app = FastAPI()
-    # Shared handlers are registered too: InvalidCredentialsError is a
-    # DomainValidationError and must keep its own 401 mapping.
+    # Shared handlers are registered too: they serve the validation error.
     register_shared_exception_handlers(app)
     register_auth_exception_handlers(app)
 

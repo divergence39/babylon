@@ -1,13 +1,19 @@
 """Domain-level exceptions of the authentication context."""
 
-from babylon.shared.domain.exceptions import ConflictError, DomainValidationError
+from babylon.shared.domain.exceptions import (
+    AuthenticationError,
+    ConflictError,
+    DomainValidationError,
+)
 
 
-class InvalidCredentialsError(DomainValidationError):
+class InvalidCredentialsError(AuthenticationError):
     """Raised when authentication fails due to incorrect username or password."""
 
+    code = "INVALID_CREDENTIALS"
+
     def __init__(self) -> None:
-        super().__init__("User", "Invalid username or password.")
+        super().__init__("Invalid username or password.")
 
 
 class UserValidationError(DomainValidationError):
@@ -76,6 +82,8 @@ class AggregateVersionValidationError(DomainValidationError):
 class UserAlreadyExistsError(ConflictError):
     """Raised when attempting to register a user with an already taken username."""
 
+    code = "USER_ALREADY_EXISTS"
+
     def __init__(self) -> None:
         # The username-derived value stays out of the message: exception messages
         # reach logs and tracebacks.
@@ -84,6 +92,8 @@ class UserAlreadyExistsError(ConflictError):
 
 class UserConcurrencyError(ConflictError):
     """Raised when a user update conflicts with a concurrent write."""
+
+    code = "USER_CONCURRENT_MODIFICATION"
 
     def __init__(self, user_id: str) -> None:
         self.user_id = user_id
