@@ -163,6 +163,50 @@ class TestUserEntity:
         assert user.kdf_configuration == new_kdf
         assert user.version == valid_version.next_version()
 
+    def test_original_version_is_the_version_the_user_was_built_with(
+        self,
+        base_id: UserId,
+        valid_username_index: UsernameIndex,
+        valid_salt: MasterPasswordSalt,
+        valid_verifier: AuthenticationVerifier,
+        valid_kdf: KdfConfiguration,
+    ) -> None:
+        user = User(
+            id=base_id,
+            version=AggregateVersion(5),
+            username_index=valid_username_index,
+            salt=valid_salt,
+            authentication_verifier=valid_verifier,
+            kdf_configuration=valid_kdf,
+        )
+
+        assert user.original_version == AggregateVersion(5)
+
+    def test_original_version_is_not_advanced_by_state_transitions(
+        self,
+        base_id: UserId,
+        valid_version: AggregateVersion,
+        valid_username_index: UsernameIndex,
+        valid_salt: MasterPasswordSalt,
+        valid_verifier: AuthenticationVerifier,
+        valid_kdf: KdfConfiguration,
+    ) -> None:
+        user = User(
+            id=base_id,
+            version=valid_version,
+            username_index=valid_username_index,
+            salt=valid_salt,
+            authentication_verifier=valid_verifier,
+            kdf_configuration=valid_kdf,
+        )
+        new_verifier = AuthenticationVerifier("B" * 42 + "A=")
+
+        user.rotate_credentials(valid_verifier, valid_salt, new_verifier, valid_kdf)
+        user.rotate_credentials(new_verifier, valid_salt, valid_verifier, valid_kdf)
+
+        assert user.version == AggregateVersion(3)
+        assert user.original_version == AggregateVersion(1)
+
     def test_cannot_create_user_with_invalid_id_type(
         self,
         valid_version: AggregateVersion,

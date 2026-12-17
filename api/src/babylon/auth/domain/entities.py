@@ -30,6 +30,7 @@ class User:
     Attributes:
         id (UserId): The user's unique identity.
         version (AggregateVersion): The optimistic concurrency version.
+        original_version (AggregateVersion): The version the user was built with.
         username_index (UsernameIndex): The keyed blind index of the username.
         salt (MasterPasswordSalt): The persisted salt for master-password derivation.
         authentication_verifier (AuthenticationVerifier): The stored verifier of the
@@ -61,6 +62,7 @@ class User:
 
         self._id = id
         self._version = version
+        self._original_version = version
         self._username_index = username_index
         self._salt = salt
         self._authentication_verifier = authentication_verifier
@@ -75,6 +77,17 @@ class User:
     def version(self) -> AggregateVersion:
         """The optimistic concurrency version."""
         return self._version
+
+    @property
+    def original_version(self) -> AggregateVersion:
+        """The version the user was built with, before any change made since.
+
+        A repository checks the stored version against it to detect concurrent
+        writes, however many times the version was bumped in between. Saving
+        does not advance it: an instance supports a single load-change-save
+        cycle, so reload the user before saving it again.
+        """
+        return self._original_version
 
     @property
     def username_index(self) -> UsernameIndex:
