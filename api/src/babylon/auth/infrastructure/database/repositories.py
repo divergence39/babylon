@@ -3,27 +3,37 @@
 from __future__ import annotations
 
 import base64
+from datetime import datetime
 
-from sqlalchemy import select, update
+from sqlalchemy import delete, or_, select, update
 from sqlalchemy.exc import IntegrityError, OperationalError, TimeoutError
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.sql import Executable
 
-from babylon.auth.domain.entities import User
+from babylon.auth.domain.entities import (
+    SESSION_ABSOLUTE_LIFETIME,
+    SESSION_IDLE_TIMEOUT,
+    Session,
+    User,
+)
 from babylon.auth.domain.exceptions import (
     UserAlreadyExistsError,
     UserConcurrencyError,
 )
+from babylon.auth.domain.ports.session_repository import ISessionRepository
 from babylon.auth.domain.ports.user_repository import IUserRepository
 from babylon.auth.domain.value_objects import (
     AggregateVersion,
     AuthenticationVerifier,
     KdfConfiguration,
     MasterPasswordSalt,
+    SessionTokenHash,
     UserId,
     UsernameIndex,
 )
 from babylon.auth.infrastructure.database.models import (
     USERNAME_INDEX_CONSTRAINT,
+    SessionModel,
     UserModel,
 )
 from babylon.shared.domain.exceptions import DomainValidationError
@@ -117,6 +127,109 @@ class SqlAlchemyUserRepository(IUserRepository):
         if model is None:
             return None
         return _model_to_domain(model)
+
+
+class SqlAlchemySessionRepository(ISessionRepository):
+    """Async SQLAlchemy adapter for persisting login sessions."""
+
+    def __init__(self, session: AsyncSession) -> None:
+        self._session = session
+
+    async def add(self, session: Session) -> None:
+        """Add a new session to the repository."""
+        self._session.add(_session_to_model(session))
+        try:
+            await self._session.flush()
+        except (OperationalError, TimeoutError) as exc:
+            raise DatabaseUnavailableError() from exc
+
+    async def find_by_token_hash(self, token_hash: SessionTokenHash) -> Session | None:
+        """Find a single session by the hash of its token."""
+        statement = select(SessionModel).where(
+            SessionModel.token_hash == token_hash.value
+        )
+        try:
+            result = await self._session.execute(statement)
+        except (OperationalError, TimeoutError) as exc:
+            raise DatabaseUnavailableError() from exc
+        model = result.scalar_one_or_none()
+        if model is None:
+            return None
+        return _session_model_to_domain(model)
+
+    async def record_use(self, session: Session) -> None:
+        """Persist the last use time of a session, never moving it backwards."""
+        # No versioning: concurrent requests of one session may each record a
+        # use, and the latest time must win whatever the order of the writes.
+        statement = (
+            update(SessionModel)
+            .where(
+                SessionModel.token_hash == session.token_hash.value,
+                SessionModel.last_used_at < session.last_used_at,
+            )
+            .values(last_used_at=session.last_used_at)
+        )
+        await self._execute(statement)
+
+    async def delete(self, token_hash: SessionTokenHash) -> None:
+        """Delete a single session."""
+        await self._execute(
+            delete(SessionModel).where(SessionModel.token_hash == token_hash.value)
+        )
+
+    async def delete_all_of_user(self, user_id: UserId) -> None:
+        """Delete every session of a user."""
+        await self._execute(
+            delete(SessionModel).where(SessionModel.user_id == user_id.value)
+        )
+
+    async def delete_expired(self, now: datetime) -> None:
+        """Delete every session that is expired at the given time."""
+        # Same limits and inclusive boundaries as Session.is_expired.
+        await self._execute(
+            delete(SessionModel).where(
+                or_(
+                    SessionModel.last_used_at <= now - SESSION_IDLE_TIMEOUT,
+                    SessionModel.issued_at <= now - SESSION_ABSOLUTE_LIFETIME,
+                )
+            )
+        )
+
+    async def _execute(self, statement: Executable) -> None:
+        try:
+            await self._session.execute(statement)
+            await self._session.flush()
+        except (OperationalError, TimeoutError) as exc:
+            raise DatabaseUnavailableError() from exc
+
+
+def _session_model_to_domain(model: SessionModel) -> Session:
+    """Rehydrate a domain Session from a persisted ORM model.
+
+    Raises:
+        CorruptedRecordError: If the stored row violates the current domain rules.
+    """
+    try:
+        return Session(
+            token_hash=SessionTokenHash(value=model.token_hash),
+            user_id=UserId(value=model.user_id),
+            issued_at=model.issued_at,
+            last_used_at=model.last_used_at,
+        )
+    except DomainValidationError as exc:
+        # The user id identifies the record: the token hash is a credential
+        # identifier and must not reach logs through the error message.
+        raise CorruptedRecordError("Session", f"of user {model.user_id}") from exc
+
+
+def _session_to_model(session: Session) -> SessionModel:
+    """Convert a domain Session into a persisted ORM model."""
+    return SessionModel(
+        token_hash=session.token_hash.value,
+        user_id=session.user_id.value,
+        issued_at=session.issued_at,
+        last_used_at=session.last_used_at,
+    )
 
 
 def _model_to_domain(model: UserModel) -> User:

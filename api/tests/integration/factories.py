@@ -3,19 +3,23 @@
 from __future__ import annotations
 
 import base64
+import hashlib
+import secrets
+from datetime import UTC, datetime
 from typing import Any, TypeGuard
 from uuid import UUID
 
 from polyfactory.factories import BaseFactory, DataclassFactory
 from polyfactory.field_meta import FieldMeta
 
-from babylon.auth.domain.entities import User
+from babylon.auth.domain.entities import Session, User
 from babylon.auth.domain.value_objects import (
     AggregateVersion,
     AuthenticationKey,
     AuthenticationVerifier,
     KdfConfiguration,
     MasterPasswordSalt,
+    SessionTokenHash,
     UserId,
     UsernameIndex,
 )
@@ -148,6 +152,39 @@ class UserFactory(BaseFactory[User]):
         if authentication_key is not None:
             kwargs["authentication_verifier"] = derive_test_verifier(authentication_key)
         return super().build(**kwargs)
+
+
+class SessionFactory:
+    """Build Session entities for integration tests.
+
+    Every session gets a random token hash, so sessions built without an explicit
+    one never collide.
+    """
+
+    DEFAULT_ISSUED_AT = datetime(2026, 1, 1, 12, 0, tzinfo=UTC)
+
+    @classmethod
+    def build(
+        cls,
+        *,
+        user_id: UserId,
+        token_hash: SessionTokenHash | None = None,
+        issued_at: datetime = DEFAULT_ISSUED_AT,
+        last_used_at: datetime | None = None,
+    ) -> Session:
+        """Build a session of the user, last used at its issue unless told otherwise."""
+        return Session(
+            token_hash=token_hash or cls.build_token_hash(),
+            user_id=user_id,
+            issued_at=issued_at,
+            last_used_at=issued_at if last_used_at is None else last_used_at,
+        )
+
+    @staticmethod
+    def build_token_hash() -> SessionTokenHash:
+        """Build a random valid token hash."""
+        digest = hashlib.sha256(secrets.token_bytes(32)).digest()
+        return SessionTokenHash(base64.b64encode(digest).decode())
 
 
 def sensitive_values(user: User) -> tuple[str, ...]:

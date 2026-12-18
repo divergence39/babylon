@@ -3,6 +3,7 @@
 import base64
 import hashlib
 import types
+from datetime import datetime
 from uuid import UUID
 
 from babylon.auth.application.ports import (
@@ -10,17 +11,19 @@ from babylon.auth.application.ports import (
     IFallbackSaltGenerator,
     IUsernameIndexer,
 )
-from babylon.auth.domain.entities import User
+from babylon.auth.domain.entities import Session, User
 from babylon.auth.domain.exceptions import (
     UserAlreadyExistsError,
     UserConcurrencyError,
 )
+from babylon.auth.domain.ports.session_repository import ISessionRepository
 from babylon.auth.domain.ports.unit_of_work import IUnitOfWork
 from babylon.auth.domain.ports.user_repository import IUserRepository
 from babylon.auth.domain.value_objects import (
     AuthenticationKey,
     AuthenticationVerifier,
     MasterPasswordSalt,
+    SessionTokenHash,
     UserId,
     UsernameHash,
     UsernameIndex,
@@ -83,15 +86,64 @@ class FakeUserRepository(IUserRepository):
         return None
 
 
+def _copy_session(session: Session) -> Session:
+    """Rebuild a session from its state, detached from the original."""
+    return Session(
+        token_hash=session.token_hash,
+        user_id=session.user_id,
+        issued_at=session.issued_at,
+        last_used_at=session.last_used_at,
+    )
+
+
+class FakeSessionRepository(ISessionRepository):
+    def __init__(self) -> None:
+        self._sessions: dict[SessionTokenHash, Session] = {}
+
+    async def add(self, session: Session) -> None:
+        self._sessions[session.token_hash] = _copy_session(session)
+
+    async def find_by_token_hash(self, token_hash: SessionTokenHash) -> Session | None:
+        session = self._sessions.get(token_hash)
+        return None if session is None else _copy_session(session)
+
+    async def record_use(self, session: Session) -> None:
+        stored = self._sessions.get(session.token_hash)
+        if stored is not None and session.last_used_at > stored.last_used_at:
+            self._sessions[session.token_hash] = _copy_session(session)
+
+    async def delete(self, token_hash: SessionTokenHash) -> None:
+        self._sessions.pop(token_hash, None)
+
+    async def delete_all_of_user(self, user_id: UserId) -> None:
+        self._sessions = {
+            token_hash: session
+            for token_hash, session in self._sessions.items()
+            if session.user_id != user_id
+        }
+
+    async def delete_expired(self, now: datetime) -> None:
+        self._sessions = {
+            token_hash: session
+            for token_hash, session in self._sessions.items()
+            if not session.is_expired(now)
+        }
+
+
 class FakeUnitOfWork(IUnitOfWork):
     def __init__(self) -> None:
         self._users = FakeUserRepository()
+        self._sessions = FakeSessionRepository()
         self.committed = False
         self.rolled_back = False
 
     @property
     def users(self) -> FakeUserRepository:
         return self._users
+
+    @property
+    def sessions(self) -> FakeSessionRepository:
+        return self._sessions
 
     async def __aenter__(self) -> FakeUnitOfWork:
         self.committed = False
