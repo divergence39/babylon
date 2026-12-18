@@ -242,12 +242,12 @@ class _SettableClock(IClock):
 
 @pytest.fixture
 def clock() -> _SettableClock:
-    """Provide the settable clock the API reads, set to a fixed instant.
+    """Provide the settable clock the API reads, starting at the current instant.
 
-    A test that logs in through the API must request it before
-    ``authenticated_user``, so that the session is issued at the clock's time.
+    Starting at the real time keeps tests that seed sessions relative to it valid;
+    a test that needs another instant sets it explicitly.
     """
-    settable_clock = _SettableClock(datetime(2026, 6, 1, 12, 0, tzinfo=UTC))
+    settable_clock = _SettableClock(datetime.now(UTC))
     app.dependency_overrides[get_clock] = lambda: settable_clock
     return settable_clock
 
@@ -967,8 +967,14 @@ def _hash_of(token: str) -> str:
 async def authenticated_user(
     client: AsyncClient,
     create_registered_user: Callable[..., Awaitable[User]],
+    clock: _SettableClock,  # noqa: ARG001
 ) -> AuthenticatedUser:
-    """Provide a registered user who logged in through the real endpoint."""
+    """Provide a registered user who logged in through the real endpoint.
+
+    It requests the clock only to install it first, so that the login is always
+    stamped by the clock the test controls, whatever the order of the test's
+    parameters.
+    """
     user = await create_registered_user()
     login = await _post_login(
         client, EXISTING_USER_LOOKUP_VALUE, DEFAULT_AUTHENTICATION_KEY
@@ -1351,7 +1357,7 @@ class TestRotateCredentials:
         assert response.status_code == HTTPStatus.UNAUTHORIZED
         assert response.json()["code"] == "INVALID_CREDENTIALS"
 
-    async def test_a_rotation_that_also_records_a_use_succeeds_and_revokes_every_session(  # noqa: E501
+    async def test_a_rotation_recording_a_use_revokes_every_session(
         self,
         client: AsyncClient,
         db_session: AsyncSession,
