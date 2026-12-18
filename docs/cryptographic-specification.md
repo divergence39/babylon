@@ -1,7 +1,7 @@
 # Babylon Cryptographic Specification
 
-**Version:** 1
-**Decisions:** ADR-001 (zero knowledge), ADR-006 (key splitting), ADR-009 (keyed blind index), ADR-010 (peppered verifier)
+**Version:** 2
+**Decisions:** ADR-001 (zero knowledge), ADR-006 (key splitting), ADR-009 (keyed blind index), ADR-010 (peppered verifier), ADR-011 (session tokens)
 
 This document is the Cryptographic Specification registry announced by ADR-006. The ADRs record *why* a decision was taken. This document records *exactly what* the client and the server compute: algorithms, parameters, encodings, and what crosses the network or is stored. Any change to it bumps the version and needs an ADR.
 
@@ -22,6 +22,8 @@ username ─normalize─ SHA-256 ─► lookup value ─────────
 master password ─normalize─┐
                            ├─ Argon2id ─► Master Key ─┬─ HKDF ─► Encryption Key      (never leaves the client)
 kdf_salt + parameters ─────┘                          └─ HKDF ─► Authentication Key ─► HMAC(auth_pepper) ─► verifier (stored)
+
+session token (client memory only) ◄──────────────── random 32 bytes, at login ─► SHA-256 ─► session token hash (stored)
 ```
 
 | Value | Produced by | Crosses the network | Stored by the server |
@@ -35,6 +37,8 @@ kdf_salt + parameters ─────┘                          └─ HKDF �
 | Encryption Key | client | no | no |
 | Authentication Key | client | yes | no |
 | Verifier | server | no | yes |
+| Session token | server, at login | yes | no |
+| Session token hash | server | no | yes |
 | `username_pepper`, `auth_pepper`, `fallback_salt_key` | operator | no | server environment only, never in the database |
 
 Every request travels over TLS.
@@ -136,6 +140,36 @@ together with the default KDF parameters of §4.2. The decoy is stable for the s
 
 Responses for unknown and existing users have the same shape, and the server does comparable work for both: it computes the index, and at login the verifier, whether or not the account exists. Strict constant-time responses are not required (ADR-009).
 
+### 5.3 Sessions
+
+```
+session token      = 32 random bytes
+session token hash = SHA-256("babylon/session-token/v1" || 0x00 || session token)
+```
+
+**Issuance.** On a successful login the server generates the session token, stores its hash with the user id, the login time and the time of last use, and returns the token Base64-encoded in the API field `session_token`. The token itself is never stored or logged. It has 256 bits of entropy, so its hash needs no pepper: a database dump yields hashes from which no token can be recovered or guessed (ADR-011).
+
+**Transport.** The client sends the token in the `Authorization` header with the `Bearer` scheme (RFC 6750) on every authenticated request. It keeps the token in memory only, never in persistent browser storage or a cookie, and discards it on logout, on page reload or close, and when a request is rejected with 401.
+
+**Verification.** The server decodes the presented token, rejecting anything that is not the canonical Base64 encoding of 32 bytes, computes its hash and looks up the session by that hash. Looking up by hash needs no constant-time comparison: the caller does not choose the hash the server searches for, and cannot learn anything about other tokens from the time the lookup takes.
+
+**Lifetime.** A session is valid while both hold:
+
+| Limit | Value | Measured from |
+|---|---|---|
+| Idle timeout | 15 minutes | last use |
+| Absolute lifetime | 4 hours | login |
+
+Each accepted request records a use. To avoid a database write on every request, the server records a use at most once per minute, so a session may expire up to one minute before 15 minutes of real inactivity.
+
+**Rejection.** A missing header, another scheme, a malformed token, an unknown hash and an expired session all fail with the same error and HTTP status 401, with a `WWW-Authenticate: Bearer` header. The response does not reveal which check failed.
+
+**Revocation.**
+- Logout deletes the session of the presented token. Other sessions of the user are not affected.
+- Credential rotation deletes every session of the user, the current one included, in the same transaction that replaces the verifier.
+
+**Cleanup.** After committing a new session, the login deletes every expired session of every user, in its own transaction. Expired sessions are rejected whether or not they have been deleted, so a failed cleanup is logged and does not fail the login.
+
 ## 6. Server secrets
 
 | Secret | Environment variable | Used in | Requirement |
@@ -152,21 +186,25 @@ This version does not support rotating them:
 - rotating `username_pepper` or `auth_pepper` invalidates every stored index or verifier;
 - rotating `fallback_salt_key` changes every decoy and reveals which usernames have no account.
 
+Sessions (§5.3) need no server secret: their security rests on the randomness of the token.
+
 ## 7. Protocol flows
 
 | Flow | Client sends | Server |
 |---|---|---|
 | Registration | lookup value, `kdf_salt`, KDF parameters, Authentication Key (`authentication_key`) | computes index and verifier, stores them with the salt and parameters |
 | Login options | lookup value | computes the index; returns the stored salt and parameters, or the §5.2 decoy |
-| Login | lookup value, Authentication Key (`authentication_key`) | computes index and verifier, looks up the user, compares in constant time |
-| Credential rotation | user id (returned by login), current Authentication Key (`current_authentication_key`), new `kdf_salt`, new KDF parameters, new Authentication Key (`new_authentication_key`) | computes both verifiers, looks up the user by id, verifies the current key as in login, then replaces salt, parameters and verifier; the username index does not change |
+| Login | lookup value, Authentication Key (`authentication_key`) | computes index and verifier, looks up the user, compares in constant time; on success opens a session and returns its token (`session_token`), then deletes expired sessions (§5.3) |
+| Credential rotation | session token (`Authorization: Bearer`), current Authentication Key (`current_authentication_key`), new `kdf_salt`, new KDF parameters, new Authentication Key (`new_authentication_key`) | verifies the session and takes the user from it, computes both verifiers, verifies the current key as in login, then replaces salt, parameters and verifier and deletes every session of the user, in one transaction; the username index does not change. The client logs in again with the new credentials |
+| Logout | session token (`Authorization: Bearer`) | verifies the session and deletes it |
 
 ## 8. Security properties
 
 | Attacker holds | Outcome |
 |---|---|
-| Database dump | No username can be recovered or tested. No stored value can be replayed to log in. No master password guess can be checked, because the verifier needs `auth_pepper`. |
+| Database dump | No username can be recovered or tested. No stored value can be replayed to log in or to use a session. No master password guess can be checked, because the verifier needs `auth_pepper`. |
 | Database dump and server secrets | Usernames can be tested with a dictionary. Each master password guess costs one full Argon2id run with the user's salt and parameters. Vaults stay encrypted. |
 | Running server | Sees the lookup values and Authentication Keys of users who log in, so it can impersonate them toward the API and test master password guesses offline against an observed key, at one Argon2id run per guess with parameters the client accepted (§4.2). It cannot decrypt a vault without guessing the master password, provided the client code is not delivered by the compromised server. |
 | Broken TLS on a request | Same as a running server, limited to the observed requests. |
+| A session token (from client memory or an observed request) | Acts as the user toward the API until the session expires (§5.3: at most 15 minutes after the last use and 4 hours after login) or is revoked by logout or credential rotation. Cannot rotate the credentials without the current Authentication Key, cannot decrypt a vault and cannot test master password guesses. |
 | Access to the API only | Login options and login do not reveal whether an account exists (§5.2). Registration does, so enumeration through it is limited only by rate limiting (ADR-009). |
