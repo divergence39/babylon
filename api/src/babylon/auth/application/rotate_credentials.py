@@ -16,7 +16,12 @@ from babylon.auth.domain.value_objects import (
 
 @dataclass(frozen=True)
 class RotateCredentialsCommandDTO:
-    """Input Data Transfer Object for rotating user credentials."""
+    """Input Data Transfer Object for rotating user credentials.
+
+    Attributes:
+        user_id: The user whose credentials rotate. It comes from the
+            authenticated session, never from the client's request body.
+    """
 
     user_id: UUID
     current_authentication_key: str = field(repr=False)
@@ -28,7 +33,11 @@ class RotateCredentialsCommandDTO:
 
 
 class RotateCredentials:
-    """Use case for rotating user credentials."""
+    """Use case for rotating user credentials.
+
+    Every session of the user is revoked with the rotation, the one that
+    requested it included (cryptographic specification, section 7).
+    """
 
     def __init__(
         self, uow: IUnitOfWork, verifier_deriver: IAuthenticationVerifierDeriver
@@ -39,8 +48,8 @@ class RotateCredentials:
     async def __call__(self, dto: RotateCredentialsCommandDTO) -> None:
         """Rotate user credentials based on provided information."""
         # Every value object that can reject client input is built before the
-        # lookup: a validation error raised afterwards would reveal that the
-        # user exists.
+        # lookup, so that the work does not depend on what the store holds. The
+        # user id is trusted here: it comes from the session, not from the client.
         user_id = UserId(dto.user_id)
         current_key = AuthenticationKey(dto.current_authentication_key)
         new_salt = MasterPasswordSalt(dto.new_salt)
@@ -64,4 +73,13 @@ class RotateCredentials:
             user.rotate_credentials(current_verifier, new_salt, new_verifier, new_kdf)
 
             await uow.users.update(user)
+            # Revoked in the same transaction as the update: a failed rotation
+            # (wrong current key, version conflict) raises before this point and
+            # keeps every session. A committed one leaves no old session alive
+            # because of two things together: this single transaction, and the
+            # share lock that a login holds on the user row until it commits (see
+            # IUserRepository.find_by_username_index_for_login), which makes the
+            # update above wait for any login in flight, so that this deletion
+            # also sees the session that login opened.
+            await uow.sessions.delete_all_of_user(user_id)
             await uow.commit()

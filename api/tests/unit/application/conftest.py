@@ -16,6 +16,8 @@ from babylon.auth.domain.value_objects import (
 
 from .fakes import (
     FakeAuthenticationVerifierDeriver,
+    FakeClock,
+    FakeSessionTokenService,
     FakeUnitOfWork,
     FakeUsernameIndexer,
     StubFallbackSaltGenerator,
@@ -56,6 +58,16 @@ def verifier_deriver() -> FakeAuthenticationVerifierDeriver:
 @pytest.fixture
 def username_indexer() -> FakeUsernameIndexer:
     return FakeUsernameIndexer()
+
+
+@pytest.fixture
+def session_token_service() -> FakeSessionTokenService:
+    return FakeSessionTokenService()
+
+
+@pytest.fixture
+def clock() -> FakeClock:
+    return FakeClock()
 
 
 @pytest.fixture

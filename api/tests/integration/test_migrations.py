@@ -73,6 +73,7 @@ def _run_sql(database_url: str, sql: str) -> list[Any]:
 
 _VERIFIER_REVISION = "0002_authentication_verifier"
 _BLIND_INDEX_REVISION = "0003_username_blind_index"
+_SESSIONS_REVISION = "0004_sessions_table"
 
 # A placeholder per column type, so a row can be inserted whatever the schema
 # of the revision under test looks like.
@@ -126,6 +127,14 @@ def _user_columns(database_url: str) -> list[Any]:
 
 def _columns_named(database_url: str, *names: str) -> list[Any]:
     return [column for column in _user_columns(database_url) if column[0] in names]
+
+
+def _table_exists(database_url: str, table_name: str) -> bool:
+    query = (
+        "SELECT 1 FROM information_schema.tables "  # noqa: S608
+        f"WHERE table_name = '{table_name}'"
+    )
+    return bool(_run_sql(database_url, query))
 
 
 @pytest.fixture
@@ -209,3 +218,45 @@ def test_blind_index_migration_downgrade_resets_users_and_restores_the_unkeyed_h
     assert _columns_named(test_database_url, "username", "username_index") == [
         ("username", 44, "NO")
     ]
+
+
+@pytest.mark.usefixtures("restored_to_head")
+def test_sessions_migration_creates_the_sessions_table(
+    alembic_config: Config, test_database_url: str
+) -> None:
+    """ADR-011: sessions are persisted server-side, keyed by their token hash."""
+    command.downgrade(
+        alembic_config, _revision_before(alembic_config, _SESSIONS_REVISION)
+    )
+    assert not _table_exists(test_database_url, "sessions")
+
+    command.upgrade(alembic_config, _SESSIONS_REVISION)
+
+    assert _run_sql(
+        test_database_url,
+        "SELECT column_name, character_maximum_length, is_nullable "
+        "FROM information_schema.columns WHERE table_name = 'sessions' "
+        "ORDER BY column_name",
+    ) == [
+        ("issued_at", None, "NO"),
+        ("last_used_at", None, "NO"),
+        ("token_hash", 44, "NO"),
+        ("user_id", None, "NO"),
+    ]
+    assert _run_sql(
+        test_database_url,
+        "SELECT indexname FROM pg_indexes WHERE tablename = 'sessions' "
+        "ORDER BY indexname",
+    ) == [("ix_sessions_user_id",), ("pk_sessions",)]
+
+
+@pytest.mark.usefixtures("restored_to_head")
+def test_sessions_migration_downgrade_drops_the_sessions_table(
+    alembic_config: Config, test_database_url: str
+) -> None:
+    """Sessions are disposable, so the downgrade only drops the table."""
+    command.downgrade(
+        alembic_config, _revision_before(alembic_config, _SESSIONS_REVISION)
+    )
+
+    assert not _table_exists(test_database_url, "sessions")

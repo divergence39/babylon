@@ -1,0 +1,75 @@
+"""Session repository port definitions."""
+
+from abc import ABC, abstractmethod
+from datetime import datetime
+
+from babylon.auth.domain.entities import Session
+from babylon.auth.domain.value_objects import SessionTokenHash, UserId
+
+
+class ISessionRepository(ABC):
+    """Mapping between the domain Session entity and persistent storage."""
+
+    @abstractmethod
+    async def add(self, session: Session) -> None:
+        """Add a new session to the repository.
+
+        Args:
+            session (Session): The session to add.
+        """
+        pass
+
+    @abstractmethod
+    async def find_by_token_hash(self, token_hash: SessionTokenHash) -> Session | None:
+        """Find a single session by the hash of its token.
+
+        Expired sessions are returned as stored: deciding whether a session may
+        still authenticate requests is up to the caller.
+
+        Args:
+            token_hash (SessionTokenHash): The hash of the session token.
+
+        Returns:
+            Session | None: The session if found, None otherwise.
+        """
+        pass
+
+    @abstractmethod
+    async def record_use(self, session: Session) -> None:
+        """Persist the last use time of a session.
+
+        The stored time never moves backwards: concurrent writes keep the latest
+        time, whatever their order. A session that no longer exists, for
+        instance because it was revoked concurrently, is ignored.
+
+        Args:
+            session (Session): The session carrying the last use time to store.
+        """
+        pass
+
+    @abstractmethod
+    async def delete(self, token_hash: SessionTokenHash) -> None:
+        """Delete a single session. Deleting an unknown session is not an error.
+
+        Args:
+            token_hash (SessionTokenHash): The hash of the session token.
+        """
+        pass
+
+    @abstractmethod
+    async def delete_all_of_user(self, user_id: UserId) -> None:
+        """Delete every session of a user, for instance at credential rotation.
+
+        Args:
+            user_id (UserId): The user whose sessions are revoked.
+        """
+        pass
+
+    @abstractmethod
+    async def delete_expired(self, now: datetime) -> None:
+        """Delete every session that is expired at the given time.
+
+        Args:
+            now (datetime): The current time (timezone-aware).
+        """
+        pass

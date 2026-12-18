@@ -110,9 +110,11 @@ class RegisterUserResponse(BaseModel):
 
 
 class RotateCredentialsRequest(BaseModel):
-    """Request schema for credential rotations."""
+    """Request schema for credential rotations.
 
-    user_id: Annotated[UUID, Field(description="Unique identifier for the user.")]
+    The user is the owner of the session that authenticates the request, so the
+    body carries no user identifier.
+    """
 
     current_authentication_key: Annotated[
         str,
@@ -197,6 +199,10 @@ class LoginRequest(BaseModel):
 class LoginResponse(BaseModel):
     """Response schema for user login."""
 
-    user_id: Annotated[
-        UUID, Field(description="Unique identifier for the authenticated user")
+    session_token: Annotated[
+        str,
+        Field(
+            description="Opaque bearer token that authenticates the following requests",
+            repr=False,
+        ),
     ]

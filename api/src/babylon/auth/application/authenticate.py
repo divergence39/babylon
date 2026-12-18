@@ -1,12 +1,14 @@
 """AuthenticateUser Use Case."""
 
 from dataclasses import dataclass, field
-from uuid import UUID
 
 from babylon.auth.application.ports import (
     IAuthenticationVerifierDeriver,
+    IClock,
+    ISessionTokenService,
     IUsernameIndexer,
 )
+from babylon.auth.domain.entities import Session
 from babylon.auth.domain.exceptions import InvalidCredentialsError
 from babylon.auth.domain.ports import IUnitOfWork
 from babylon.auth.domain.value_objects import AuthenticationKey, UsernameHash
@@ -24,7 +26,7 @@ class AuthenticateUserQueryDTO:
 class AuthenticateUserResponseDTO:
     """Output Data Transfer Object for authenticating a user."""
 
-    user_id: UUID
+    session_token: str = field(repr=False)
 
 
 class AuthenticateUser:
@@ -35,15 +37,19 @@ class AuthenticateUser:
         uow: IUnitOfWork,
         verifier_deriver: IAuthenticationVerifierDeriver,
         username_indexer: IUsernameIndexer,
+        session_tokens: ISessionTokenService,
+        clock: IClock,
     ):
         self._uow = uow
         self._verifier_deriver = verifier_deriver
         self._username_indexer = username_indexer
+        self._session_tokens = session_tokens
+        self._clock = clock
 
     async def __call__(
         self, dto: AuthenticateUserQueryDTO
     ) -> AuthenticateUserResponseDTO:
-        """Authenticate a user based on provided credentials."""
+        """Authenticate a user and open a session for them."""
         # Every value object that can reject client input is built before the
         # lookup: a validation error raised afterwards would reveal that the
         # username exists. The verifier and the index are derived before the lookup
@@ -55,9 +61,21 @@ class AuthenticateUser:
         username_index = self._username_indexer.compute_index(username_hash)
 
         async with self._uow as uow:
-            user = await uow.users.find_by_username_index(username_index)
+            user = await uow.users.find_by_username_index_for_login(username_index)
 
             if user is None or user.authentication_verifier != provided_verifier:
                 raise InvalidCredentialsError()
 
-            return AuthenticateUserResponseDTO(user_id=user.id.value)
+            token = self._session_tokens.generate_token()
+            now = self._clock.now()
+            await uow.sessions.add(
+                Session(
+                    token_hash=self._session_tokens.hash_token(token),
+                    user_id=user.id,
+                    issued_at=now,
+                    last_used_at=now,
+                )
+            )
+            await uow.commit()
+
+            return AuthenticateUserResponseDTO(session_token=token.value)
