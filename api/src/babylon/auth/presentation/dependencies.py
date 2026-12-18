@@ -3,8 +3,14 @@
 from typing import Annotated
 
 from fastapi import Depends, Request
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
 from babylon.auth.application.authenticate import AuthenticateUser
+from babylon.auth.application.authenticate_session import (
+    AuthenticatedSessionDTO,
+    AuthenticateSession,
+    AuthenticateSessionQueryDTO,
+)
 from babylon.auth.application.delete_expired_sessions import DeleteExpiredSessions
 from babylon.auth.application.get_login_options import GetLoginOptions
 from babylon.auth.application.register import RegisterUser
@@ -24,6 +30,12 @@ from babylon.auth.infrastructure.crypto.sha256_session_token_service import (
 from babylon.auth.infrastructure.database.uow import SqlAlchemyUnitOfWork
 from babylon.auth.infrastructure.system_clock import SystemClock
 from babylon.shared.infrastructure.config import Settings
+
+# auto_error is off so that a missing header, an empty value and a scheme other
+# than Bearer all reach the use case as "no token" and get the same 401 as any
+# other invalid session. The scheme check is case-insensitive (RFC 9110 section
+# 11.1).
+_bearer = HTTPBearer(auto_error=False)
 
 
 def get_fallback_salt_generator(request: Request) -> HmacFallbackSaltGenerator:
@@ -112,6 +124,35 @@ def get_delete_expired_sessions_use_case(
 ) -> DeleteExpiredSessions:
     """Dependency injection for the DeleteExpiredSessions use case."""
     return DeleteExpiredSessions(uow=uow, clock=clock)
+
+
+def get_authenticate_session_use_case(
+    uow: Annotated[SqlAlchemyUnitOfWork, Depends(get_uow)],
+    session_tokens: Annotated[
+        Sha256SessionTokenService, Depends(get_session_token_service)
+    ],
+    clock: Annotated[SystemClock, Depends(get_clock)],
+) -> AuthenticateSession:
+    """Dependency injection for the AuthenticateSession use case."""
+    return AuthenticateSession(uow=uow, session_tokens=session_tokens, clock=clock)
+
+
+async def get_authenticated_session(
+    credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(_bearer)],
+    use_case: Annotated[
+        AuthenticateSession, Depends(get_authenticate_session_use_case)
+    ],
+) -> AuthenticatedSessionDTO:
+    """Dependency that authenticates a request by its bearer session token.
+
+    Raises:
+        InvalidSessionError: If the request carries no valid session.
+    """
+    return await use_case(
+        AuthenticateSessionQueryDTO(
+            session_token=credentials.credentials if credentials else None
+        )
+    )
 
 
 def get_register_user_use_case(

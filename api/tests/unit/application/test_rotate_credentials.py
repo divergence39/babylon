@@ -9,11 +9,15 @@ from babylon.auth.application.rotate_credentials import (
     RotateCredentials,
     RotateCredentialsCommandDTO,
 )
+from babylon.auth.domain.entities import Session, User
 from babylon.auth.domain.exceptions import (
     AuthenticationKeyValidationError,
     InvalidCredentialsError,
+    UserConcurrencyError,
 )
-from babylon.auth.domain.value_objects import AuthenticationKey
+from babylon.auth.domain.value_objects import AuthenticationKey, UserId
+
+from .fakes import FakeUnitOfWork
 
 USERNAME_HASH = "MpY6dddb+ipakoYR7mxT69OdERLt+aocCgrztICn9X8="
 NEW_AUTHENTICATION_KEY = base64.b64encode(b"N" * 32).decode()
@@ -40,6 +44,29 @@ async def existing_user(uow, user_factory):
     user = user_factory(USERNAME_HASH)
     await uow.users.add(user)
     return user
+
+
+@pytest.fixture
+def open_session(uow, clock, session_token_service):
+    """Store a session of the given user and return it."""
+
+    async def _open(user_id: UserId) -> Session:
+        session = Session(
+            token_hash=session_token_service.hash_token(
+                session_token_service.generate_token()
+            ),
+            user_id=user_id,
+            issued_at=clock.now(),
+            last_used_at=clock.now(),
+        )
+        await uow.sessions.add(session)
+        return session
+
+    return _open
+
+
+async def _is_stored(uow: FakeUnitOfWork, session: Session) -> bool:
+    return await uow.sessions.find_by_token_hash(session.token_hash) is not None
 
 
 class TestRotateCredentials:
@@ -134,3 +161,96 @@ class TestRotateCredentials:
             await use_case(command)
 
         assert not uow.rolled_back
+
+
+class TestSessionRevocation:
+    """Specification section 7: rotating credentials revokes every session."""
+
+    async def test_every_session_of_the_user_is_revoked(
+        self, uow, verifier_deriver, existing_user, authentication_key, open_session
+    ):
+        sessions = [
+            await open_session(existing_user.id),
+            await open_session(existing_user.id),
+        ]
+        use_case = RotateCredentials(uow, verifier_deriver)
+
+        await use_case(_command(existing_user.id.value, authentication_key))
+
+        for session in sessions:
+            assert not await _is_stored(uow, session)
+
+    async def test_the_sessions_of_other_users_are_kept(
+        self, uow, verifier_deriver, existing_user, authentication_key, open_session
+    ):
+        other_session = await open_session(UserId(uuid.uuid7()))
+        use_case = RotateCredentials(uow, verifier_deriver)
+
+        await use_case(_command(existing_user.id.value, authentication_key))
+
+        assert await _is_stored(uow, other_session)
+
+    async def test_the_revocation_is_committed_with_the_new_credentials(
+        self, uow, verifier_deriver, existing_user, authentication_key, open_session
+    ):
+        await open_session(existing_user.id)
+        committed_states: list[bool] = []
+        original_delete = uow.sessions.delete_all_of_user
+
+        async def delete_and_record(user_id: UserId) -> None:
+            await original_delete(user_id)
+            committed_states.append(uow.committed)
+
+        uow.sessions.delete_all_of_user = delete_and_record
+        use_case = RotateCredentials(uow, verifier_deriver)
+
+        await use_case(_command(existing_user.id.value, authentication_key))
+
+        # Deleted before the commit, so both changes share one transaction.
+        assert committed_states == [False]
+        assert uow.committed
+
+    async def test_a_wrong_current_key_revokes_no_session(
+        self,
+        uow,
+        verifier_deriver,
+        existing_user,
+        other_authentication_key,
+        open_session,
+    ):
+        session = await open_session(existing_user.id)
+        use_case = RotateCredentials(uow, verifier_deriver)
+
+        with pytest.raises(InvalidCredentialsError):
+            await use_case(_command(existing_user.id.value, other_authentication_key))
+
+        assert await _is_stored(uow, session)
+        assert not uow.committed
+
+    async def test_a_version_conflict_revokes_no_session(
+        self, uow, verifier_deriver, existing_user, authentication_key, open_session
+    ):
+        session = await open_session(existing_user.id)
+        original_find_by_id = uow.users.find_by_id
+
+        async def find_then_lose_the_race(user_id: UserId) -> User | None:
+            user: User | None = await original_find_by_id(user_id)
+            # Another request rotates the same user between the read and the update.
+            competing = await original_find_by_id(user_id)
+            competing.rotate_credentials(
+                existing_user.authentication_verifier,
+                existing_user.salt,
+                existing_user.authentication_verifier,
+                existing_user.kdf_configuration,
+            )
+            await uow.users.update(competing)
+            return user
+
+        uow.users.find_by_id = find_then_lose_the_race
+        use_case = RotateCredentials(uow, verifier_deriver)
+
+        with pytest.raises(UserConcurrencyError):
+            await use_case(_command(existing_user.id.value, authentication_key))
+
+        assert await _is_stored(uow, session)
+        assert not uow.committed

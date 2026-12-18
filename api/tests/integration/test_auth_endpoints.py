@@ -3,8 +3,8 @@ import logging
 from collections.abc import AsyncGenerator, Awaitable, Callable
 from datetime import UTC, datetime, timedelta
 from http import HTTPStatus
-from typing import Any, cast
-from uuid import UUID, uuid7
+from typing import Any, NamedTuple, cast
+from uuid import UUID
 
 import pytest
 from httpx import ASGITransport, AsyncClient, Response
@@ -12,6 +12,7 @@ from sqlalchemy import select, update
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
+from babylon.auth.application.ports import IClock
 from babylon.auth.domain.entities import User
 from babylon.auth.domain.value_objects import (
     AuthenticationKey,
@@ -37,18 +38,19 @@ from babylon.auth.infrastructure.database.repositories import SqlAlchemyUserRepo
 from babylon.auth.infrastructure.database.uow import SqlAlchemyUnitOfWork
 from babylon.auth.presentation.dependencies import (
     get_authentication_verifier_deriver,
+    get_clock,
     get_delete_expired_sessions_use_case,
     get_fallback_salt_generator,
     get_uow,
     get_username_indexer,
 )
+from babylon.auth.presentation.error_details import AUTH_ERROR_DETAILS
 from babylon.auth.presentation.schemas import (
     LoginOptionsRequest,
     LoginOptionsResponse,
     LoginRequest,
     LoginResponse,
     RegisterUserRequest,
-    RotateCredentialsRequest,
 )
 from babylon.main import app
 from babylon.shared.infrastructure.database.exceptions import DatabaseUnavailableError
@@ -252,7 +254,6 @@ def _valid_register_payload(**overrides: Any) -> dict[str, Any]:
 def _valid_rotate_payload(**overrides: Any) -> dict[str, Any]:
     """Provide a valid payload for rotating user credentials."""
     return {
-        "user_id": str(uuid7()),
         "current_authentication_key": DEFAULT_AUTHENTICATION_KEY,
         "new_authentication_key": NEW_AUTHENTICATION_KEY,
         "new_salt": NEW_SALT,
@@ -440,6 +441,7 @@ class TestLogin:
 
         assert response.status_code == HTTPStatus.UNAUTHORIZED
         assert response.json()["code"] == "INVALID_CREDENTIALS"
+        assert response.headers["WWW-Authenticate"] == "Bearer"
 
     async def test_login_with_nonexistent_user(
         self,
@@ -902,130 +904,382 @@ class TestRegisterUser:
         assert response.json()["code"] == "VALIDATION_ERROR"
 
 
+OTHER_USER_ID = "018e6c4e-5e13-7fa3-aecd-8c4cc87ed166"
+# Well-formed Base64 of 32 bytes whose last character has the unused bits set.
+NON_CANONICAL_SESSION_TOKEN = "A" * 42 + "B="
+WRONG_SCHEME_HEADER = {"Authorization": "Basic dXNlcjpwYXNz"}
+
+
+class AuthenticatedUser(NamedTuple):
+    """A registered user with an open session, as a client that logged in."""
+
+    user: User
+    token: str
+    headers: dict[str, str]
+
+
+class _SettableClock(IClock):
+    """Clock whose time the test sets, to cross the session thresholds exactly."""
+
+    def __init__(self, now: datetime) -> None:
+        self._now = now
+
+    def now(self) -> datetime:
+        return self._now
+
+    def set(self, now: datetime) -> None:
+        self._now = now
+
+
+def _bearer(token: str) -> dict[str, str]:
+    return {"Authorization": f"Bearer {token}"}
+
+
+def _hash_of(token: str) -> str:
+    return Sha256SessionTokenService().hash_token(SessionToken(token)).value
+
+
+@pytest.fixture
+async def authenticated_user(
+    client: AsyncClient,
+    create_registered_user: Callable[..., Awaitable[User]],
+) -> AuthenticatedUser:
+    """Provide a registered user who logged in through the real endpoint."""
+    user = await create_registered_user()
+    login = await _post_login(
+        client, EXISTING_USER_LOOKUP_VALUE, DEFAULT_AUTHENTICATION_KEY
+    )
+    token = login.json()["session_token"]
+    return AuthenticatedUser(user=user, token=token, headers=_bearer(token))
+
+
+async def _put_rotation(
+    client: AsyncClient, headers: dict[str, str], **overrides: Any
+) -> Response:
+    return await client.put(
+        "/users/me/credentials",
+        json=_valid_rotate_payload(**overrides),
+        headers=headers,
+    )
+
+
+async def _seed_session(
+    uow: SqlAlchemyUnitOfWork,
+    user: User,
+    *,
+    issued_at: datetime,
+    last_used_at: datetime | None = None,
+) -> str:
+    """Store a session of the user and return the token that opens it."""
+    service = Sha256SessionTokenService()
+    token = service.generate_token()
+    session = SessionFactory.build(
+        user_id=user.id,
+        token_hash=service.hash_token(token),
+        issued_at=issued_at,
+        last_used_at=last_used_at,
+    )
+    async with uow:
+        await uow.sessions.add(session)
+        await uow.commit()
+    return token.value
+
+
+async def _stored_token_hashes(db_session: AsyncSession) -> set[str]:
+    result = await db_session.scalars(select(SessionModel.token_hash))
+    return set(result)
+
+
+async def _stored_last_use(db_session: AsyncSession, token: str) -> datetime:
+    result = await db_session.execute(
+        select(SessionModel.last_used_at).where(
+            SessionModel.token_hash == _hash_of(token)
+        )
+    )
+    return result.scalar_one()
+
+
+_UNSTORED_SESSION_TOKEN = Sha256SessionTokenService().generate_token().value
+_REJECTED_WITHOUT_SETUP: dict[str, dict[str, str]] = {
+    "no-header": {},
+    "basic-scheme": WRONG_SCHEME_HEADER,
+    "bearer-without-value": {"Authorization": "Bearer"},
+    "bearer-with-blank-value": {"Authorization": "Bearer "},
+    "malformed-token": _bearer("not-a-token"),
+    "non-canonical-token": _bearer(NON_CANONICAL_SESSION_TOKEN),
+    "unknown-token": _bearer(_UNSTORED_SESSION_TOKEN),
+}
+# Sessions that exist but may no longer authenticate: (issued, last used) ago.
+_REJECTED_STORED_SESSIONS: dict[str, tuple[timedelta, timedelta]] = {
+    "idle-expired-session": (timedelta(hours=1), timedelta(minutes=16)),
+    "absolute-expired-session": (timedelta(hours=5), timedelta(seconds=10)),
+}
+_REJECTED_SESSION_CASES = [
+    *_REJECTED_WITHOUT_SETUP,
+    *_REJECTED_STORED_SESSIONS,
+    "revoked-session",
+]
+
+
+async def _headers_for_rejected_case(
+    case: str,
+    client: AsyncClient,
+    uow: SqlAlchemyUnitOfWork,
+    authenticated_user: AuthenticatedUser,
+) -> dict[str, str]:
+    """Build the Authorization header of a request that must be refused."""
+    if case in _REJECTED_WITHOUT_SETUP:
+        return _REJECTED_WITHOUT_SETUP[case]
+    if case in _REJECTED_STORED_SESSIONS:
+        issued_ago, last_used_ago = _REJECTED_STORED_SESSIONS[case]
+        now = datetime.now(UTC)
+        return _bearer(
+            await _seed_session(
+                uow,
+                authenticated_user.user,
+                issued_at=now - issued_ago,
+                last_used_at=now - last_used_ago,
+            )
+        )
+    # Rotating revokes the session that rotated.
+    await _put_rotation(client, authenticated_user.headers)
+    return authenticated_user.headers
+
+
 class TestRotateCredentials:
     """Integration tests for the /users/me/credentials endpoint."""
 
-    async def test_rotate_credentials_with_valid_data(
-        self,
-        client: AsyncClient,
-        create_registered_user: Callable[..., Awaitable[User]],
+    async def test_rotation_with_a_valid_session_stores_the_new_credentials(
+        self, client: AsyncClient, authenticated_user: AuthenticatedUser
     ) -> None:
-        """Test the /users/me/credentials endpoint with valid data."""
-
-        existing_user = await create_registered_user()
-
-        request_data = RotateCredentialsRequest(
-            **_valid_rotate_payload(user_id=str(existing_user.id.value))
-        )
+        payload = _valid_rotate_payload()
 
         response = await client.put(
-            "/users/me/credentials", json=request_data.model_dump(mode="json")
+            "/users/me/credentials", json=payload, headers=authenticated_user.headers
         )
 
         assert response.status_code == HTTPStatus.NO_CONTENT
         old_login = await _post_login(
-            client,
-            EXISTING_USER_LOOKUP_VALUE,
-            request_data.current_authentication_key,
+            client, EXISTING_USER_LOOKUP_VALUE, payload["current_authentication_key"]
         )
         new_login = await _post_login(
-            client, EXISTING_USER_LOOKUP_VALUE, request_data.new_authentication_key
+            client, EXISTING_USER_LOOKUP_VALUE, payload["new_authentication_key"]
         )
         assert old_login.status_code == HTTPStatus.UNAUTHORIZED
         assert new_login.status_code == HTTPStatus.OK
         assert "session_token" in new_login.json()
         options = await _post_login_options(client, EXISTING_USER_LOOKUP_VALUE)
         assert options.json() == LoginOptionsResponse(
-            salt=request_data.new_salt,
-            kdf_memory_kb=request_data.new_kdf_memory_kb,
-            kdf_iterations=request_data.new_kdf_iterations,
-            kdf_parallelism=request_data.new_kdf_parallelism,
+            salt=payload["new_salt"],
+            kdf_memory_kb=payload["new_kdf_memory_kb"],
+            kdf_iterations=payload["new_kdf_iterations"],
+            kdf_parallelism=payload["new_kdf_parallelism"],
         ).model_dump(mode="json")
 
-    async def test_rotate_credentials_accepts_the_maximum_kdf_parameters(
+    async def test_the_session_that_rotated_is_revoked(
+        self, client: AsyncClient, authenticated_user: AuthenticatedUser
+    ) -> None:
+        await _put_rotation(client, authenticated_user.headers)
+
+        response = await _put_rotation(
+            client,
+            authenticated_user.headers,
+            current_authentication_key=NEW_AUTHENTICATION_KEY,
+        )
+
+        assert response.status_code == HTTPStatus.UNAUTHORIZED
+        assert response.json()["code"] == "INVALID_SESSION"
+
+    async def test_rotation_revokes_every_session_of_the_user_and_only_theirs(
         self,
         client: AsyncClient,
+        uow: SqlAlchemyUnitOfWork,
+        db_session: AsyncSession,
+        authenticated_user: AuthenticatedUser,
         create_registered_user: Callable[..., Awaitable[User]],
     ) -> None:
-        existing_user = await create_registered_user()
-        payload = _valid_rotate_payload(
-            user_id=str(existing_user.id.value),
+        other_user = await create_registered_user(
+            user_id=OTHER_USER_ID,
+            username_index=_username_index_of(OTHER_UNKNOWN_USERNAME_HASH).value,
+        )
+        now = datetime.now(UTC)
+        other_login = await _seed_session(uow, other_user, issued_at=now)
+        for _ in range(2):
+            await _seed_session(uow, authenticated_user.user, issued_at=now)
+
+        response = await _put_rotation(client, authenticated_user.headers)
+
+        assert response.status_code == HTTPStatus.NO_CONTENT
+        assert await _stored_token_hashes(db_session) == {_hash_of(other_login)}
+
+    async def test_the_new_credentials_open_a_new_working_session(
+        self, client: AsyncClient, authenticated_user: AuthenticatedUser
+    ) -> None:
+        await _put_rotation(client, authenticated_user.headers)
+        login = await _post_login(
+            client, EXISTING_USER_LOOKUP_VALUE, NEW_AUTHENTICATION_KEY
+        )
+
+        response = await _put_rotation(
+            client,
+            _bearer(login.json()["session_token"]),
+            current_authentication_key=NEW_AUTHENTICATION_KEY,
+            new_authentication_key=OTHER_AUTHENTICATION_KEY,
+        )
+
+        assert response.status_code == HTTPStatus.NO_CONTENT
+
+    async def test_the_bearer_scheme_is_case_insensitive(
+        self, client: AsyncClient, authenticated_user: AuthenticatedUser
+    ) -> None:
+        # RFC 9110 section 11.1: authentication scheme names are case-insensitive.
+        response = await _put_rotation(
+            client, {"Authorization": f"bearer {authenticated_user.token}"}
+        )
+
+        assert response.status_code == HTTPStatus.NO_CONTENT
+
+    async def test_a_user_id_in_the_body_is_ignored(
+        self,
+        client: AsyncClient,
+        authenticated_user: AuthenticatedUser,
+        create_registered_user: Callable[..., Awaitable[User]],
+    ) -> None:
+        other_user = await create_registered_user(
+            user_id=OTHER_USER_ID,
+            username_index=_username_index_of(OTHER_UNKNOWN_USERNAME_HASH).value,
+        )
+
+        response = await _put_rotation(
+            client, authenticated_user.headers, user_id=str(other_user.id.value)
+        )
+
+        assert response.status_code == HTTPStatus.NO_CONTENT
+        own_new_login = await _post_login(
+            client, EXISTING_USER_LOOKUP_VALUE, NEW_AUTHENTICATION_KEY
+        )
+        other_login = await _post_login(
+            client, OTHER_UNKNOWN_USERNAME_HASH, DEFAULT_AUTHENTICATION_KEY
+        )
+        other_new_login = await _post_login(
+            client, OTHER_UNKNOWN_USERNAME_HASH, NEW_AUTHENTICATION_KEY
+        )
+        assert own_new_login.status_code == HTTPStatus.OK
+        assert other_login.status_code == HTTPStatus.OK
+        assert other_new_login.status_code == HTTPStatus.UNAUTHORIZED
+
+    async def test_rotation_accepts_the_maximum_kdf_parameters(
+        self, client: AsyncClient, authenticated_user: AuthenticatedUser
+    ) -> None:
+        response = await _put_rotation(
+            client,
+            authenticated_user.headers,
             new_kdf_memory_kb=1_048_576,
             new_kdf_iterations=10,
             new_kdf_parallelism=16,
         )
 
-        response = await client.put("/users/me/credentials", json=payload)
-
         assert response.status_code == HTTPStatus.NO_CONTENT
 
-    async def test_rotate_credentials_with_invalid_data(
+    async def test_a_wrong_current_key_is_rejected_and_keeps_every_session(
         self,
         client: AsyncClient,
-        create_registered_user: Callable[..., Awaitable[User]],
+        uow: SqlAlchemyUnitOfWork,
+        db_session: AsyncSession,
+        authenticated_user: AuthenticatedUser,
     ) -> None:
-        """Test the /users/me/credentials endpoint with invalid data."""
-
-        existing_user = await create_registered_user()
-
-        request_data = RotateCredentialsRequest(
-            **_valid_rotate_payload(
-                user_id=existing_user.id.value,
-                current_authentication_key=OTHER_AUTHENTICATION_KEY,
-            )
+        other_login = await _seed_session(
+            uow, authenticated_user.user, issued_at=datetime.now(UTC)
         )
 
-        response = await client.put(
-            "/users/me/credentials", json=request_data.model_dump(mode="json")
+        response = await _put_rotation(
+            client,
+            authenticated_user.headers,
+            current_authentication_key=OTHER_AUTHENTICATION_KEY,
         )
 
         assert response.status_code == HTTPStatus.UNAUTHORIZED
         assert response.json()["code"] == "INVALID_CREDENTIALS"
+        assert response.headers["WWW-Authenticate"] == "Bearer"
+        assert await _stored_token_hashes(db_session) == {
+            _hash_of(authenticated_user.token),
+            _hash_of(other_login),
+        }
+        retry = await _put_rotation(client, authenticated_user.headers)
+        assert retry.status_code == HTTPStatus.NO_CONTENT
 
     async def test_a_verifier_read_from_the_database_cannot_rotate_credentials(
         self,
         client: AsyncClient,
         db_session: AsyncSession,
-        create_registered_user: Callable[..., Awaitable[User]],
+        authenticated_user: AuthenticatedUser,
     ) -> None:
         """Issue #32: a database dump must not allow taking over an account."""
-        existing_user = await create_registered_user()
         stored_verifier = await _read_stored_verifier(
             db_session, EXISTING_USER_LOOKUP_VALUE
         )
 
-        response = await client.put(
-            "/users/me/credentials",
-            json=_valid_rotate_payload(
-                user_id=str(existing_user.id.value),
-                current_authentication_key=stored_verifier,
-            ),
+        response = await _put_rotation(
+            client,
+            authenticated_user.headers,
+            current_authentication_key=stored_verifier,
         )
 
         assert response.status_code == HTTPStatus.UNAUTHORIZED
         assert response.json()["code"] == "INVALID_CREDENTIALS"
 
-    async def test_rotate_credentials_with_nonexistent_user(
+    @pytest.mark.parametrize("case", _REJECTED_SESSION_CASES)
+    async def test_a_request_without_a_valid_session_is_rejected_uniformly(
         self,
         client: AsyncClient,
+        uow: SqlAlchemyUnitOfWork,
+        authenticated_user: AuthenticatedUser,
+        case: str,
     ) -> None:
-        """Test the /users/me/credentials endpoint with a non-existent user."""
-
-        request_data = RotateCredentialsRequest(**_valid_rotate_payload())
-
-        response = await client.put(
-            "/users/me/credentials", json=request_data.model_dump(mode="json")
+        headers = await _headers_for_rejected_case(
+            case, client, uow, authenticated_user
         )
+        baseline = await _put_rotation(client, {})
 
-        assert response.status_code == HTTPStatus.NOT_FOUND
-        assert response.json()["code"] == "USER_NOT_FOUND"
+        response = await _put_rotation(client, headers)
+
+        assert response.status_code == HTTPStatus.UNAUTHORIZED
+        assert response.json() == {
+            "code": "INVALID_SESSION",
+            "detail": AUTH_ERROR_DETAILS["INVALID_SESSION"],
+        }
+        assert response.content == baseline.content
+        assert response.headers["WWW-Authenticate"] == "Bearer"
+
+    @pytest.mark.parametrize(
+        "headers", [{}, WRONG_SCHEME_HEADER], ids=["no-header", "basic-scheme"]
+    )
+    async def test_a_rejected_request_does_not_rotate_the_credentials(
+        self,
+        client: AsyncClient,
+        authenticated_user: AuthenticatedUser,
+        headers: dict[str, str],
+    ) -> None:
+        await _put_rotation(client, headers)
+
+        login = await _post_login(
+            client, EXISTING_USER_LOOKUP_VALUE, DEFAULT_AUTHENTICATION_KEY
+        )
+        assert login.status_code == HTTPStatus.OK
+        assert authenticated_user.token != login.json()["session_token"]
+
+    async def test_authentication_is_checked_before_the_body_is_validated(
+        self, client: AsyncClient
+    ) -> None:
+        response = await client.put("/users/me/credentials", json={})
+
+        assert response.status_code == HTTPStatus.UNAUTHORIZED
+        assert response.json()["code"] == "INVALID_SESSION"
 
     @pytest.mark.parametrize(
         "invalid_request_data",
         [
             {},  # Missing all required fields
-            _valid_rotate_payload(user_id=""),
-            _valid_rotate_payload(user_id="not-a-uuid"),
             _valid_rotate_payload(current_authentication_key=""),
             _valid_rotate_payload(new_authentication_key=""),
             _valid_rotate_payload(
@@ -1057,28 +1311,135 @@ class TestRotateCredentials:
     async def test_rotate_credentials_with_invalid_request(
         self,
         client: AsyncClient,
+        authenticated_user: AuthenticatedUser,
         invalid_request_data: dict[str, Any],
     ) -> None:
-        """Test the /users/me/credentials endpoint with an invalid request."""
-
-        response = await client.put("/users/me/credentials", json=invalid_request_data)
+        response = await client.put(
+            "/users/me/credentials",
+            json=invalid_request_data,
+            headers=authenticated_user.headers,
+        )
 
         assert response.status_code == HTTPStatus.UNPROCESSABLE_CONTENT
         assert response.json()["code"] == "VALIDATION_ERROR"
 
     async def test_rotate_credentials_with_broken_request(
-        self, client: AsyncClient
+        self, client: AsyncClient, authenticated_user: AuthenticatedUser
     ) -> None:
-        """Test the /users/me/credentials endpoint with a broken request."""
-
         response = await client.put(
             "/users/me/credentials",
             content="{bad-json",
-            headers={"Content-Type": "application/json"},
+            headers={
+                "Content-Type": "application/json",
+                **authenticated_user.headers,
+            },
         )
 
         assert response.status_code == HTTPStatus.UNPROCESSABLE_CONTENT
         assert response.json()["code"] == "VALIDATION_ERROR"
+
+
+class TestSessionUseRecording:
+    """A request moves the last use forward at most once per minute."""
+
+    @pytest.fixture
+    def clock(self) -> _SettableClock:
+        clock = _SettableClock(datetime(2026, 6, 1, 12, 0, tzinfo=UTC))
+        app.dependency_overrides[get_clock] = lambda: clock
+        return clock
+
+    async def test_a_request_within_the_minute_does_not_record_a_use(
+        self,
+        client: AsyncClient,
+        uow: SqlAlchemyUnitOfWork,
+        db_session: AsyncSession,
+        clock: _SettableClock,
+        create_registered_user: Callable[..., Awaitable[User]],
+    ) -> None:
+        user = await create_registered_user()
+        issued_at = clock.now()
+        token = await _seed_session(uow, user, issued_at=issued_at)
+        clock.set(issued_at + timedelta(seconds=59))
+
+        await _put_rotation(
+            client, _bearer(token), current_authentication_key=OTHER_AUTHENTICATION_KEY
+        )
+
+        assert await _stored_last_use(db_session, token) == issued_at
+
+    async def test_a_request_after_a_minute_records_the_use(
+        self,
+        client: AsyncClient,
+        uow: SqlAlchemyUnitOfWork,
+        db_session: AsyncSession,
+        clock: _SettableClock,
+        create_registered_user: Callable[..., Awaitable[User]],
+    ) -> None:
+        user = await create_registered_user()
+        issued_at = clock.now()
+        token = await _seed_session(uow, user, issued_at=issued_at)
+        clock.set(issued_at + timedelta(minutes=2))
+
+        response = await _put_rotation(
+            client, _bearer(token), current_authentication_key=OTHER_AUTHENTICATION_KEY
+        )
+
+        # The use is committed even though the rotation itself is refused.
+        assert response.json()["code"] == "INVALID_CREDENTIALS"
+        assert await _stored_last_use(db_session, token) == clock.now()
+
+    async def test_a_recorded_use_keeps_an_idle_session_alive(
+        self,
+        client: AsyncClient,
+        uow: SqlAlchemyUnitOfWork,
+        clock: _SettableClock,
+        create_registered_user: Callable[..., Awaitable[User]],
+    ) -> None:
+        user = await create_registered_user()
+        issued_at = clock.now()
+        token = await _seed_session(uow, user, issued_at=issued_at)
+        for minutes in (10, 20, 30):
+            clock.set(issued_at + timedelta(minutes=minutes))
+            response = await _put_rotation(
+                client,
+                _bearer(token),
+                current_authentication_key=OTHER_AUTHENTICATION_KEY,
+            )
+            assert response.json()["code"] == "INVALID_CREDENTIALS"
+
+        clock.set(issued_at + timedelta(minutes=45))
+        expired = await _put_rotation(
+            client, _bearer(token), current_authentication_key=OTHER_AUTHENTICATION_KEY
+        )
+
+        assert expired.json()["code"] == "INVALID_SESSION"
+
+
+class TestSessionTokenConfidentiality:
+    """The session token and its hash never reach logs or error responses."""
+
+    async def test_neither_the_token_nor_its_hash_is_logged_or_echoed(
+        self,
+        client: AsyncClient,
+        authenticated_user: AuthenticatedUser,
+        caplog: pytest.LogCaptureFixture,
+    ) -> None:
+        token = authenticated_user.token
+        with caplog.at_level(logging.DEBUG):
+            responses = [
+                await _put_rotation(client, authenticated_user.headers),
+                await _put_rotation(client, authenticated_user.headers),
+                await _put_rotation(client, _bearer(NON_CANONICAL_SESSION_TOKEN)),
+            ]
+
+        assert [response.status_code for response in responses] == [
+            HTTPStatus.NO_CONTENT,
+            HTTPStatus.UNAUTHORIZED,
+            HTTPStatus.UNAUTHORIZED,
+        ]
+        for secret in (token, _hash_of(token), NON_CANONICAL_SESSION_TOKEN):
+            assert secret not in caplog.text
+            assert all(secret not in response.text for response in responses)
 
 
 class TestUsernameBlindIndex:
@@ -1163,40 +1524,14 @@ class TestSaltValidationErrors:
         assert response.json()["code"] == "VALIDATION_ERROR"
 
     async def test_rotate_credentials_rejects_a_malformed_salt_with_422(
-        self,
-        client: AsyncClient,
-        create_registered_user: Callable[..., Awaitable[User]],
+        self, client: AsyncClient, authenticated_user: AuthenticatedUser
     ) -> None:
-        existing_user = await create_registered_user()
-
-        payload = _valid_rotate_payload(
-            user_id=str(existing_user.id.value), new_salt=NEW_SALT + "A"
+        response = await _put_rotation(
+            client, authenticated_user.headers, new_salt=NEW_SALT + "A"
         )
-        response = await client.put("/users/me/credentials", json=payload)
 
         assert response.status_code == HTTPStatus.UNPROCESSABLE_CONTENT
         assert response.json()["code"] == "VALIDATION_ERROR"
-
-    async def test_rotation_rejection_of_a_malformed_salt_does_not_reveal_user_id(
-        self,
-        client: AsyncClient,
-        create_registered_user: Callable[..., Awaitable[User]],
-    ) -> None:
-        """A malformed salt must fail the same way for any user id."""
-        existing_user = await create_registered_user()
-
-        for_existing_user = await client.put(
-            "/users/me/credentials",
-            json=_valid_rotate_payload(
-                user_id=str(existing_user.id.value), new_salt=NEW_SALT + "A"
-            ),
-        )
-        for_unknown_user = await client.put(
-            "/users/me/credentials", json=_valid_rotate_payload(new_salt=NEW_SALT + "A")
-        )
-
-        assert for_existing_user.status_code == for_unknown_user.status_code
-        assert for_existing_user.json() == for_unknown_user.json()
 
 
 class TestAuthenticationKeyConfidentiality:
@@ -1240,11 +1575,14 @@ class TestAuthenticationKeyConfidentiality:
     async def test_a_rejected_key_is_not_echoed_in_the_response(
         self,
         client: AsyncClient,
+        authenticated_user: AuthenticatedUser,
         method: str,
         path: str,
         payload: dict[str, Any],
     ) -> None:
-        response = await client.request(method, path, json=payload)
+        response = await client.request(
+            method, path, json=payload, headers=authenticated_user.headers
+        )
 
         assert response.status_code == HTTPStatus.UNPROCESSABLE_CONTENT
         assert NON_CANONICAL_AUTHENTICATION_KEY not in response.text
@@ -1281,7 +1619,7 @@ class TestConcurrentModification:
         self,
         client: AsyncClient,
         session_factory: async_sessionmaker[AsyncSession],
-        create_registered_user: Callable[..., Awaitable[User]],
+        authenticated_user: AuthenticatedUser,
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
         """Inject a competing write between the use case's read and its update.
@@ -1290,7 +1628,7 @@ class TestConcurrentModification:
         ``session_factory`` sharing one connection (savepoint mode), so the
         competing session sees the user created by the fixture.
         """
-        existing_user = await create_registered_user()
+        existing_user = authenticated_user.user
         original_find_by_id = SqlAlchemyUserRepository.find_by_id
 
         async def find_then_lose_the_race(
@@ -1304,10 +1642,7 @@ class TestConcurrentModification:
             SqlAlchemyUserRepository, "find_by_id", find_then_lose_the_race
         )
 
-        response = await client.put(
-            "/users/me/credentials",
-            json=_valid_rotate_payload(user_id=str(existing_user.id.value)),
-        )
+        response = await _put_rotation(client, authenticated_user.headers)
 
         assert response.status_code == HTTPStatus.CONFLICT
         assert response.json()["code"] == "USER_CONCURRENT_MODIFICATION"
@@ -1372,7 +1707,12 @@ class TestDatabaseUnavailable:
         path: str,
         payload: dict[str, Any],
     ) -> None:
-        response = await unreachable_database_client.request(method, path, json=payload)
+        # Well-formed, so that the session lookup is reached and fails there.
+        headers = _bearer(Sha256SessionTokenService().generate_token().value)
+
+        response = await unreachable_database_client.request(
+            method, path, json=payload, headers=headers
+        )
 
         assert response.status_code == HTTPStatus.SERVICE_UNAVAILABLE
         assert response.json()["code"] == "DATABASE_UNAVAILABLE"

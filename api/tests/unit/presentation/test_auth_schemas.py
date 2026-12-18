@@ -1,7 +1,6 @@
 import base64
 from collections.abc import Callable
 from typing import Any
-from uuid import uuid4
 
 import pytest
 from pydantic import BaseModel, ValidationError
@@ -98,7 +97,6 @@ _VALID_PAYLOADS: dict[type[BaseModel], dict[str, Any]] = {
         "kdf_parallelism": 4,
     },
     RotateCredentialsRequest: {
-        "user_id": str(uuid4()),
         "current_authentication_key": _VALID_AUTHENTICATION_KEY,
         "new_authentication_key": _VALID_AUTHENTICATION_KEY,
         "new_salt": _VALID_SALT,
@@ -214,3 +212,17 @@ class TestLoginResponse:
         response = LoginResponse(session_token=_VALID_SESSION_TOKEN)
 
         assert _VALID_SESSION_TOKEN not in repr(response)
+
+
+class TestRotateCredentialsRequest:
+    """The user comes from the session: the body has no way to name one."""
+
+    def test_it_has_no_user_id_field(self) -> None:
+        assert "user_id" not in RotateCredentialsRequest.model_fields
+
+    def test_a_user_id_in_the_payload_is_not_retained(self) -> None:
+        payload = {**_VALID_PAYLOADS[RotateCredentialsRequest], "user_id": "someone"}
+
+        request = RotateCredentialsRequest.model_validate(payload)
+
+        assert "user_id" not in request.model_dump()

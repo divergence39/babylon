@@ -10,6 +10,7 @@ from babylon.auth.application.exceptions import (
 )
 from babylon.auth.domain.exceptions import (
     InvalidCredentialsError,
+    InvalidSessionError,
     UserAlreadyExistsError,
     UserConcurrencyError,
     UserValidationError,
@@ -27,6 +28,10 @@ def dummy_app() -> FastAPI:
     @app.get("/test/invalid-credentials")
     def raise_invalid_credentials():
         raise InvalidCredentialsError()
+
+    @app.get("/test/invalid-session")
+    def raise_invalid_session():
+        raise InvalidSessionError()
 
     @app.get("/test/user-not-found")
     def raise_user_not_found():
@@ -71,6 +76,14 @@ class TestAuthExceptionHandlers:
                 {
                     "code": "INVALID_CREDENTIALS",
                     "detail": "Invalid authentication credentials provided.",
+                },
+            ),
+            (
+                "/test/invalid-session",
+                HTTPStatus.UNAUTHORIZED,
+                {
+                    "code": "INVALID_SESSION",
+                    "detail": "Authentication required or session expired.",
                 },
             ),
             (
@@ -121,6 +134,33 @@ class TestAuthExceptionHandlers:
 
         assert response.status_code == expected_status
         assert response.json() == expected_body
+
+    @pytest.mark.parametrize(
+        "route", ["/test/invalid-credentials", "/test/invalid-session"]
+    )
+    async def test_every_401_challenges_the_client_with_the_bearer_scheme(
+        self, async_client: AsyncClient, route: str
+    ) -> None:
+        response = await async_client.get(route)
+
+        assert response.status_code == HTTPStatus.UNAUTHORIZED
+        assert response.headers["WWW-Authenticate"] == "Bearer"
+
+    @pytest.mark.parametrize(
+        "route",
+        [
+            "/test/user-not-found",
+            "/test/user-already-exists",
+            "/test/user-concurrency",
+            "/test/user-validation",
+        ],
+    )
+    async def test_other_errors_carry_no_challenge(
+        self, async_client: AsyncClient, route: str
+    ) -> None:
+        response = await async_client.get(route)
+
+        assert "WWW-Authenticate" not in response.headers
 
     async def test_concurrency_error_does_not_leak_user_id(
         self, async_client: AsyncClient

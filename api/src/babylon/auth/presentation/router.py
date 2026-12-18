@@ -9,6 +9,7 @@ from babylon.auth.application.authenticate import (
     AuthenticateUser,
     AuthenticateUserQueryDTO,
 )
+from babylon.auth.application.authenticate_session import AuthenticatedSessionDTO
 from babylon.auth.application.delete_expired_sessions import DeleteExpiredSessions
 from babylon.auth.application.get_login_options import (
     GetLoginOptions,
@@ -26,6 +27,7 @@ from babylon.shared.infrastructure.database.exceptions import DatabaseUnavailabl
 
 from .dependencies import (
     get_authenticate_user_use_case,
+    get_authenticated_session,
     get_delete_expired_sessions_use_case,
     get_login_options_use_case,
     get_register_user_use_case,
@@ -120,11 +122,15 @@ async def create_user(
 @router.put("/users/me/credentials", status_code=status.HTTP_204_NO_CONTENT)
 async def rotate_credentials(
     request: RotateCredentialsRequest,
+    session: Annotated[AuthenticatedSessionDTO, Depends(get_authenticated_session)],
     use_case: Annotated[RotateCredentials, Depends(get_rotate_credentials_use_case)],
 ) -> None:
-    """Endpoint to rotate a user's credentials."""
+    """Endpoint to rotate the credentials of the authenticated user.
+
+    Every session of the user is revoked, so the client must log in again.
+    """
     command = RotateCredentialsCommandDTO(
-        user_id=request.user_id,
+        user_id=session.user_id,
         current_authentication_key=request.current_authentication_key,
         new_salt=request.new_salt,
         new_authentication_key=request.new_authentication_key,
