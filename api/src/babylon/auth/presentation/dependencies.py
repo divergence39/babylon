@@ -14,6 +14,7 @@ from babylon.auth.application.authenticate_session import (
 from babylon.auth.application.delete_expired_sessions import DeleteExpiredSessions
 from babylon.auth.application.get_login_options import GetLoginOptions
 from babylon.auth.application.register import RegisterUser
+from babylon.auth.application.revoke_session import RevokeSession
 from babylon.auth.application.rotate_credentials import RotateCredentials
 from babylon.auth.infrastructure.crypto.hmac_authentication_verifier_deriver import (
     HmacAuthenticationVerifierDeriver,
@@ -153,6 +154,13 @@ async def get_authenticated_session(
             session_token=credentials.credentials if credentials else None
         )
     )
+
+
+def get_revoke_session_use_case(
+    uow: Annotated[SqlAlchemyUnitOfWork, Depends(get_uow)],
+) -> RevokeSession:
+    """Dependency injection for the RevokeSession use case."""
+    return RevokeSession(uow=uow)
 
 
 def get_register_user_use_case(

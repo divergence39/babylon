@@ -8,7 +8,7 @@ from uuid import UUID
 
 import pytest
 from httpx import ASGITransport, AsyncClient, Response
-from sqlalchemy import select, update
+from sqlalchemy import delete, select, update
 from sqlalchemy.exc import OperationalError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
@@ -17,6 +17,7 @@ from babylon.auth.domain.entities import User
 from babylon.auth.domain.value_objects import (
     AuthenticationKey,
     SessionToken,
+    SessionTokenHash,
     UserId,
     UsernameHash,
     UsernameIndex,
@@ -34,7 +35,10 @@ from babylon.auth.infrastructure.crypto.sha256_session_token_service import (
     Sha256SessionTokenService,
 )
 from babylon.auth.infrastructure.database.models import SessionModel, UserModel
-from babylon.auth.infrastructure.database.repositories import SqlAlchemyUserRepository
+from babylon.auth.infrastructure.database.repositories import (
+    SqlAlchemySessionRepository,
+    SqlAlchemyUserRepository,
+)
 from babylon.auth.infrastructure.database.uow import SqlAlchemyUnitOfWork
 from babylon.auth.presentation.dependencies import (
     get_authentication_verifier_deriver,
@@ -1339,6 +1343,156 @@ class TestRotateCredentials:
         assert response.json()["code"] == "VALIDATION_ERROR"
 
 
+async def _delete_session(client: AsyncClient, headers: dict[str, str]) -> Response:
+    return await client.delete("/auth/session", headers=headers)
+
+
+class TestLogout:
+    """Integration tests for the DELETE /auth/session endpoint."""
+
+    async def test_logout_returns_no_content_and_deletes_the_session(
+        self,
+        client: AsyncClient,
+        db_session: AsyncSession,
+        authenticated_user: AuthenticatedUser,
+    ) -> None:
+        response = await _delete_session(client, authenticated_user.headers)
+
+        assert response.status_code == HTTPStatus.NO_CONTENT
+        assert response.content == b""
+        assert await _stored_token_hashes(db_session) == set()
+
+    async def test_the_token_of_a_closed_session_cannot_log_out_again(
+        self, client: AsyncClient, authenticated_user: AuthenticatedUser
+    ) -> None:
+        await _delete_session(client, authenticated_user.headers)
+
+        response = await _delete_session(client, authenticated_user.headers)
+
+        assert response.status_code == HTTPStatus.UNAUTHORIZED
+        assert response.json()["code"] == "INVALID_SESSION"
+        assert response.headers["WWW-Authenticate"] == "Bearer"
+
+    async def test_the_token_of_a_closed_session_cannot_rotate_credentials(
+        self, client: AsyncClient, authenticated_user: AuthenticatedUser
+    ) -> None:
+        await _delete_session(client, authenticated_user.headers)
+
+        response = await _put_rotation(client, authenticated_user.headers)
+
+        assert response.status_code == HTTPStatus.UNAUTHORIZED
+        assert response.json()["code"] == "INVALID_SESSION"
+        assert response.headers["WWW-Authenticate"] == "Bearer"
+
+    async def test_logout_keeps_the_other_sessions_of_the_user(
+        self,
+        client: AsyncClient,
+        db_session: AsyncSession,
+        authenticated_user: AuthenticatedUser,
+    ) -> None:
+        second_login = await _post_login(
+            client, EXISTING_USER_LOOKUP_VALUE, DEFAULT_AUTHENTICATION_KEY
+        )
+        second_token = second_login.json()["session_token"]
+
+        await _delete_session(client, authenticated_user.headers)
+
+        assert await _stored_token_hashes(db_session) == {_hash_of(second_token)}
+        still_valid = await _put_rotation(client, _bearer(second_token))
+        assert still_valid.status_code == HTTPStatus.NO_CONTENT
+
+    async def test_logout_keeps_the_sessions_of_other_users(
+        self,
+        client: AsyncClient,
+        uow: SqlAlchemyUnitOfWork,
+        db_session: AsyncSession,
+        authenticated_user: AuthenticatedUser,
+        create_registered_user: Callable[..., Awaitable[User]],
+    ) -> None:
+        other_user = await create_registered_user(
+            user_id=OTHER_USER_ID,
+            username_index=_username_index_of(OTHER_UNKNOWN_USERNAME_HASH).value,
+        )
+        other_token = await _seed_session(uow, other_user, issued_at=datetime.now(UTC))
+
+        await _delete_session(client, authenticated_user.headers)
+
+        assert await _stored_token_hashes(db_session) == {_hash_of(other_token)}
+
+    @pytest.mark.parametrize("case", _REJECTED_SESSION_CASES)
+    async def test_a_request_without_a_valid_session_is_rejected_uniformly(
+        self,
+        client: AsyncClient,
+        uow: SqlAlchemyUnitOfWork,
+        authenticated_user: AuthenticatedUser,
+        case: str,
+    ) -> None:
+        headers = await _headers_for_rejected_case(
+            case, client, uow, authenticated_user
+        )
+        baseline = await _delete_session(client, {})
+
+        response = await _delete_session(client, headers)
+
+        assert response.status_code == HTTPStatus.UNAUTHORIZED
+        assert response.json() == {
+            "code": "INVALID_SESSION",
+            "detail": AUTH_ERROR_DETAILS["INVALID_SESSION"],
+        }
+        assert response.content == baseline.content
+        assert response.headers["WWW-Authenticate"] == "Bearer"
+
+    async def test_a_rejected_logout_deletes_no_session(
+        self,
+        client: AsyncClient,
+        db_session: AsyncSession,
+        authenticated_user: AuthenticatedUser,
+    ) -> None:
+        await _delete_session(client, _bearer(_UNSTORED_SESSION_TOKEN))
+
+        assert await _stored_token_hashes(db_session) == {
+            _hash_of(authenticated_user.token)
+        }
+
+    async def test_a_logout_that_loses_a_race_with_another_logout_succeeds(
+        self,
+        client: AsyncClient,
+        session_factory: async_sessionmaker[AsyncSession],
+        authenticated_user: AuthenticatedUser,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        """Delete the session from another transaction after it authenticated.
+
+        Both requests then pass authentication; the loser deletes nothing and
+        must not fail.
+        """
+        original_delete = SqlAlchemySessionRepository.delete
+
+        async def delete_after_a_competing_delete(
+            repository: SqlAlchemySessionRepository, token_hash: SessionTokenHash
+        ) -> None:
+            async with session_factory() as competing_session:
+                await competing_session.execute(
+                    delete(SessionModel).where(
+                        SessionModel.token_hash == token_hash.value
+                    )
+                )
+                await competing_session.commit()
+            await original_delete(repository, token_hash)
+
+        monkeypatch.setattr(
+            SqlAlchemySessionRepository, "delete", delete_after_a_competing_delete
+        )
+
+        response = await _delete_session(client, authenticated_user.headers)
+
+        assert response.status_code == HTTPStatus.NO_CONTENT
+        monkeypatch.undo()
+        assert (
+            await _delete_session(client, authenticated_user.headers)
+        ).status_code == HTTPStatus.UNAUTHORIZED
+
+
 class TestSessionUseRecording:
     """A request moves the last use forward at most once per minute."""
 
@@ -1430,6 +1584,29 @@ class TestSessionTokenConfidentiality:
                 await _put_rotation(client, authenticated_user.headers),
                 await _put_rotation(client, authenticated_user.headers),
                 await _put_rotation(client, _bearer(NON_CANONICAL_SESSION_TOKEN)),
+            ]
+
+        assert [response.status_code for response in responses] == [
+            HTTPStatus.NO_CONTENT,
+            HTTPStatus.UNAUTHORIZED,
+            HTTPStatus.UNAUTHORIZED,
+        ]
+        for secret in (token, _hash_of(token), NON_CANONICAL_SESSION_TOKEN):
+            assert secret not in caplog.text
+            assert all(secret not in response.text for response in responses)
+
+    async def test_logout_neither_logs_nor_echoes_the_token_or_its_hash(
+        self,
+        client: AsyncClient,
+        authenticated_user: AuthenticatedUser,
+        caplog: pytest.LogCaptureFixture,
+    ) -> None:
+        token = authenticated_user.token
+        with caplog.at_level(logging.DEBUG):
+            responses = [
+                await _delete_session(client, authenticated_user.headers),
+                await _delete_session(client, authenticated_user.headers),
+                await _delete_session(client, _bearer(NON_CANONICAL_SESSION_TOKEN)),
             ]
 
         assert [response.status_code for response in responses] == [

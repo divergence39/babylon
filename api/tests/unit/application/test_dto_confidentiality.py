@@ -1,11 +1,14 @@
 import base64
+import uuid
 
 from babylon.auth.application.authenticate import (
     AuthenticateUserQueryDTO,
     AuthenticateUserResponseDTO,
 )
+from babylon.auth.application.authenticate_session import AuthenticatedSessionDTO
 from babylon.auth.application.get_login_options import GetLoginOptionsQueryDTO
 from babylon.auth.application.register import RegisterUserCommandDTO
+from babylon.auth.application.revoke_session import RevokeSessionCommandDTO
 
 USERNAME_HASH = "MpY6dddb+ipakoYR7mxT69OdERLt+aocCgrztICn9X8="
 AUTHENTICATION_KEY = base64.b64encode(bytes(range(32))).decode()
@@ -49,3 +52,19 @@ class TestOutputDtosConfidentiality:
         response = AuthenticateUserResponseDTO(session_token=SESSION_TOKEN)
 
         assert SESSION_TOKEN not in repr(response)
+
+
+class TestSessionDtosConfidentiality:
+    """The token hash identifies a session: no DTO that carries it may log it."""
+
+    def test_authenticated_session_repr_does_not_reveal_the_token_hash(self) -> None:
+        authenticated = AuthenticatedSessionDTO(
+            user_id=uuid.uuid7(), session_token_hash=SESSION_TOKEN
+        )
+
+        assert SESSION_TOKEN not in repr(authenticated)
+
+    def test_revoke_command_repr_does_not_reveal_the_token_hash(self) -> None:
+        command = RevokeSessionCommandDTO(session_token_hash=SESSION_TOKEN)
+
+        assert SESSION_TOKEN not in repr(command)

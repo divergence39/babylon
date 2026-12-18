@@ -19,6 +19,10 @@ from babylon.auth.application.register import (
     RegisterUser,
     RegisterUserCommandDTO,
 )
+from babylon.auth.application.revoke_session import (
+    RevokeSession,
+    RevokeSessionCommandDTO,
+)
 from babylon.auth.application.rotate_credentials import (
     RotateCredentials,
     RotateCredentialsCommandDTO,
@@ -31,6 +35,7 @@ from .dependencies import (
     get_delete_expired_sessions_use_case,
     get_login_options_use_case,
     get_register_user_use_case,
+    get_revoke_session_use_case,
     get_rotate_credentials_use_case,
 )
 from .schemas import (
@@ -99,6 +104,20 @@ async def authenticate_user(
     # (RFC 6749 section 5.1 requires the same of token responses).
     response.headers["Cache-Control"] = "no-store"
     return LoginResponse(session_token=authenticated.session_token)
+
+
+@router.delete("/auth/session", status_code=status.HTTP_204_NO_CONTENT)
+async def revoke_session(
+    session: Annotated[AuthenticatedSessionDTO, Depends(get_authenticated_session)],
+    use_case: Annotated[RevokeSession, Depends(get_revoke_session_use_case)],
+) -> None:
+    """Endpoint to log out: revokes the session that made the request.
+
+    The other sessions of the user stay valid.
+    """
+    await use_case(
+        RevokeSessionCommandDTO(session_token_hash=session.session_token_hash)
+    )
 
 
 @router.post("/users", status_code=status.HTTP_201_CREATED)
