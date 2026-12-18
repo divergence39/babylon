@@ -5,6 +5,7 @@ from typing import Annotated
 from fastapi import Depends, Request
 
 from babylon.auth.application.authenticate import AuthenticateUser
+from babylon.auth.application.delete_expired_sessions import DeleteExpiredSessions
 from babylon.auth.application.get_login_options import GetLoginOptions
 from babylon.auth.application.register import RegisterUser
 from babylon.auth.application.rotate_credentials import RotateCredentials
@@ -17,7 +18,11 @@ from babylon.auth.infrastructure.crypto.hmac_fallback_salt_generator import (
 from babylon.auth.infrastructure.crypto.hmac_username_indexer import (
     HmacUsernameIndexer,
 )
+from babylon.auth.infrastructure.crypto.sha256_session_token_service import (
+    Sha256SessionTokenService,
+)
 from babylon.auth.infrastructure.database.uow import SqlAlchemyUnitOfWork
+from babylon.auth.infrastructure.system_clock import SystemClock
 from babylon.shared.infrastructure.config import Settings
 
 
@@ -47,6 +52,16 @@ def get_username_indexer(request: Request) -> HmacUsernameIndexer:
     )
 
 
+def get_session_token_service() -> Sha256SessionTokenService:
+    """Dependency injection for the Sha256SessionTokenService."""
+    return Sha256SessionTokenService()
+
+
+def get_clock() -> SystemClock:
+    """Dependency injection for the SystemClock."""
+    return SystemClock()
+
+
 def get_uow(request: Request) -> SqlAlchemyUnitOfWork:
     """Dependency injection for the SqlAlchemyUnitOfWork."""
     return SqlAlchemyUnitOfWork(session_factory=request.app.state.session_factory)
@@ -72,11 +87,31 @@ def get_authenticate_user_use_case(
         Depends(get_authentication_verifier_deriver),
     ],
     username_indexer: Annotated[HmacUsernameIndexer, Depends(get_username_indexer)],
+    session_tokens: Annotated[
+        Sha256SessionTokenService, Depends(get_session_token_service)
+    ],
+    clock: Annotated[SystemClock, Depends(get_clock)],
 ) -> AuthenticateUser:
     """Dependency injection for the AuthenticateUser use case."""
     return AuthenticateUser(
-        uow=uow, verifier_deriver=verifier_deriver, username_indexer=username_indexer
+        uow=uow,
+        verifier_deriver=verifier_deriver,
+        username_indexer=username_indexer,
+        session_tokens=session_tokens,
+        clock=clock,
     )
+
+
+def get_delete_expired_sessions_use_case(
+    # FastAPI caches get_uow per request, so a use case that runs after another
+    # in the same request receives the same unit of work. That is safe because
+    # the unit of work opens a new database session on every entry and the use
+    # cases run one after the other, never concurrently.
+    uow: Annotated[SqlAlchemyUnitOfWork, Depends(get_uow)],
+    clock: Annotated[SystemClock, Depends(get_clock)],
+) -> DeleteExpiredSessions:
+    """Dependency injection for the DeleteExpiredSessions use case."""
+    return DeleteExpiredSessions(uow=uow, clock=clock)
 
 
 def get_register_user_use_case(

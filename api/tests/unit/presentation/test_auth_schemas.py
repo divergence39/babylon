@@ -9,6 +9,7 @@ from pydantic import BaseModel, ValidationError
 from babylon.auth.presentation.schemas import (
     LoginOptionsRequest,
     LoginRequest,
+    LoginResponse,
     RegisterUserRequest,
     RotateCredentialsRequest,
 )
@@ -16,6 +17,7 @@ from babylon.auth.presentation.schemas import (
 _VALID_USERNAME_HASH = "MpY6dddb+ipakoYR7mxT69OdERLt+aocCgrztICn9X8="
 _VALID_AUTHENTICATION_KEY = base64.b64encode(bytes(range(32))).decode()
 _VALID_SALT = base64.b64encode(bytes(range(32, 64))).decode()
+_VALID_SESSION_TOKEN = base64.b64encode(bytes(range(64, 96))).decode()
 
 _RequestBuilder = Callable[[str], BaseModel]
 
@@ -198,3 +200,17 @@ class TestAuthenticationKeyFields:
         payload = {**_VALID_PAYLOADS[model], field: _VALID_AUTHENTICATION_KEY}
 
         assert _VALID_AUTHENTICATION_KEY not in repr(model.model_validate(payload))
+
+
+class TestLoginResponse:
+    """The login response carries only the session token, a bearer credential."""
+
+    def test_carries_only_the_session_token(self) -> None:
+        response = LoginResponse(session_token=_VALID_SESSION_TOKEN)
+
+        assert response.model_dump() == {"session_token": _VALID_SESSION_TOKEN}
+
+    def test_response_repr_does_not_reveal_the_session_token(self) -> None:
+        response = LoginResponse(session_token=_VALID_SESSION_TOKEN)
+
+        assert _VALID_SESSION_TOKEN not in repr(response)

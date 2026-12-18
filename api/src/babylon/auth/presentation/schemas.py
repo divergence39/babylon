@@ -197,6 +197,10 @@ class LoginRequest(BaseModel):
 class LoginResponse(BaseModel):
     """Response schema for user login."""
 
-    user_id: Annotated[
-        UUID, Field(description="Unique identifier for the authenticated user")
+    session_token: Annotated[
+        str,
+        Field(
+            description="Opaque bearer token that authenticates the following requests",
+            repr=False,
+        ),
     ]

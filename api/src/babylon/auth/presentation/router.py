@@ -1,13 +1,15 @@
 """Router endpoints for the auth module."""
 
+import logging
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, status
+from fastapi import APIRouter, Depends, Response, status
 
 from babylon.auth.application.authenticate import (
     AuthenticateUser,
     AuthenticateUserQueryDTO,
 )
+from babylon.auth.application.delete_expired_sessions import DeleteExpiredSessions
 from babylon.auth.application.get_login_options import (
     GetLoginOptions,
     GetLoginOptionsQueryDTO,
@@ -20,9 +22,11 @@ from babylon.auth.application.rotate_credentials import (
     RotateCredentials,
     RotateCredentialsCommandDTO,
 )
+from babylon.shared.infrastructure.database.exceptions import DatabaseUnavailableError
 
 from .dependencies import (
     get_authenticate_user_use_case,
+    get_delete_expired_sessions_use_case,
     get_login_options_use_case,
     get_register_user_use_case,
     get_rotate_credentials_use_case,
@@ -36,6 +40,8 @@ from .schemas import (
     RegisterUserResponse,
     RotateCredentialsRequest,
 )
+
+logger = logging.getLogger(__name__)
 
 router = APIRouter(tags=["auth"])
 
@@ -61,15 +67,36 @@ async def get_login_options(
 @router.post("/auth/login")
 async def authenticate_user(
     request: LoginRequest,
+    response: Response,
     use_case: Annotated[AuthenticateUser, Depends(get_authenticate_user_use_case)],
+    delete_expired_sessions: Annotated[
+        DeleteExpiredSessions, Depends(get_delete_expired_sessions_use_case)
+    ],
 ) -> LoginResponse:
-    """Endpoint to authenticate a user."""
+    """Endpoint to authenticate a user and open a session."""
     query = AuthenticateUserQueryDTO(
         username_hash=request.username_hash,
         authentication_key=request.authentication_key,
     )
-    response = await use_case(query)
-    return LoginResponse(user_id=response.user_id)
+    authenticated = await use_case(query)
+
+    # The cleanup lives here because the application layer cannot catch an
+    # infrastructure error. Only an unreachable database is tolerated: the session
+    # is already committed, and ADR-011 says a cleanup failure must not fail the
+    # login. Any other exception is a bug and must surface.
+    try:
+        await delete_expired_sessions()
+    except DatabaseUnavailableError as exc:
+        # Only the cause type is logged: driver messages embed SQL parameters.
+        logger.warning(
+            "Expired sessions cleanup skipped: database unavailable (cause: %s)",
+            type(exc.__cause__).__name__,
+        )
+
+    # The response carries a bearer credential: no cache or proxy may store it
+    # (RFC 6749 section 5.1 requires the same of token responses).
+    response.headers["Cache-Control"] = "no-store"
+    return LoginResponse(session_token=authenticated.session_token)
 
 
 @router.post("/users", status_code=status.HTTP_201_CREATED)

@@ -1,11 +1,15 @@
 import base64
 
-from babylon.auth.application.authenticate import AuthenticateUserQueryDTO
+from babylon.auth.application.authenticate import (
+    AuthenticateUserQueryDTO,
+    AuthenticateUserResponseDTO,
+)
 from babylon.auth.application.get_login_options import GetLoginOptionsQueryDTO
 from babylon.auth.application.register import RegisterUserCommandDTO
 
 USERNAME_HASH = "MpY6dddb+ipakoYR7mxT69OdERLt+aocCgrztICn9X8="
 AUTHENTICATION_KEY = base64.b64encode(bytes(range(32))).decode()
+SESSION_TOKEN = base64.b64encode(bytes(range(32, 64))).decode()
 
 
 class TestInputDtosConfidentiality:
@@ -34,3 +38,14 @@ class TestInputDtosConfidentiality:
         )
 
         assert USERNAME_HASH not in repr(command)
+
+
+class TestOutputDtosConfidentiality:
+    """The session token is a bearer credential: no output DTO may log it."""
+
+    def test_authenticate_response_repr_does_not_reveal_the_session_token(
+        self,
+    ) -> None:
+        response = AuthenticateUserResponseDTO(session_token=SESSION_TOKEN)
+
+        assert SESSION_TOKEN not in repr(response)

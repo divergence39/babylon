@@ -1,6 +1,7 @@
 import base64
 import logging
 from collections.abc import AsyncGenerator, Awaitable, Callable
+from datetime import UTC, datetime, timedelta
 from http import HTTPStatus
 from typing import Any, cast
 from uuid import UUID, uuid7
@@ -14,6 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from babylon.auth.domain.entities import User
 from babylon.auth.domain.value_objects import (
     AuthenticationKey,
+    SessionToken,
     UserId,
     UsernameHash,
     UsernameIndex,
@@ -27,11 +29,15 @@ from babylon.auth.infrastructure.crypto.hmac_fallback_salt_generator import (
 from babylon.auth.infrastructure.crypto.hmac_username_indexer import (
     HmacUsernameIndexer,
 )
-from babylon.auth.infrastructure.database.models import UserModel
+from babylon.auth.infrastructure.crypto.sha256_session_token_service import (
+    Sha256SessionTokenService,
+)
+from babylon.auth.infrastructure.database.models import SessionModel, UserModel
 from babylon.auth.infrastructure.database.repositories import SqlAlchemyUserRepository
 from babylon.auth.infrastructure.database.uow import SqlAlchemyUnitOfWork
 from babylon.auth.presentation.dependencies import (
     get_authentication_verifier_deriver,
+    get_delete_expired_sessions_use_case,
     get_fallback_salt_generator,
     get_uow,
     get_username_indexer,
@@ -45,10 +51,12 @@ from babylon.auth.presentation.schemas import (
     RotateCredentialsRequest,
 )
 from babylon.main import app
+from babylon.shared.infrastructure.database.exceptions import DatabaseUnavailableError
 
 from .factories import (
     DEFAULT_AUTHENTICATION_KEY,
     TEST_AUTH_PEPPER,
+    SessionFactory,
     UserFactory,
     sensitive_values,
 )
@@ -394,7 +402,7 @@ class TestLogin:
     ) -> None:
         """Test the /auth/login endpoint with valid credentials."""
 
-        existing_user = await create_registered_user()
+        await create_registered_user()
 
         request_data = LoginRequest(
             username_hash=EXISTING_USER_LOOKUP_VALUE,
@@ -406,9 +414,11 @@ class TestLogin:
         )
 
         assert response.status_code == HTTPStatus.OK
-        assert response.json() == LoginResponse(
-            user_id=existing_user.id.value,
-        ).model_dump(mode="json")
+        assert response.json().keys() == {"session_token"}
+        assert response.headers["Cache-Control"] == "no-store"
+        # Building the value object proves the token is canonical Base64 of 32 bytes.
+        SessionToken(response.json()["session_token"])
+        assert LoginResponse.model_validate(response.json())
 
     async def test_login_with_invalid_credentials(
         self,
@@ -535,6 +545,226 @@ class TestLogin:
         assert response.json()["code"] == "VALIDATION_ERROR"
 
 
+class _FailingCleanup:
+    """Cleanup stand-in whose database is lost, as the real use case would report."""
+
+    async def __call__(self) -> None:
+        raise DatabaseUnavailableError() from _connection_lost()
+
+
+async def _stored_sessions(db_session: AsyncSession) -> list[SessionModel]:
+    result = await db_session.execute(select(SessionModel))
+    return list(result.scalars())
+
+
+class TestLoginSession:
+    """Logging in opens a session whose token the client holds and the server hashes."""
+
+    async def test_the_database_holds_only_the_hash_of_the_returned_token(
+        self,
+        client: AsyncClient,
+        db_session: AsyncSession,
+        create_registered_user: Callable[..., Awaitable[User]],
+    ) -> None:
+        existing_user = await create_registered_user()
+
+        response = await _post_login(
+            client, EXISTING_USER_LOOKUP_VALUE, DEFAULT_AUTHENTICATION_KEY
+        )
+
+        token = response.json()["session_token"]
+        (stored,) = await _stored_sessions(db_session)
+        assert stored.user_id == existing_user.id.value
+        expected_hash = Sha256SessionTokenService().hash_token(SessionToken(token))
+        assert stored.token_hash == expected_hash.value
+        row_values = (stored.token_hash, str(stored.user_id), str(stored.issued_at))
+        assert all(token not in value for value in row_values)
+
+    async def test_the_session_is_stamped_with_the_time_of_the_login(
+        self,
+        client: AsyncClient,
+        db_session: AsyncSession,
+        create_registered_user: Callable[..., Awaitable[User]],
+    ) -> None:
+        await create_registered_user()
+        before = datetime.now(UTC)
+
+        await _post_login(
+            client, EXISTING_USER_LOOKUP_VALUE, DEFAULT_AUTHENTICATION_KEY
+        )
+
+        (stored,) = await _stored_sessions(db_session)
+        assert before <= stored.issued_at <= datetime.now(UTC)
+        assert stored.last_used_at == stored.issued_at
+
+    async def test_every_login_opens_a_distinct_session(
+        self,
+        client: AsyncClient,
+        db_session: AsyncSession,
+        create_registered_user: Callable[..., Awaitable[User]],
+    ) -> None:
+        await create_registered_user()
+
+        first = await _post_login(
+            client, EXISTING_USER_LOOKUP_VALUE, DEFAULT_AUTHENTICATION_KEY
+        )
+        second = await _post_login(
+            client, EXISTING_USER_LOOKUP_VALUE, DEFAULT_AUTHENTICATION_KEY
+        )
+
+        assert first.json()["session_token"] != second.json()["session_token"]
+        assert len(await _stored_sessions(db_session)) == 2
+
+    @pytest.mark.parametrize(
+        ("lookup_value", "authentication_key"),
+        [
+            (EXISTING_USER_LOOKUP_VALUE, OTHER_AUTHENTICATION_KEY),
+            (UNKNOWN_USERNAME_HASH, DEFAULT_AUTHENTICATION_KEY),
+        ],
+        ids=["wrong-key", "unknown-user"],
+    )
+    async def test_a_rejected_login_opens_no_session(
+        self,
+        client: AsyncClient,
+        db_session: AsyncSession,
+        create_registered_user: Callable[..., Awaitable[User]],
+        lookup_value: str,
+        authentication_key: str,
+    ) -> None:
+        await create_registered_user()
+
+        response = await _post_login(client, lookup_value, authentication_key)
+
+        assert response.status_code == HTTPStatus.UNAUTHORIZED
+        assert "Cache-Control" not in response.headers
+        assert await _stored_sessions(db_session) == []
+
+
+class TestLoginCleansExpiredSessions:
+    """A login deletes the sessions that expired, whoever they belong to."""
+
+    async def test_expired_sessions_of_any_user_are_deleted_and_valid_ones_kept(
+        self,
+        client: AsyncClient,
+        uow: SqlAlchemyUnitOfWork,
+        db_session: AsyncSession,
+        create_registered_user: Callable[..., Awaitable[User]],
+    ) -> None:
+        existing_user = await create_registered_user()
+        other_user = await create_registered_user(
+            user_id="018e6c4e-5e13-7fa3-aecd-8c4cc87ed166",
+            username_index="T09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT08=",
+        )
+        now = datetime.now(UTC)
+        long_ago = now - timedelta(days=1)
+        expired = [
+            SessionFactory.build(user_id=existing_user.id, issued_at=long_ago),
+            SessionFactory.build(user_id=other_user.id, issued_at=long_ago),
+        ]
+        valid = SessionFactory.build(
+            user_id=other_user.id, issued_at=now - timedelta(minutes=1)
+        )
+        async with uow:
+            for session in (*expired, valid):
+                await uow.sessions.add(session)
+            await uow.commit()
+
+        response = await _post_login(
+            client, EXISTING_USER_LOOKUP_VALUE, DEFAULT_AUTHENTICATION_KEY
+        )
+
+        assert response.status_code == HTTPStatus.OK
+        stored_hashes = {row.token_hash for row in await _stored_sessions(db_session)}
+        assert valid.token_hash.value in stored_hashes
+        assert all(session.token_hash.value not in stored_hashes for session in expired)
+        # The valid session and the one the login just opened.
+        assert len(stored_hashes) == 2
+
+    async def test_authentication_and_cleanup_share_one_unit_of_work(
+        self,
+        client: AsyncClient,
+        session_factory: async_sessionmaker[AsyncSession],
+        uow: SqlAlchemyUnitOfWork,
+        db_session: AsyncSession,
+        create_registered_user: Callable[..., Awaitable[User]],
+    ) -> None:
+        # FastAPI caches the unit of work per request, so the second use case
+        # reuses the instance of the first: this pins that it still works.
+        existing_user = await create_registered_user()
+        expired = SessionFactory.build(
+            user_id=existing_user.id, issued_at=datetime.now(UTC) - timedelta(days=1)
+        )
+        async with uow:
+            await uow.sessions.add(expired)
+            await uow.commit()
+        created: list[SqlAlchemyUnitOfWork] = []
+
+        def counting_get_uow() -> SqlAlchemyUnitOfWork:
+            created.append(SqlAlchemyUnitOfWork(session_factory=session_factory))
+            return created[-1]
+
+        app.dependency_overrides[get_uow] = counting_get_uow
+
+        response = await _post_login(
+            client, EXISTING_USER_LOOKUP_VALUE, DEFAULT_AUTHENTICATION_KEY
+        )
+
+        assert response.status_code == HTTPStatus.OK
+        assert len(created) == 1
+        stored_hashes = {row.token_hash for row in await _stored_sessions(db_session)}
+        assert expired.token_hash.value not in stored_hashes
+        assert len(stored_hashes) == 1
+
+    async def test_a_cleanup_failure_does_not_fail_the_login(
+        self,
+        client: AsyncClient,
+        db_session: AsyncSession,
+        create_registered_user: Callable[..., Awaitable[User]],
+        caplog: pytest.LogCaptureFixture,
+    ) -> None:
+        await create_registered_user()
+        app.dependency_overrides[get_delete_expired_sessions_use_case] = lambda: (
+            _FailingCleanup()
+        )
+
+        with caplog.at_level(logging.DEBUG):
+            response = await _post_login(
+                client, EXISTING_USER_LOOKUP_VALUE, DEFAULT_AUTHENTICATION_KEY
+            )
+
+        assert response.status_code == HTTPStatus.OK
+        token = response.json()["session_token"]
+        (stored,) = await _stored_sessions(db_session)
+        assert stored.token_hash == (
+            Sha256SessionTokenService().hash_token(SessionToken(token)).value
+        )
+        warnings = [r for r in caplog.records if r.levelno == logging.WARNING]
+        assert len(warnings) == 1
+        assert "OperationalError" in warnings[0].getMessage()
+        assert token not in caplog.text
+        assert stored.token_hash not in caplog.text
+
+    async def test_a_cleanup_bug_is_not_swallowed(
+        self,
+        non_raising_client: AsyncClient,
+        create_registered_user: Callable[..., Awaitable[User]],
+    ) -> None:
+        class _BuggyCleanup:
+            async def __call__(self) -> None:
+                raise RuntimeError("bug")
+
+        await create_registered_user()
+        app.dependency_overrides[get_delete_expired_sessions_use_case] = lambda: (
+            _BuggyCleanup()
+        )
+
+        response = await _post_login(
+            non_raising_client, EXISTING_USER_LOOKUP_VALUE, DEFAULT_AUTHENTICATION_KEY
+        )
+
+        assert response.status_code == HTTPStatus.INTERNAL_SERVER_ERROR
+
+
 class TestRegisterUser:
     """Integration tests for the /users endpoint."""
 
@@ -559,7 +789,7 @@ class TestRegisterUser:
             client, request_data.username_hash, request_data.authentication_key
         )
         assert login.status_code == HTTPStatus.OK
-        assert login.json()["user_id"] == body["user_id"]
+        assert "session_token" in login.json()
         options = await _post_login_options(client, request_data.username_hash)
         assert options.json() == LoginOptionsResponse(
             salt=request_data.salt,
@@ -703,7 +933,7 @@ class TestRotateCredentials:
         )
         assert old_login.status_code == HTTPStatus.UNAUTHORIZED
         assert new_login.status_code == HTTPStatus.OK
-        assert new_login.json()["user_id"] == str(existing_user.id.value)
+        assert "session_token" in new_login.json()
         options = await _post_login_options(client, EXISTING_USER_LOOKUP_VALUE)
         assert options.json() == LoginOptionsResponse(
             salt=request_data.new_salt,
