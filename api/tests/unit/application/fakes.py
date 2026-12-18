@@ -3,12 +3,14 @@
 import base64
 import hashlib
 import types
-from datetime import datetime
+from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
 from babylon.auth.application.ports import (
     IAuthenticationVerifierDeriver,
+    IClock,
     IFallbackSaltGenerator,
+    ISessionTokenService,
     IUsernameIndexer,
 )
 from babylon.auth.domain.entities import Session, User
@@ -23,6 +25,7 @@ from babylon.auth.domain.value_objects import (
     AuthenticationKey,
     AuthenticationVerifier,
     MasterPasswordSalt,
+    SessionToken,
     SessionTokenHash,
     UserId,
     UsernameHash,
@@ -210,3 +213,39 @@ class FakeUsernameIndexer(IUsernameIndexer):
         self.calls.append(username_hash)
         digest = hashlib.sha256(username_hash.value.encode()).digest()
         return UsernameIndex(base64.b64encode(digest).decode())
+
+
+class FakeSessionTokenService(ISessionTokenService):
+    """Issues deterministic, distinct tokens and hashes that differ from them.
+
+    Records the tokens it issued and the tokens it was asked to hash, so tests
+    can tell which token a session was opened or looked up with.
+    """
+
+    def __init__(self) -> None:
+        self.issued: list[SessionToken] = []
+        self.hashed: list[SessionToken] = []
+
+    def generate_token(self) -> SessionToken:
+        counter = len(self.issued) + 1
+        token = SessionToken(base64.b64encode(counter.to_bytes(32, "big")).decode())
+        self.issued.append(token)
+        return token
+
+    def hash_token(self, token: SessionToken) -> SessionTokenHash:
+        self.hashed.append(token)
+        digest = hashlib.sha256(b"fake-session-token" + token.value.encode())
+        return SessionTokenHash(base64.b64encode(digest.digest()).decode())
+
+
+class FakeClock(IClock):
+    """Returns a fixed instant that tests move forward explicitly."""
+
+    def __init__(self, now: datetime = datetime(2026, 1, 1, 12, 0, tzinfo=UTC)) -> None:
+        self._now = now
+
+    def now(self) -> datetime:
+        return self._now
+
+    def advance(self, delta: timedelta) -> None:
+        self._now += delta
