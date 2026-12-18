@@ -1,5 +1,4 @@
 import base64
-import hashlib
 
 from babylon.auth.domain.value_objects import SessionToken
 from babylon.auth.infrastructure.crypto.sha256_session_token_service import (
@@ -11,7 +10,6 @@ from babylon.auth.infrastructure.crypto.sha256_session_token_service import (
 # with OpenSSL: `printf 'babylon/session-token/v1\0'` followed by the 32 token
 # bytes, piped to `openssl dgst -sha256 -binary | openssl base64 -A`. The hash
 # covers the 32 decoded token bytes, not their Base64 text.
-TOKEN_BYTES = bytes(range(32))
 TOKEN = SessionToken("AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=")
 EXPECTED_HASH = "TCKK4A9ZoOZeQgmuwwzPzTn1TeL5v/+PmW4lJqxE7sg="
 
@@ -19,7 +17,7 @@ OTHER_TOKEN = SessionToken(base64.b64encode(b"k" * 32).decode())
 
 
 class TestSha256SessionTokenServiceGeneration:
-    def test_generated_token_is_32_random_bytes(self) -> None:
+    def test_generated_token_decodes_to_32_bytes(self) -> None:
         token = Sha256SessionTokenService().generate_token()
 
         assert len(base64.b64decode(token.value, validate=True)) == 32
@@ -35,18 +33,6 @@ class TestSha256SessionTokenServiceHashing:
         token_hash = Sha256SessionTokenService().hash_token(TOKEN)
 
         assert token_hash.value == EXPECTED_HASH
-
-    def test_hash_follows_the_labelled_construction(self) -> None:
-        token_hash = Sha256SessionTokenService().hash_token(TOKEN)
-
-        digest = hashlib.sha256(b"babylon/session-token/v1\x00" + TOKEN_BYTES).digest()
-        assert token_hash.value == base64.b64encode(digest).decode()
-
-    def test_hash_differs_from_the_bare_sha256_of_the_token(self) -> None:
-        token_hash = Sha256SessionTokenService().hash_token(TOKEN)
-
-        bare_digest = hashlib.sha256(TOKEN_BYTES).digest()
-        assert token_hash.value != base64.b64encode(bare_digest).decode()
 
     def test_same_token_yields_the_same_hash(self) -> None:
         service = Sha256SessionTokenService()

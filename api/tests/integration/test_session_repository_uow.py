@@ -1,5 +1,6 @@
 """Integration tests of session persistence through the Unit of Work."""
 
+from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime, timedelta
 
 import pytest
@@ -44,6 +45,10 @@ async def _stored_session(
 ) -> Session | None:
     async with uow:
         return await uow.sessions.find_by_token_hash(session.token_hash)
+
+
+async def _is_stored(uow: SqlAlchemyUnitOfWork, session: Session) -> bool:
+    return await _stored_session(uow, session) is not None
 
 
 @pytest.fixture
@@ -275,9 +280,12 @@ async def test_delete_expired_agrees_with_the_domain_expiry_rule(
         await uow.sessions.delete_expired(now)
         await uow.commit()
 
-    for session in sessions:
-        stored = await _stored_session(uow, session)
-        assert (stored is None) == session.is_expired(now)
+    surviving = {
+        session.token_hash for session in sessions if await _is_stored(uow, session)
+    }
+    assert surviving == {
+        session.token_hash for session in sessions if not session.is_expired(now)
+    }
 
 
 @pytest.mark.asyncio
@@ -319,24 +327,13 @@ async def test_changes_without_commit_are_rolled_back(
 @pytest.mark.asyncio
 async def test_find_reports_a_row_breaking_domain_rules_as_corrupted(
     uow: SqlAlchemyUnitOfWork,
-    session_factory: async_sessionmaker[AsyncSession],
+    corrupt_stored_sessions: Callable[[], Awaitable[None]],
     user: User,
 ) -> None:
     """A stored row the domain rejects is reported without leaking the token hash."""
     session = SessionFactory.build(user_id=user.id)
     await _store_sessions(uow, session)
-    async with session_factory() as db_session:
-        # The check constraint is the only thing keeping such a row out; the
-        # connection's transaction is rolled back at the end of the test.
-        await db_session.execute(
-            text(
-                "ALTER TABLE sessions DROP CONSTRAINT ck_sessions_last_use_after_issue"
-            )
-        )
-        await db_session.execute(
-            text("UPDATE sessions SET last_used_at = issued_at - interval '1 hour'")
-        )
-        await db_session.commit()
+    await corrupt_stored_sessions()
 
     with pytest.raises(CorruptedRecordError) as error_info:
         async with uow:

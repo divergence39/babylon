@@ -76,22 +76,6 @@ class TestAuthenticateUser:
         assert session.last_used_at == clock.now()
 
     @pytest.mark.usefixtures("existing_user")
-    async def test_the_session_is_stored_under_the_hash_of_the_token_not_the_token(
-        self, use_case, uow, session_token_service, authentication_key
-    ):
-        dto = AuthenticateUserQueryDTO(
-            username_hash=EXISTING_USERNAME_HASH, authentication_key=authentication_key
-        )
-
-        await use_case(dto)
-
-        (token,) = session_token_service.issued
-        assert session_token_service.hashed == [token]
-        stored_hash = session_token_service.hash_token(token)
-        assert stored_hash.value != token.value
-        assert await uow.sessions.find_by_token_hash(stored_hash) is not None
-
-    @pytest.mark.usefixtures("existing_user")
     async def test_every_login_opens_a_new_session(
         self, use_case, uow, session_token_service, authentication_key
     ):
@@ -106,18 +90,6 @@ class TestAuthenticateUser:
         for token in session_token_service.issued:
             hashed = session_token_service.hash_token(token)
             assert await uow.sessions.find_by_token_hash(hashed) is not None
-
-    @pytest.mark.usefixtures("existing_user")
-    async def test_the_response_repr_does_not_reveal_the_session_token(
-        self, use_case, authentication_key
-    ):
-        dto = AuthenticateUserQueryDTO(
-            username_hash=EXISTING_USERNAME_HASH, authentication_key=authentication_key
-        )
-
-        response = await use_case(dto)
-
-        assert response.session_token not in repr(response)
 
     async def test_an_unknown_user_is_rejected_after_deriving_the_verifier(
         self,

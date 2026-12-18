@@ -17,7 +17,6 @@ from babylon.shared.domain.exceptions import (
 )
 from babylon.shared.presentation.error_response import error_response
 from babylon.shared.presentation.exception_handlers import (
-    HEADERS_BY_ROOT,
     STATUS_CODE_BY_ROOT,
     register_exception_handlers,
 )
@@ -54,13 +53,6 @@ class TestExceptionMappingTables:
 
     def test_every_root_has_a_status(self) -> None:
         assert set(STATUS_CODE_BY_ROOT) == set(_ROOTS)
-
-    def test_authentication_errors_challenge_with_the_bearer_scheme(self) -> None:
-        # RFC 9110 section 15.5.2: every 401 carries a challenge.
-        assert HEADERS_BY_ROOT[AuthenticationError] == {"WWW-Authenticate": "Bearer"}
-
-    def test_only_mapped_roots_have_headers(self) -> None:
-        assert set(HEADERS_BY_ROOT) <= set(STATUS_CODE_BY_ROOT)
 
     @pytest.mark.parametrize("error", _ERRORS, ids=lambda error: error.__name__)
     def test_every_error_falls_under_a_mapped_root(

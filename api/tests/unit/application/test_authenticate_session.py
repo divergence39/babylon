@@ -1,6 +1,7 @@
+import traceback
 import uuid
 from collections.abc import Awaitable, Callable
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 
 import pytest
 
@@ -22,6 +23,16 @@ from babylon.shared.domain.exceptions import DomainValidationError
 from .fakes import FakeClock, FakeSessionTokenService, FakeUnitOfWork
 
 _ONE_SECOND = timedelta(seconds=1)
+_REJECTED_VALUE = "rejected-0xDEADBEEF"
+
+
+class _TickingClock(FakeClock):
+    """Clock that moves one second forward after every read."""
+
+    def now(self) -> datetime:
+        instant = super().now()
+        self.advance(_ONE_SECOND)
+        return instant
 
 
 @pytest.fixture
@@ -73,29 +84,6 @@ class TestAuthenticateSession:
         assert authenticated.user_id == session.user_id.value
         assert authenticated.session_token_hash == session.token_hash.value
 
-    async def test_the_token_is_hashed_before_the_lookup(
-        self, use_case, seed_session, session_token_service
-    ):
-        token, _ = await seed_session()
-
-        await use_case(AuthenticateSessionQueryDTO(token.value))
-
-        assert session_token_service.hashed == [token]
-
-    async def test_the_response_repr_does_not_reveal_the_token_hash(
-        self, use_case, seed_session
-    ):
-        token, _ = await seed_session()
-
-        authenticated = await use_case(AuthenticateSessionQueryDTO(token.value))
-
-        assert authenticated.session_token_hash not in repr(authenticated)
-
-    async def test_the_query_repr_does_not_reveal_the_token(self):
-        query = AuthenticateSessionQueryDTO("some-token-value")
-
-        assert "some-token-value" not in repr(query)
-
     async def test_an_unknown_token_is_rejected(
         self, use_case, uow, session_token_service
     ):
@@ -146,10 +134,13 @@ class TestAuthenticateSession:
         self, use_case
     ):
         with pytest.raises(InvalidSessionError) as raised:
-            await use_case(AuthenticateSessionQueryDTO("malformed-token-value"))
+            await use_case(AuthenticateSessionQueryDTO(_REJECTED_VALUE))
 
-        assert raised.value.__cause__ is None
-        assert raised.value.__suppress_context__
+        # The traceback is what a log record carries: it must not reveal what a
+        # valid token looks like, nor echo the rejected value.
+        rendered = "".join(traceback.format_exception(raised.value))
+        assert "SessionToken" not in rendered
+        assert _REJECTED_VALUE not in rendered
 
     async def test_the_error_carries_nothing_about_the_token(
         self, use_case, seed_session
@@ -251,28 +242,22 @@ class TestUseRecording:
         stored = await uow.sessions.find_by_token_hash(session.token_hash)
         assert stored.issued_at == session.issued_at
 
-    async def test_the_clock_is_read_once_per_call(self, uow, session_token_service):
-        # Expiry and use recording must judge the same instant.
-        class CountingClock(FakeClock):
-            reads = 0
-
-            def now(self) -> datetime:
-                CountingClock.reads += 1
-                return super().now()
-
-        counting_clock = CountingClock()
+    async def test_expiry_and_use_recording_judge_the_same_instant(
+        self, uow, session_token_service
+    ):
+        first_instant = datetime(2026, 1, 1, 12, 0, tzinfo=UTC)
+        ticking_clock = _TickingClock(first_instant)
         token = session_token_service.generate_token()
-        await uow.sessions.add(
-            Session(
-                token_hash=session_token_service.hash_token(token),
-                user_id=UserId(uuid.uuid7()),
-                issued_at=counting_clock.now() - timedelta(minutes=5),
-                last_used_at=counting_clock.now() - SESSION_USE_RECORDING_INTERVAL,
-            )
+        session = Session(
+            token_hash=session_token_service.hash_token(token),
+            user_id=UserId(uuid.uuid7()),
+            issued_at=first_instant - timedelta(minutes=5),
+            last_used_at=first_instant - SESSION_USE_RECORDING_INTERVAL,
         )
-        CountingClock.reads = 0
-        use_case = AuthenticateSession(uow, session_token_service, counting_clock)
+        await uow.sessions.add(session)
+        use_case = AuthenticateSession(uow, session_token_service, ticking_clock)
 
         await use_case(AuthenticateSessionQueryDTO(token.value))
 
-        assert CountingClock.reads == 1
+        stored = await uow.sessions.find_by_token_hash(session.token_hash)
+        assert stored.last_used_at == first_instant

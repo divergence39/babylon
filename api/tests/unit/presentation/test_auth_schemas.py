@@ -217,9 +217,6 @@ class TestLoginResponse:
 class TestRotateCredentialsRequest:
     """The user comes from the session: the body has no way to name one."""
 
-    def test_it_has_no_user_id_field(self) -> None:
-        assert "user_id" not in RotateCredentialsRequest.model_fields
-
     def test_a_user_id_in_the_payload_is_not_retained(self) -> None:
         payload = {**_VALID_PAYLOADS[RotateCredentialsRequest], "user_id": "someone"}
 

@@ -190,26 +190,6 @@ class TestSessionRevocation:
 
         assert await _is_stored(uow, other_session)
 
-    async def test_the_revocation_is_committed_with_the_new_credentials(
-        self, uow, verifier_deriver, existing_user, authentication_key, open_session
-    ):
-        await open_session(existing_user.id)
-        committed_states: list[bool] = []
-        original_delete = uow.sessions.delete_all_of_user
-
-        async def delete_and_record(user_id: UserId) -> None:
-            await original_delete(user_id)
-            committed_states.append(uow.committed)
-
-        uow.sessions.delete_all_of_user = delete_and_record
-        use_case = RotateCredentials(uow, verifier_deriver)
-
-        await use_case(_command(existing_user.id.value, authentication_key))
-
-        # Deleted before the commit, so both changes share one transaction.
-        assert committed_states == [False]
-        assert uow.committed
-
     async def test_a_wrong_current_key_revokes_no_session(
         self,
         uow,

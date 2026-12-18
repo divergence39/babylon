@@ -136,6 +136,30 @@ def corrupt_user_record(
 
 
 @pytest.fixture
+def corrupt_stored_sessions(
+    session_factory: async_sessionmaker[AsyncSession],
+) -> Callable[[], Awaitable[None]]:
+    """Provide a helper that makes every stored session violate the domain rules."""
+
+    async def _corrupt() -> None:
+        async with session_factory() as session:
+            # The check constraint is the only thing keeping such a row out; the
+            # connection's transaction is rolled back at the end of the test.
+            await session.execute(
+                text(
+                    "ALTER TABLE sessions "
+                    "DROP CONSTRAINT ck_sessions_last_use_after_issue"
+                )
+            )
+            await session.execute(
+                text("UPDATE sessions SET last_used_at = issued_at - interval '1 hour'")
+            )
+            await session.commit()
+
+    return _corrupt
+
+
+@pytest.fixture
 def user_factory() -> type[UserFactory]:
     """Expose the UserFactory for integration tests."""
     return UserFactory

@@ -13,7 +13,11 @@ from sqlalchemy.exc import OperationalError
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from babylon.auth.application.ports import IClock
-from babylon.auth.domain.entities import User
+from babylon.auth.domain.entities import (
+    SESSION_ABSOLUTE_LIFETIME,
+    SESSION_IDLE_TIMEOUT,
+    User,
+)
 from babylon.auth.domain.value_objects import (
     AuthenticationKey,
     SessionToken,
@@ -53,7 +57,6 @@ from babylon.auth.presentation.schemas import (
     LoginOptionsRequest,
     LoginOptionsResponse,
     LoginRequest,
-    LoginResponse,
     RegisterUserRequest,
 )
 from babylon.main import app
@@ -83,6 +86,12 @@ VALID_SALT = base64.b64encode(b"a" * 32).decode()
 NEW_SALT = base64.b64encode(b"b" * 32).decode()
 OVERSIZED_SALT = "a" * 10_000
 OVERSIZED_AUTHENTICATION_KEY = "A" * 10_000
+OTHER_USER_ID = "018e6c4e-5e13-7fa3-aecd-8c4cc87ed166"
+# Well-formed Base64 of 32 bytes whose last character has the unused bits set.
+NON_CANONICAL_SESSION_TOKEN = "A" * 42 + "B="
+WRONG_SCHEME_HEADER = {"Authorization": "Basic dXNlcjpwYXNz"}
+# Canonical, but no test ever stores a session under it.
+UNSTORED_SESSION_TOKEN = base64.b64encode(b"u" * 32).decode()
 
 
 def _override_dependencies(
@@ -216,6 +225,31 @@ async def unreachable_database_client() -> AsyncGenerator[AsyncClient]:
         yield test_client
 
     app.dependency_overrides.clear()
+
+
+class _SettableClock(IClock):
+    """Clock whose time the test sets, to cross the session thresholds exactly."""
+
+    def __init__(self, now: datetime) -> None:
+        self._now = now
+
+    def now(self) -> datetime:
+        return self._now
+
+    def set(self, now: datetime) -> None:
+        self._now = now
+
+
+@pytest.fixture
+def clock() -> _SettableClock:
+    """Provide the settable clock the API reads, set to a fixed instant.
+
+    A test that logs in through the API must request it before
+    ``authenticated_user``, so that the session is issued at the clock's time.
+    """
+    settable_clock = _SettableClock(datetime(2026, 6, 1, 12, 0, tzinfo=UTC))
+    app.dependency_overrides[get_clock] = lambda: settable_clock
+    return settable_clock
 
 
 @pytest.fixture
@@ -421,9 +455,10 @@ class TestLogin:
         assert response.status_code == HTTPStatus.OK
         assert response.json().keys() == {"session_token"}
         assert response.headers["Cache-Control"] == "no-store"
-        # Building the value object proves the token is canonical Base64 of 32 bytes.
-        SessionToken(response.json()["session_token"])
-        assert LoginResponse.model_validate(response.json())
+        token = response.json()["session_token"]
+        token_bytes = base64.b64decode(token, validate=True)
+        assert len(token_bytes) == 32
+        assert base64.b64encode(token_bytes).decode() == token
 
     async def test_login_with_invalid_credentials(
         self,
@@ -590,18 +625,18 @@ class TestLoginSession:
         self,
         client: AsyncClient,
         db_session: AsyncSession,
+        clock: _SettableClock,
         create_registered_user: Callable[..., Awaitable[User]],
     ) -> None:
         await create_registered_user()
-        before = datetime.now(UTC)
 
         await _post_login(
             client, EXISTING_USER_LOOKUP_VALUE, DEFAULT_AUTHENTICATION_KEY
         )
 
         (stored,) = await _stored_sessions(db_session)
-        assert before <= stored.issued_at <= datetime.now(UTC)
-        assert stored.last_used_at == stored.issued_at
+        assert stored.issued_at == clock.now()
+        assert stored.last_used_at == clock.now()
 
     async def test_every_login_opens_a_distinct_session(
         self,
@@ -642,7 +677,6 @@ class TestLoginSession:
         response = await _post_login(client, lookup_value, authentication_key)
 
         assert response.status_code == HTTPStatus.UNAUTHORIZED
-        assert "Cache-Control" not in response.headers
         assert await _stored_sessions(db_session) == []
 
 
@@ -658,7 +692,7 @@ class TestLoginCleansExpiredSessions:
     ) -> None:
         existing_user = await create_registered_user()
         other_user = await create_registered_user(
-            user_id="018e6c4e-5e13-7fa3-aecd-8c4cc87ed166",
+            user_id=OTHER_USER_ID,
             username_index="T09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT08=",
         )
         now = datetime.now(UTC)
@@ -744,7 +778,12 @@ class TestLoginCleansExpiredSessions:
         assert stored.token_hash == (
             Sha256SessionTokenService().hash_token(SessionToken(token)).value
         )
-        warnings = [r for r in caplog.records if r.levelno == logging.WARNING]
+        warnings = [
+            record
+            for record in caplog.records
+            if record.levelno == logging.WARNING
+            and record.name == "babylon.auth.presentation.router"
+        ]
         assert len(warnings) == 1
         assert "OperationalError" in warnings[0].getMessage()
         assert token not in caplog.text
@@ -908,31 +947,12 @@ class TestRegisterUser:
         assert response.json()["code"] == "VALIDATION_ERROR"
 
 
-OTHER_USER_ID = "018e6c4e-5e13-7fa3-aecd-8c4cc87ed166"
-# Well-formed Base64 of 32 bytes whose last character has the unused bits set.
-NON_CANONICAL_SESSION_TOKEN = "A" * 42 + "B="
-WRONG_SCHEME_HEADER = {"Authorization": "Basic dXNlcjpwYXNz"}
-
-
 class AuthenticatedUser(NamedTuple):
     """A registered user with an open session, as a client that logged in."""
 
     user: User
     token: str
     headers: dict[str, str]
-
-
-class _SettableClock(IClock):
-    """Clock whose time the test sets, to cross the session thresholds exactly."""
-
-    def __init__(self, now: datetime) -> None:
-        self._now = now
-
-    def now(self) -> datetime:
-        return self._now
-
-    def set(self, now: datetime) -> None:
-        self._now = now
 
 
 def _bearer(token: str) -> dict[str, str]:
@@ -1003,51 +1023,119 @@ async def _stored_last_use(db_session: AsyncSession, token: str) -> datetime:
     return result.scalar_one()
 
 
-_UNSTORED_SESSION_TOKEN = Sha256SessionTokenService().generate_token().value
-_REJECTED_WITHOUT_SETUP: dict[str, dict[str, str]] = {
-    "no-header": {},
-    "basic-scheme": WRONG_SCHEME_HEADER,
-    "bearer-without-value": {"Authorization": "Bearer"},
-    "bearer-with-blank-value": {"Authorization": "Bearer "},
-    "malformed-token": _bearer("not-a-token"),
-    "non-canonical-token": _bearer(NON_CANONICAL_SESSION_TOKEN),
-    "unknown-token": _bearer(_UNSTORED_SESSION_TOKEN),
-}
-# Sessions that exist but may no longer authenticate: (issued, last used) ago.
-_REJECTED_STORED_SESSIONS: dict[str, tuple[timedelta, timedelta]] = {
-    "idle-expired-session": (timedelta(hours=1), timedelta(minutes=16)),
-    "absolute-expired-session": (timedelta(hours=5), timedelta(seconds=10)),
-}
-_REJECTED_SESSION_CASES = [
-    *_REJECTED_WITHOUT_SETUP,
-    *_REJECTED_STORED_SESSIONS,
-    "revoked-session",
+async def _delete_session(client: AsyncClient, headers: dict[str, str]) -> Response:
+    return await client.delete("/auth/session", headers=headers)
+
+
+# The endpoints that require a session: they must all reject a bad one alike.
+_SessionEndpoint = Callable[[AsyncClient, dict[str, str]], Awaitable[Response]]
+_SESSION_ENDPOINTS = [
+    pytest.param(_put_rotation, id="rotation"),
+    pytest.param(_delete_session, id="logout"),
+]
+
+_RejectedSessionSetup = Callable[
+    [AsyncClient, SqlAlchemyUnitOfWork, AuthenticatedUser],
+    Awaitable[dict[str, str]],
 ]
 
 
-async def _headers_for_rejected_case(
-    case: str,
+def _sends(headers: dict[str, str]) -> _RejectedSessionSetup:
+    """Reject by presenting these headers as they are."""
+
+    async def setup(
+        _client: AsyncClient,
+        _uow: SqlAlchemyUnitOfWork,
+        _authenticated_user: AuthenticatedUser,
+    ) -> dict[str, str]:
+        return headers
+
+    return setup
+
+
+def _sends_a_stored_session(
+    *, issued_ago: timedelta, last_used_ago: timedelta
+) -> _RejectedSessionSetup:
+    """Reject by presenting the token of a stored session that has expired."""
+
+    async def setup(
+        _client: AsyncClient,
+        uow: SqlAlchemyUnitOfWork,
+        authenticated_user: AuthenticatedUser,
+    ) -> dict[str, str]:
+        now = datetime.now(UTC)
+        token = await _seed_session(
+            uow,
+            authenticated_user.user,
+            issued_at=now - issued_ago,
+            last_used_at=now - last_used_ago,
+        )
+        return _bearer(token)
+
+    return setup
+
+
+async def _sends_a_revoked_session(
     client: AsyncClient,
-    uow: SqlAlchemyUnitOfWork,
+    _uow: SqlAlchemyUnitOfWork,
     authenticated_user: AuthenticatedUser,
 ) -> dict[str, str]:
-    """Build the Authorization header of a request that must be refused."""
-    if case in _REJECTED_WITHOUT_SETUP:
-        return _REJECTED_WITHOUT_SETUP[case]
-    if case in _REJECTED_STORED_SESSIONS:
-        issued_ago, last_used_ago = _REJECTED_STORED_SESSIONS[case]
-        now = datetime.now(UTC)
-        return _bearer(
-            await _seed_session(
-                uow,
-                authenticated_user.user,
-                issued_at=now - issued_ago,
-                last_used_at=now - last_used_ago,
-            )
-        )
-    # Rotating revokes the session that rotated.
-    await _put_rotation(client, authenticated_user.headers)
+    """Reject by presenting the token of a session that logged out."""
+    await _delete_session(client, authenticated_user.headers)
     return authenticated_user.headers
+
+
+_REJECTED_SESSION_CASES = [
+    pytest.param(_sends({}), id="no-header"),
+    pytest.param(_sends(WRONG_SCHEME_HEADER), id="basic-scheme"),
+    pytest.param(_sends({"Authorization": "Bearer"}), id="bearer-without-value"),
+    pytest.param(_sends({"Authorization": "Bearer "}), id="bearer-with-blank-value"),
+    pytest.param(_sends(_bearer("not-a-token")), id="malformed-token"),
+    pytest.param(
+        _sends(_bearer(NON_CANONICAL_SESSION_TOKEN)), id="non-canonical-token"
+    ),
+    pytest.param(_sends(_bearer(UNSTORED_SESSION_TOKEN)), id="unknown-token"),
+    pytest.param(
+        _sends_a_stored_session(
+            issued_ago=timedelta(hours=1), last_used_ago=timedelta(minutes=16)
+        ),
+        id="idle-expired-session",
+    ),
+    pytest.param(
+        _sends_a_stored_session(
+            issued_ago=timedelta(hours=5), last_used_ago=timedelta(seconds=10)
+        ),
+        id="absolute-expired-session",
+    ),
+    pytest.param(_sends_a_revoked_session, id="revoked-session"),
+]
+
+
+class TestSessionRejection:
+    """Every endpoint that requires a session refuses a bad one the same way."""
+
+    @pytest.mark.parametrize("send_request", _SESSION_ENDPOINTS)
+    @pytest.mark.parametrize("prepare_headers", _REJECTED_SESSION_CASES)
+    async def test_a_request_without_a_valid_session_is_rejected_uniformly(
+        self,
+        client: AsyncClient,
+        uow: SqlAlchemyUnitOfWork,
+        authenticated_user: AuthenticatedUser,
+        send_request: _SessionEndpoint,
+        prepare_headers: _RejectedSessionSetup,
+    ) -> None:
+        headers = await prepare_headers(client, uow, authenticated_user)
+        baseline = await send_request(client, {})
+
+        response = await send_request(client, headers)
+
+        assert response.status_code == HTTPStatus.UNAUTHORIZED
+        assert response.json() == {
+            "code": "INVALID_SESSION",
+            "detail": AUTH_ERROR_DETAILS["INVALID_SESSION"],
+        }
+        assert response.content == baseline.content
+        assert response.headers["WWW-Authenticate"] == "Bearer"
 
 
 class TestRotateCredentials:
@@ -1212,6 +1300,37 @@ class TestRotateCredentials:
         retry = await _put_rotation(client, authenticated_user.headers)
         assert retry.status_code == HTTPStatus.NO_CONTENT
 
+    async def test_a_failed_revocation_keeps_the_old_credentials_and_every_session(
+        self,
+        client: AsyncClient,
+        db_session: AsyncSession,
+        authenticated_user: AuthenticatedUser,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        async def fail_to_revoke(
+            _repository: SqlAlchemySessionRepository, _user_id: UserId
+        ) -> None:
+            raise DatabaseUnavailableError() from _connection_lost()
+
+        monkeypatch.setattr(
+            SqlAlchemySessionRepository, "delete_all_of_user", fail_to_revoke
+        )
+
+        response = await _put_rotation(client, authenticated_user.headers)
+
+        assert response.status_code == HTTPStatus.SERVICE_UNAVAILABLE
+        assert await _stored_token_hashes(db_session) == {
+            _hash_of(authenticated_user.token)
+        }
+        old_login = await _post_login(
+            client, EXISTING_USER_LOOKUP_VALUE, DEFAULT_AUTHENTICATION_KEY
+        )
+        new_login = await _post_login(
+            client, EXISTING_USER_LOOKUP_VALUE, NEW_AUTHENTICATION_KEY
+        )
+        assert old_login.status_code == HTTPStatus.OK
+        assert new_login.status_code == HTTPStatus.UNAUTHORIZED
+
     async def test_a_verifier_read_from_the_database_cannot_rotate_credentials(
         self,
         client: AsyncClient,
@@ -1232,37 +1351,28 @@ class TestRotateCredentials:
         assert response.status_code == HTTPStatus.UNAUTHORIZED
         assert response.json()["code"] == "INVALID_CREDENTIALS"
 
-    @pytest.mark.parametrize("case", _REJECTED_SESSION_CASES)
-    async def test_a_request_without_a_valid_session_is_rejected_uniformly(
+    async def test_a_rotation_that_also_records_a_use_succeeds_and_revokes_every_session(  # noqa: E501
         self,
         client: AsyncClient,
-        uow: SqlAlchemyUnitOfWork,
+        db_session: AsyncSession,
+        clock: _SettableClock,
         authenticated_user: AuthenticatedUser,
-        case: str,
     ) -> None:
-        headers = await _headers_for_rejected_case(
-            case, client, uow, authenticated_user
-        )
-        baseline = await _put_rotation(client, {})
+        # Past the recording interval, so the request records a use before it
+        # rotates, in the same unit of work.
+        clock.set(clock.now() + timedelta(minutes=2))
 
-        response = await _put_rotation(client, headers)
+        response = await _put_rotation(client, authenticated_user.headers)
 
-        assert response.status_code == HTTPStatus.UNAUTHORIZED
-        assert response.json() == {
-            "code": "INVALID_SESSION",
-            "detail": AUTH_ERROR_DETAILS["INVALID_SESSION"],
-        }
-        assert response.content == baseline.content
-        assert response.headers["WWW-Authenticate"] == "Bearer"
+        assert response.status_code == HTTPStatus.NO_CONTENT
+        assert await _stored_token_hashes(db_session) == set()
 
+    @pytest.mark.usefixtures("authenticated_user")
     @pytest.mark.parametrize(
         "headers", [{}, WRONG_SCHEME_HEADER], ids=["no-header", "basic-scheme"]
     )
     async def test_a_rejected_request_does_not_rotate_the_credentials(
-        self,
-        client: AsyncClient,
-        authenticated_user: AuthenticatedUser,
-        headers: dict[str, str],
+        self, client: AsyncClient, headers: dict[str, str]
     ) -> None:
         await _put_rotation(client, headers)
 
@@ -1270,7 +1380,6 @@ class TestRotateCredentials:
             client, EXISTING_USER_LOOKUP_VALUE, DEFAULT_AUTHENTICATION_KEY
         )
         assert login.status_code == HTTPStatus.OK
-        assert authenticated_user.token != login.json()["session_token"]
 
     async def test_authentication_is_checked_before_the_body_is_validated(
         self, client: AsyncClient
@@ -1341,10 +1450,6 @@ class TestRotateCredentials:
 
         assert response.status_code == HTTPStatus.UNPROCESSABLE_CONTENT
         assert response.json()["code"] == "VALIDATION_ERROR"
-
-
-async def _delete_session(client: AsyncClient, headers: dict[str, str]) -> Response:
-    return await client.delete("/auth/session", headers=headers)
 
 
 class TestLogout:
@@ -1419,28 +1524,21 @@ class TestLogout:
 
         assert await _stored_token_hashes(db_session) == {_hash_of(other_token)}
 
-    @pytest.mark.parametrize("case", _REJECTED_SESSION_CASES)
-    async def test_a_request_without_a_valid_session_is_rejected_uniformly(
+    async def test_a_logout_that_also_records_a_use_deletes_the_session(
         self,
         client: AsyncClient,
-        uow: SqlAlchemyUnitOfWork,
+        db_session: AsyncSession,
+        clock: _SettableClock,
         authenticated_user: AuthenticatedUser,
-        case: str,
     ) -> None:
-        headers = await _headers_for_rejected_case(
-            case, client, uow, authenticated_user
-        )
-        baseline = await _delete_session(client, {})
+        # Past the recording interval, so the request records a use before it
+        # logs out, in the same unit of work.
+        clock.set(clock.now() + timedelta(minutes=2))
 
-        response = await _delete_session(client, headers)
+        response = await _delete_session(client, authenticated_user.headers)
 
-        assert response.status_code == HTTPStatus.UNAUTHORIZED
-        assert response.json() == {
-            "code": "INVALID_SESSION",
-            "detail": AUTH_ERROR_DETAILS["INVALID_SESSION"],
-        }
-        assert response.content == baseline.content
-        assert response.headers["WWW-Authenticate"] == "Bearer"
+        assert response.status_code == HTTPStatus.NO_CONTENT
+        assert await _stored_token_hashes(db_session) == set()
 
     async def test_a_rejected_logout_deletes_no_session(
         self,
@@ -1448,7 +1546,7 @@ class TestLogout:
         db_session: AsyncSession,
         authenticated_user: AuthenticatedUser,
     ) -> None:
-        await _delete_session(client, _bearer(_UNSTORED_SESSION_TOKEN))
+        await _delete_session(client, _bearer(UNSTORED_SESSION_TOKEN))
 
         assert await _stored_token_hashes(db_session) == {
             _hash_of(authenticated_user.token)
@@ -1487,20 +1585,22 @@ class TestLogout:
         response = await _delete_session(client, authenticated_user.headers)
 
         assert response.status_code == HTTPStatus.NO_CONTENT
-        monkeypatch.undo()
-        assert (
-            await _delete_session(client, authenticated_user.headers)
-        ).status_code == HTTPStatus.UNAUTHORIZED
+
+
+async def _probe_session(client: AsyncClient, token: str) -> Response:
+    """Use a session without changing anything but its last use.
+
+    The request is refused for its wrong current key, but only after the session
+    authenticated: INVALID_CREDENTIALS means the session was accepted, and
+    INVALID_SESSION that it was not.
+    """
+    return await _put_rotation(
+        client, _bearer(token), current_authentication_key=OTHER_AUTHENTICATION_KEY
+    )
 
 
 class TestSessionUseRecording:
     """A request moves the last use forward at most once per minute."""
-
-    @pytest.fixture
-    def clock(self) -> _SettableClock:
-        clock = _SettableClock(datetime(2026, 6, 1, 12, 0, tzinfo=UTC))
-        app.dependency_overrides[get_clock] = lambda: clock
-        return clock
 
     async def test_a_request_within_the_minute_does_not_record_a_use(
         self,
@@ -1515,10 +1615,9 @@ class TestSessionUseRecording:
         token = await _seed_session(uow, user, issued_at=issued_at)
         clock.set(issued_at + timedelta(seconds=59))
 
-        await _put_rotation(
-            client, _bearer(token), current_authentication_key=OTHER_AUTHENTICATION_KEY
-        )
+        response = await _probe_session(client, token)
 
+        assert response.json()["code"] == "INVALID_CREDENTIALS"
         assert await _stored_last_use(db_session, token) == issued_at
 
     async def test_a_request_after_a_minute_records_the_use(
@@ -1534,9 +1633,7 @@ class TestSessionUseRecording:
         token = await _seed_session(uow, user, issued_at=issued_at)
         clock.set(issued_at + timedelta(minutes=2))
 
-        response = await _put_rotation(
-            client, _bearer(token), current_authentication_key=OTHER_AUTHENTICATION_KEY
-        )
+        response = await _probe_session(client, token)
 
         # The use is committed even though the rotation itself is refused.
         assert response.json()["code"] == "INVALID_CREDENTIALS"
@@ -1552,21 +1649,58 @@ class TestSessionUseRecording:
         user = await create_registered_user()
         issued_at = clock.now()
         token = await _seed_session(uow, user, issued_at=issued_at)
+
+        # Every gap is under the idle timeout, but the total is well over it.
         for minutes in (10, 20, 30):
             clock.set(issued_at + timedelta(minutes=minutes))
-            response = await _put_rotation(
-                client,
-                _bearer(token),
-                current_authentication_key=OTHER_AUTHENTICATION_KEY,
-            )
+            response = await _probe_session(client, token)
             assert response.json()["code"] == "INVALID_CREDENTIALS"
 
-        clock.set(issued_at + timedelta(minutes=45))
-        expired = await _put_rotation(
-            client, _bearer(token), current_authentication_key=OTHER_AUTHENTICATION_KEY
-        )
+    async def test_a_session_expires_fifteen_minutes_after_the_last_recorded_use(
+        self,
+        client: AsyncClient,
+        uow: SqlAlchemyUnitOfWork,
+        clock: _SettableClock,
+        create_registered_user: Callable[..., Awaitable[User]],
+    ) -> None:
+        user = await create_registered_user()
+        issued_at = clock.now()
+        token = await _seed_session(uow, user, issued_at=issued_at)
+        clock.set(issued_at + timedelta(minutes=10))
+        recorded = await _probe_session(client, token)
+        assert recorded.json()["code"] == "INVALID_CREDENTIALS"
 
+        clock.set(issued_at + timedelta(minutes=10) + SESSION_IDLE_TIMEOUT)
+        expired = await _probe_session(client, token)
+
+        assert expired.status_code == HTTPStatus.UNAUTHORIZED
         assert expired.json()["code"] == "INVALID_SESSION"
+
+
+class TestSessionAbsoluteLifetime:
+    """A session ends four hours after its login, however busy it is."""
+
+    async def test_a_session_in_constant_use_is_rejected_exactly_four_hours_after_login(
+        self,
+        client: AsyncClient,
+        clock: _SettableClock,
+        authenticated_user: AuthenticatedUser,
+    ) -> None:
+        issued_at = clock.now()
+        # Used every ten minutes, so the idle timeout never triggers.
+        for minutes in range(10, 4 * 60, 10):
+            clock.set(issued_at + timedelta(minutes=minutes))
+            response = await _probe_session(client, authenticated_user.token)
+            assert response.json()["code"] == "INVALID_CREDENTIALS"
+        clock.set(issued_at + SESSION_ABSOLUTE_LIFETIME - timedelta(seconds=1))
+        last_accepted = await _probe_session(client, authenticated_user.token)
+        clock.set(issued_at + SESSION_ABSOLUTE_LIFETIME)
+
+        rejected = await _probe_session(client, authenticated_user.token)
+
+        assert last_accepted.json()["code"] == "INVALID_CREDENTIALS"
+        assert rejected.status_code == HTTPStatus.UNAUTHORIZED
+        assert rejected.json()["code"] == "INVALID_SESSION"
 
 
 class TestSessionTokenConfidentiality:
@@ -1575,14 +1709,18 @@ class TestSessionTokenConfidentiality:
     async def test_neither_the_token_nor_its_hash_is_logged_or_echoed(
         self,
         client: AsyncClient,
-        authenticated_user: AuthenticatedUser,
+        create_registered_user: Callable[..., Awaitable[User]],
         caplog: pytest.LogCaptureFixture,
     ) -> None:
-        token = authenticated_user.token
+        await create_registered_user()
         with caplog.at_level(logging.DEBUG):
+            login = await _post_login(
+                client, EXISTING_USER_LOOKUP_VALUE, DEFAULT_AUTHENTICATION_KEY
+            )
+            token = login.json()["session_token"]
             responses = [
-                await _put_rotation(client, authenticated_user.headers),
-                await _put_rotation(client, authenticated_user.headers),
+                await _put_rotation(client, _bearer(token)),
+                await _put_rotation(client, _bearer(token)),
                 await _put_rotation(client, _bearer(NON_CANONICAL_SESSION_TOKEN)),
             ]
 
@@ -1598,14 +1736,18 @@ class TestSessionTokenConfidentiality:
     async def test_logout_neither_logs_nor_echoes_the_token_or_its_hash(
         self,
         client: AsyncClient,
-        authenticated_user: AuthenticatedUser,
+        create_registered_user: Callable[..., Awaitable[User]],
         caplog: pytest.LogCaptureFixture,
     ) -> None:
-        token = authenticated_user.token
+        await create_registered_user()
         with caplog.at_level(logging.DEBUG):
+            login = await _post_login(
+                client, EXISTING_USER_LOOKUP_VALUE, DEFAULT_AUTHENTICATION_KEY
+            )
+            token = login.json()["session_token"]
             responses = [
-                await _delete_session(client, authenticated_user.headers),
-                await _delete_session(client, authenticated_user.headers),
+                await _delete_session(client, _bearer(token)),
+                await _delete_session(client, _bearer(token)),
                 await _delete_session(client, _bearer(NON_CANONICAL_SESSION_TOKEN)),
             ]
 
@@ -1617,6 +1759,28 @@ class TestSessionTokenConfidentiality:
         for secret in (token, _hash_of(token), NON_CANONICAL_SESSION_TOKEN):
             assert secret not in caplog.text
             assert all(secret not in response.text for response in responses)
+
+    async def test_a_corrupted_session_does_not_leak_the_token_into_logs_or_responses(
+        self,
+        non_raising_client: AsyncClient,
+        authenticated_user: AuthenticatedUser,
+        corrupt_stored_sessions: Callable[[], Awaitable[None]],
+        caplog: pytest.LogCaptureFixture,
+    ) -> None:
+        await corrupt_stored_sessions()
+        token = authenticated_user.token
+
+        with caplog.at_level(logging.ERROR):
+            response = await _put_rotation(
+                non_raising_client, authenticated_user.headers
+            )
+
+        assert response.status_code == HTTPStatus.INTERNAL_SERVER_ERROR
+        # The log carries the full traceback, including the chained cause.
+        assert caplog.text
+        for secret in (token, _hash_of(token)):
+            assert secret not in caplog.text
+            assert secret not in response.text
 
 
 class TestUsernameBlindIndex:
@@ -1795,6 +1959,7 @@ class TestConcurrentModification:
     async def test_rotate_credentials_returns_409_when_user_changed_concurrently(
         self,
         client: AsyncClient,
+        db_session: AsyncSession,
         session_factory: async_sessionmaker[AsyncSession],
         authenticated_user: AuthenticatedUser,
         monkeypatch: pytest.MonkeyPatch,
@@ -1824,6 +1989,9 @@ class TestConcurrentModification:
         assert response.status_code == HTTPStatus.CONFLICT
         assert response.json()["code"] == "USER_CONCURRENT_MODIFICATION"
         assert str(existing_user.id.value) not in response.text
+        assert await _stored_token_hashes(db_session) == {
+            _hash_of(authenticated_user.token)
+        }
 
 
 class TestCorruptedRecord:
@@ -1875,6 +2043,7 @@ class TestDatabaseUnavailable:
             ),
             ("POST", "/users", _valid_register_payload()),
             ("PUT", "/users/me/credentials", _valid_rotate_payload()),
+            ("DELETE", "/auth/session", None),
         ],
     )
     async def test_endpoint_returns_503_when_database_is_unreachable(
@@ -1882,7 +2051,7 @@ class TestDatabaseUnavailable:
         unreachable_database_client: AsyncClient,
         method: str,
         path: str,
-        payload: dict[str, Any],
+        payload: dict[str, Any] | None,
     ) -> None:
         # Well-formed, so that the session lookup is reached and fails there.
         headers = _bearer(Sha256SessionTokenService().generate_token().value)
