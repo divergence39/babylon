@@ -10,70 +10,105 @@ ADR-006 states that the Authentication Key is sent to the server "to generate se
 
 The server therefore needs to issue, at login, a credential that proves "this caller authenticated as user X", and to verify it on every authenticated request.
 
-A property of Babylon shapes the choice. The client keeps the Encryption Key in memory only, so after a page reload it can no longer decrypt the vault and the user must type the master password again, which is all a new login needs. A session that outlives the page therefore gives the user nothing: long-lived sessions, and the machinery that keeps them alive, have no use here.
+The client keeps the Encryption Key in memory only. After a page reload it can no longer decrypt the vault, and the user must type the master password again, which is all a new login needs. A session that outlives the page therefore does not spare the user from typing the master password.
 
 Constraints that apply to every option:
 * **Zero knowledge (ADR-001, refined by ADR-010)**: the token carries no key material and nothing derived from the master password. It authorizes API calls only; it can never decrypt a vault, nor be used to test master password guesses.
 * **Uniform failures (ADR-009)**: a rejected token gives no hint about whether the user it names exists.
 * **No external identity provider** (issue #6).
 * **Vetted libraries only** (project rule): no hand-written token format, signature or parsing.
-* **New dependencies need explicit approval** (project rule).
 * **Secrets out of logs and exceptions**: a token is a bearer credential and is treated like the Authentication Key.
 * **Clean Architecture (ADR-002)**: issuance, verification and revocation sit behind application ports, implemented in infrastructure.
 
 ## Considered Options
 
 ### A. Token model
-1. **Stateless signed token (JWT, RFC 7519)**: the server signs the claims (`sub`, `exp`, ...) and verifies the signature on each request, without a database lookup. A token stays valid until it expires, so revocation needs extra state. The payload is readable by whoever holds the token, including logs and proxies. Correct use depends on pinning the algorithm and validating every claim (RFC 8725). Needs a JWT library.
-2. **Opaque server-side session**: the server returns a random token and stores only its hash, with the user id and the expiry. Every request costs one indexed lookup. Revocation (logout, credential rotation) is a delete. The token reveals nothing. Needs no new dependency.
-3. **Short-lived JWT plus refresh token with reuse detection**: the access token is verified without a lookup; a long-lived opaque refresh token, rotated at every use, renews it, and the reuse of a spent refresh token revokes its whole chain. It keeps sessions alive for days, which Babylon does not need (see Context), at the cost of two mechanisms, a refresh endpoint and a long-lived secret stored by the client.
-
-For options 1 and 3, the signature would be HS256 (HMAC-SHA256): the same service issues and verifies the tokens, so an asymmetric algorithm (EdDSA, ES256), useful only when third parties verify them, is not needed.
+1. **Stateless signed token (JWT, RFC 7519)**: the server signs the claims (`sub`, `exp`, ...) and verifies the signature on each request.
+   * Pros: no lookup to verify a token; a widespread standard; other services holding the verification key can verify it too.
+   * Cons: a token stays valid until it expires, so revocation needs extra state; the payload is readable by whoever holds the token, including logs and proxies; correct use depends on pinning the algorithm and validating every claim (RFC 8725); needs a JWT library and a signing key.
+   * Signing algorithm: **HS256** (HMAC-SHA256) uses one secret key to sign and verify, so whoever can verify can also forge; **EdDSA** (Ed25519) or **ES256** sign with a private key and verify with a public one, so third parties can verify without being able to sign, at the cost of a key pair to manage and the `cryptography` package.
+2. **Opaque server-side session**: the server returns a random token and stores only its hash, with the user id and the timestamps that define its expiry.
+   * Pros: revocation (logout, credential rotation) is a delete and takes effect at once; the token reveals nothing; needs no library and no signing key.
+   * Cons: one lookup on every authenticated request; a table, a migration and the cleanup of expired rows; several services verifying sessions must share the store.
+3. **Short-lived JWT plus refresh token with reuse detection**: the access token (option 1) lives a few minutes; a long-lived opaque refresh token (option 2), rotated at every use, renews it, and the reuse of a spent refresh token revokes its whole chain.
+   * Pros: no lookup to verify the access token; sessions last for days without new logins; revocation at refresh time; a stolen refresh token is detected when both the thief and the user use it.
+   * Cons: two mechanisms and a refresh endpoint; a revoked session keeps a valid access token until it expires; the client stores a long-lived secret; concurrent refreshes look like reuse unless a tolerance window is added; the theft goes undetected while the user is inactive.
 
 ### B. Session store (option A2)
-1. **PostgreSQL**: already deployed. Sessions are revoked in the same transaction as the credential rotation that invalidates them. Expiry is enforced by comparing timestamps, and expired rows need an explicit cleanup.
-2. **Redis**: native key expiry and lower latency, but a new service in the stack, a new client dependency and its configuration. Revocation can no longer share a transaction with the credential rotation. At Babylon's scale, an indexed lookup in PostgreSQL is not a bottleneck.
-3. **Memory of the API process**: sessions would die with the process, but the API runs several workers that share no memory, so a session created by one would be unknown to the others.
+1. **PostgreSQL**:
+   * Pros: already deployed; sessions can be revoked in the same transaction as the credential rotation that invalidates them; sessions survive restarts of the API.
+   * Cons: no native expiry, so expiry is checked against timestamps and expired rows need an explicit cleanup; higher latency than an in-memory store; adds load to the main database.
+2. **Redis**:
+   * Pros: native key expiry, so no cleanup; lower latency; keeps the load off the main database.
+   * Cons: a new service in the stack, a client dependency and its configuration; revocation cannot share a transaction with the credential rotation; durability depends on its persistence settings.
+3. **Memory of the API process**:
+   * Pros: no infrastructure; sessions disappear when the process stops.
+   * Cons: the API runs several workers that share no memory, so a session created by one is unknown to the others; every restart or deployment logs everyone out.
 
 ### C. Expiry
-* **Idle timeout**: the session expires after a period without requests; each request extends it.
-* **Absolute lifetime**: the session expires at a fixed time after login, however active it is. Without it, an attacker holding a stolen token could keep it alive indefinitely by sending a request before each idle timeout.
+The two limits complement each other; the question is their values.
+* **Idle timeout**: the session expires after a period without requests; each request extends it. A shorter timeout closes abandoned sessions sooner and asks for more logins.
+* **Absolute lifetime**: the session expires at a fixed time after login, however active it is. It caps how long a stolen token can be kept alive by sending requests before each idle timeout. A shorter lifetime narrows that window and interrupts users who are still working.
 
 ### D. Token rotation
 1. **None**: the token stays the same for the whole session.
-2. **At every request, with reuse detection**: each response carries a new token, and the reuse of a spent one revokes the session. Parallel requests and retries after a lost response look like reuse and log the user out, unless a tolerance window is added.
-3. **Periodic**: a new token every few minutes. Same failure modes as option 2, less often.
+   * Pros: simple; parallel requests and retries need no special handling.
+   * Cons: a stolen token stays usable until the session expires or is revoked, and its theft is not detected.
+2. **At every request, with reuse detection**: each response carries a new token, and the reuse of a spent one revokes the session.
+   * Pros: detects a theft as soon as the thief and the user both use the token; a stolen token soon becomes useless.
+   * Cons: parallel requests and retries after a lost response look like reuse and log the user out, unless a tolerance window is added; a write on every request.
+3. **Periodic**: a new token every few minutes, with reuse detection.
+   * Pros: bounds how long a stolen token stays usable; fewer writes than option 2.
+   * Cons: the failure modes of option 2, less often; the client must handle the token changing mid-session.
 
 ### E. Sessions at credential rotation
 1. **Revoke every session of the user**, including the one that performed the rotation.
+   * Pros: every device must prove the new credentials, the one that rotated included.
+   * Cons: the client logs in again right after the rotation.
 2. **Revoke every session except the current one.**
+   * Pros: the user carries on without a new login.
+   * Cons: if the current session is the compromised one, it survives the rotation.
 
 ### F. Logout
 1. **Current session only.**
+   * Pros: one simple operation; sessions on other devices are not affected.
+   * Cons: sessions on other devices cannot be ended from this one; they last until they expire or log out.
 2. **Current session, plus an endpoint that revokes every session of the user** ("log out everywhere").
+   * Pros: a session on a lost device can be ended remotely.
+   * Cons: a second endpoint, which overlaps with credential rotation if that revokes every session.
 
 ### G. Cleanup of expired sessions
 Expired sessions are rejected whether or not their rows still exist, so cleanup affects storage only, never security.
-1. **At login**: the login transaction deletes the expired sessions (of the user, or of everyone). Rows of users who never log in again remain until someone else logs in, if the deletion is global.
-2. **Lazily, at verification**: a request presenting an expired token deletes its row. Sessions never presented again remain.
-3. **Periodic job**: removes every expired row on a schedule, but needs a scheduler that the stack does not have today.
+1. **At login**: the login deletes the expired sessions, of the user or of everyone.
+   * Pros: no scheduler; runs as often as users log in.
+   * Cons: extra work on every login; if limited to the user, the rows of users who never log in again remain; if global, rows remain until someone logs in.
+2. **Lazily, at verification**: a request presenting an expired token deletes its row.
+   * Pros: no extra work in other flows.
+   * Cons: sessions never presented again remain forever.
+3. **Periodic job**: removes every expired row on a schedule.
+   * Pros: independent of traffic; no work on the request path.
+   * Cons: needs a scheduler (a database extension or a separate worker) that the stack does not have.
 
 ### H. Transport
-1. **`Authorization: Bearer` header (RFC 6750)**: the client sends the token explicitly. The browser never attaches it on its own, so there is no CSRF exposure. Kept in JavaScript memory only, it disappears on page reload together with the Encryption Key. Works for any client (web, browser extension, mobile, CLI). An XSS can read it, but an XSS can already read the decrypted vault in the same memory.
-2. **`HttpOnly` cookie**: JavaScript cannot read the token, but the browser attaches it to every request to the API, so it needs CSRF protection (`SameSite`, origin checks), credentialed CORS and a domain setup shared by client and API. A cookie also survives page reloads, which the session does not need (see Context). Awkward for non-browser clients.
+1. **`Authorization: Bearer` header (RFC 6750)**: the client attaches the token to each request.
+   * Pros: the browser never attaches it on its own, so there is no CSRF exposure; the client can keep it in memory only, so it is lost on page reload; works for any client (web, browser extension, mobile, CLI); simple CORS.
+   * Cons: a token in JavaScript memory can be read by injected script (XSS); the client must attach it explicitly.
+2. **`HttpOnly` cookie**: the server sets the token as a cookie, which the browser sends with every request to the API.
+   * Pros: JavaScript cannot read the token, so an XSS cannot exfiltrate it, although it can still send requests from the page; the browser attaches it without client code.
+   * Cons: needs CSRF protection (`SameSite`, origin checks); needs credentialed CORS and a domain setup shared by client and API; survives page reloads; awkward for non-browser clients.
 
 ## Decision
-- **Opaque server-side sessions** (A2). JWT (A1) and JWT with refresh tokens (A3) are rejected: they add a library, readable claims or a second mechanism, to obtain stateless verification or long sessions that Babylon does not need.
-- **PostgreSQL** stores the sessions (B1).
+- **Opaque server-side sessions** (A2). After a reload the user types the master password again anyway (see Context), so the long sessions of option A3 bring nothing. The stateless verification of A1 and A3 saves a lookup on requests that will query the database for vault data anyway, while it costs a library, a signing key, readable claims and, for revocation, extra state. A2 revokes at once, reveals nothing and needs neither a library nor a key. Had a signed token been chosen, HS256 would have sufficed: the same service issues and verifies the tokens, and no third party verifies them.
+- **PostgreSQL** stores the sessions (B1). It is already deployed, and only it lets credential rotation revoke sessions atomically. At Babylon's scale an indexed lookup is not a bottleneck, so the latency and native expiry of Redis do not justify a new service; the session store sits behind a port, so moving to Redis later touches the infrastructure layer only. Process memory is excluded because the workers share none.
 - The server generates the token from a cryptographically secure random source and stores only a hash of it, never the token itself: a database dump yields nothing that can be replayed, as for the verifier of ADR-010. The token has at least 256 bits of entropy, so the hash needs no pepper, and finding a session by the hash of the presented token is not exposed to timing attacks: the caller cannot choose the hash it makes the server look up.
-- **Idle timeout of 15 minutes and absolute lifetime of 4 hours** (C). A password manager is opened for short tasks; the absolute lifetime caps how long a stolen token can be kept alive.
-- **No token rotation** (D1).
-- **Credential rotation revokes every session of the user** (E1), in the same transaction.
-- **Logout revokes the current session only** (F1). Other devices log out on their own or expire.
-- **Expired sessions are deleted at login, for every user** (G1). The cleanup is housekeeping, not part of authenticating the caller: it runs after the new session is committed, in its own transaction, and a failure is logged and does not fail the login. The client never sees an error unrelated to its own login.
-- **`Authorization: Bearer` header** (H1). The client keeps the token in memory only, never in persistent browser storage or a cookie, so it is lost on page reload together with the Encryption Key.
+- **Idle timeout of 15 minutes and absolute lifetime of 4 hours** (C). A password manager is opened for short tasks, so a short idle timeout costs little; 4 hours caps how long a stolen token can be kept alive without cutting off a long working session.
+- **No token rotation** (D1). The idle timeout and the absolute lifetime already bound a stolen token. Rotation would log users out on parallel requests and retries, and a tolerance window would bring back the complexity that opaque sessions avoid.
+- **Credential rotation revokes every session of the user** (E1), in the same transaction. A rotation often follows a suspected compromise, and the current session may be the compromised one. The cost is one login right after the rotation.
+- **Logout revokes the current session only** (F1). Sessions on other devices end within the expiry limits, and credential rotation revokes all of them when a device is lost, so a separate "log out everywhere" endpoint would duplicate it.
+- **Expired sessions are deleted at login, for every user** (G1). It needs no scheduler, and the global deletion leaves no rows behind once anyone logs in. The cleanup is housekeeping, not part of authenticating the caller: it runs after the new session is committed, in its own transaction, and a failure is logged and does not fail the login. The client never sees an error unrelated to its own login.
+- **`Authorization: Bearer` header** (H1). The client keeps the token in memory only, never in persistent browser storage or a cookie, so it is lost on page reload together with the Encryption Key. The advantage of the cookie, a token that script cannot read, protects little here: an XSS in the client can already read the decrypted vault in the same memory and send requests from the page, so the defense belongs to the client (for example a strict Content Security Policy). The header avoids CSRF and works for every kind of client.
 
-The token length, the hash, the lifetimes and the API fields are fixed in the Cryptographic Specification (new section, version 2), as for ADR-009 and ADR-010.
+The token length, the hash, the lifetimes and the API fields are fixed in the Cryptographic Specification (§5.3, version 2), as for ADR-009 and ADR-010.
 
 ## Consequences
 ### Positive
@@ -84,12 +119,12 @@ The token length, the hash, the lifetimes and the API fields are fixed in the Cr
 * **No new dependency and no new service**: the standard library and the existing database are enough.
 
 ### Negative / Risks
-* **A lookup on every authenticated request**, and a write to extend the idle timeout. The write can be throttled (for example at most once a minute per session), at the cost of that much precision on the timeout.
+* **A lookup on every authenticated request**, and a write to extend the idle timeout, throttled to once a minute at the cost of that much precision on the timeout (Cryptographic Specification §5.3).
 * **New table and migration.**
 * **Stale rows**: expired sessions stay in the table until the next login of any user, and longer if a cleanup fails. They are rejected regardless, so this costs storage only.
 * **Stolen token**: whoever holds a valid token acts as the user toward the API until the session expires (at most 4 hours after login) or is revoked. It never grants access to vault plaintext (ADR-001, ADR-006).
-* **Token readable by an XSS**: a token kept in JavaScript memory can be read by injected script. This is accepted: an XSS in the client can already read the decrypted vault, so the defense belongs to the client (for example a strict Content Security Policy), not to the transport.
+* **Token readable by an XSS**: accepted, for the reasons given in the Decision.
 * **Orphan sessions**: the server cannot tell that a page was reloaded or closed, so the abandoned session stays valid until its idle timeout.
 * **Frequent logins**: users type the master password again after every reload and every timeout. This is intended for a password manager.
 * **Breaking API change**: the login response and the credential rotation request change shape. Acceptable while no client exists.
-* **Logging discipline**: the token, and the header or cookie that carries it, must be kept out of logs, exception messages and tracebacks, like the Authentication Key.
+* **Logging discipline**: the token and the header that carries it must be kept out of logs, exception messages and tracebacks, like the Authentication Key.
