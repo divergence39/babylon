@@ -75,7 +75,11 @@ class RotateCredentials:
             await uow.users.update(user)
             # Revoked in the same transaction as the update: a failed rotation
             # (wrong current key, version conflict) raises before this point and
-            # keeps every session, and a committed one never leaves an old session
-            # alive.
+            # keeps every session. A committed one leaves no old session alive
+            # because of two things together: this single transaction, and the
+            # share lock that a login holds on the user row until it commits (see
+            # IUserRepository.find_by_username_index_for_login), which makes the
+            # update above wait for any login in flight, so that this deletion
+            # also sees the session that login opened.
             await uow.sessions.delete_all_of_user(user_id)
             await uow.commit()

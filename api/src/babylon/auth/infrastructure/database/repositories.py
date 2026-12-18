@@ -5,7 +5,7 @@ from __future__ import annotations
 import base64
 from datetime import datetime
 
-from sqlalchemy import delete, or_, select, update
+from sqlalchemy import Select, delete, or_, select, update
 from sqlalchemy.exc import IntegrityError, OperationalError, TimeoutError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql import Executable
@@ -116,10 +116,30 @@ class SqlAlchemyUserRepository(IUserRepository):
         self, username_index: UsernameIndex
     ) -> User | None:
         """Find a single user by the keyed blind index of their username."""
+        statement = select(UserModel).where(
+            UserModel.username_index == username_index.value
+        )
+        return await self._find_one(statement)
+
+    async def find_by_username_index_for_login(
+        self, username_index: UsernameIndex
+    ) -> User | None:
+        """Find a user by username index, share-locking their row."""
+        # FOR SHARE conflicts with the FOR NO KEY UPDATE that a credential
+        # rotation takes, whichever of the two comes first, and is held until the
+        # transaction ends. The foreign key check of the session insert would take
+        # only FOR KEY SHARE, which does not conflict with it. Each unit of work
+        # has its own session, so no stale object of the identity map can be
+        # returned in place of the locked row.
+        statement = (
+            select(UserModel)
+            .where(UserModel.username_index == username_index.value)
+            .with_for_update(read=True)
+        )
+        return await self._find_one(statement)
+
+    async def _find_one(self, statement: Select[tuple[UserModel]]) -> User | None:
         try:
-            statement = select(UserModel).where(
-                UserModel.username_index == username_index.value
-            )
             result = await self._session.execute(statement)
         except (OperationalError, TimeoutError) as exc:
             raise DatabaseUnavailableError() from exc

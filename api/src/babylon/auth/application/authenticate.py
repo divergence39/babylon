@@ -61,7 +61,7 @@ class AuthenticateUser:
         username_index = self._username_indexer.compute_index(username_hash)
 
         async with self._uow as uow:
-            user = await uow.users.find_by_username_index(username_index)
+            user = await uow.users.find_by_username_index_for_login(username_index)
 
             if user is None or user.authentication_verifier != provided_verifier:
                 raise InvalidCredentialsError()

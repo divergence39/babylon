@@ -38,9 +38,9 @@ class ISessionRepository(ABC):
     async def record_use(self, session: Session) -> None:
         """Persist the last use time of a session.
 
-        The stored time never moves backwards, and the last write wins when
-        requests race. A session that no longer exists, for instance because it
-        was revoked concurrently, is ignored.
+        The stored time never moves backwards: concurrent writes keep the latest
+        time, whatever their order. A session that no longer exists, for
+        instance because it was revoked concurrently, is ignored.
 
         Args:
             session (Session): The session carrying the last use time to store.

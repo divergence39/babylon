@@ -88,6 +88,12 @@ class FakeUserRepository(IUserRepository):
                 return _rehydrate(u)
         return None
 
+    async def find_by_username_index_for_login(
+        self, username_index: UsernameIndex
+    ) -> User | None:
+        # A fake has no concurrent transactions, hence nothing to lock.
+        return await self.find_by_username_index(username_index)
+
 
 def _copy_session(session: Session) -> Session:
     """Rebuild a session from its state, detached from the original."""

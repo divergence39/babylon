@@ -60,3 +60,24 @@ class IUserRepository(ABC):
             User | None: The user entity if found, None otherwise.
         """
         pass
+
+    @abstractmethod
+    async def find_by_username_index_for_login(
+        self, username_index: UsernameIndex
+    ) -> User | None:
+        """Find a user by username index, to open a session for them.
+
+        Unlike find_by_username_index, the user row stays share-locked until
+        the unit of work ends. A concurrent credential rotation of that user
+        therefore either waits for the login to commit, and its revocation then
+        sees the new session, or commits first, and the login reads the rotated
+        verifier and fails. Without the lock a login could outlive a rotation
+        that it started before.
+
+        Args:
+            username_index (UsernameIndex): The username index to search by.
+
+        Returns:
+            User | None: The user entity if found, None otherwise.
+        """
+        pass

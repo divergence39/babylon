@@ -14,7 +14,7 @@ class ISessionTokenService(ABC):
 
         Returns:
             A token with 256 bits of entropy from a cryptographically secure
-            source, never returned twice.
+            source, so a repeated token is negligibly unlikely.
         """
 
     @abstractmethod
