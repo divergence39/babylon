@@ -1,7 +1,7 @@
 # ADR-011: Authentication - Session Tokens for Authenticated Requests
 
 ## Status
-Accepted. Amended during implementation: a login cleans up the expired sessions of its own user only (G2), not those of every user.
+Accepted. Amended during implementation: a login cleans up the expired sessions of its own user (G2) instead of those of every user (G1).
 
 ## Context
 ADR-006 states that the Authentication Key is sent to the server "to generate session tokens", but no ADR defines what a session token is. Today the login endpoint verifies the Authentication Key (ADR-010) and returns only the user id. Nothing ties a later request to that login:
@@ -130,5 +130,5 @@ The token length, the hash, the lifetimes and the API fields are fixed in the Cr
 * **Orphan sessions**: the server cannot tell that a page was reloaded or closed, so the abandoned session stays valid until its idle timeout.
 * **Frequent logins**: users type the master password again after every reload and every timeout. This is intended for a password manager.
 * **Breaking API change**: the login response and the credential rotation request change shape. Acceptable while no client exists.
-* **Serialized logins and rotations**: logins and credential rotations of the same user are serialized, as each reserves the user row for its transaction, so concurrent logins of one user, failed attempts included, wait for each other. Negligible at the scale of a PoC; rate limiting is the remedy if login attempts on one username ever become an availability problem.
+* **Serialized logins and rotations**: logins and credential rotations of the same user are serialized, as each reserves the user row for its transaction, so concurrent logins of one user, failed attempts included, may wait for each other. Negligible at the scale of a PoC; rate limiting is the remedy if login attempts on one username ever become an availability problem.
 * **Logging discipline**: the token and the header that carries it must be kept out of logs, exception messages and tracebacks, like the Authentication Key.

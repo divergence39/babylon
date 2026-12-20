@@ -168,7 +168,7 @@ Each accepted request records a use. To avoid a database write on every request,
 - Logout deletes the session of the presented token. Other sessions of the user are not affected.
 - Credential rotation deletes every session of the user, the current one included, in the same transaction that replaces the verifier.
 
-**Cleanup.** A successful login deletes the expired sessions of its own user, in the same transaction that stores the new session. Sessions of other users are not affected. Expired sessions are rejected whether or not they have been deleted, so cleanup saves storage only.
+**Cleanup.** A successful login deletes the expired sessions of its own user, in the same transaction that stores the new session. Cleanup never deletes a valid session. Expired sessions are rejected whether or not they have been deleted, so cleanup saves storage only, and whether any other expired session is deleted is left open.
 
 ## 6. Server secrets
 
@@ -194,7 +194,7 @@ Sessions (§5.3) need no server secret: their security rests on the randomness o
 |---|---|---|
 | Registration | lookup value, `kdf_salt`, KDF parameters, Authentication Key (`authentication_key`) | computes index and verifier, stores them with the salt and parameters |
 | Login options | lookup value | computes the index; returns the stored salt and parameters, or the §5.2 decoy |
-| Login | lookup value, Authentication Key (`authentication_key`) | computes index and verifier, looks up the user, compares in constant time; on success opens a session and returns its token (`session_token`), then deletes expired sessions (§5.3) |
+| Login | lookup value, Authentication Key (`authentication_key`) | computes index and verifier, looks up the user, compares in constant time; on success opens a session, deletes the user's expired sessions (§5.3) and returns the session token (`session_token`) |
 | Credential rotation | session token (`Authorization: Bearer`), current Authentication Key (`current_authentication_key`), new `kdf_salt`, new KDF parameters, new Authentication Key (`new_authentication_key`) | verifies the session and takes the user from it, computes both verifiers, verifies the current key as in login, then replaces salt, parameters and verifier and deletes every session of the user, in one transaction; the username index does not change. The client logs in again with the new credentials |
 | Logout | session token (`Authorization: Bearer`) | verifies the session and deletes it |
 
