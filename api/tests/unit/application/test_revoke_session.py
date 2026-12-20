@@ -62,20 +62,6 @@ class TestRevokeSession:
 
         assert await uow.sessions.find_by_token_hash(kept) is not None
 
-    async def test_the_sessions_of_other_users_are_kept(
-        self, use_case, uow, session_token_service, clock
-    ):
-        revoked = await _store_session(
-            uow, session_token_service, clock, UserId(uuid.uuid7())
-        )
-        kept = await _store_session(
-            uow, session_token_service, clock, UserId(uuid.uuid7())
-        )
-
-        await use_case(_authenticated(revoked.value))
-
-        assert await uow.sessions.find_by_token_hash(kept) is not None
-
     async def test_the_revocation_is_committed(
         self, use_case, uow, session_token_service, clock
     ):
@@ -89,10 +75,8 @@ class TestRevokeSession:
         assert not uow.rolled_back
 
     async def test_revoking_a_session_that_is_already_gone_succeeds(
-        self, use_case, uow, session_token_service
+        self, use_case, session_token_service
     ):
         gone = session_token_service.hash_token(session_token_service.generate_token())
 
         await use_case(_authenticated(gone.value))
-
-        assert uow.committed

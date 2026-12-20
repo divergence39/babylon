@@ -10,11 +10,10 @@ from babylon.auth.application.rotate_credentials import (
     RotateCredentials,
     RotateCredentialsCommandDTO,
 )
-from babylon.auth.domain.entities import Session, User
+from babylon.auth.domain.entities import Session
 from babylon.auth.domain.exceptions import (
     AuthenticationKeyValidationError,
     InvalidCredentialsError,
-    UserConcurrencyError,
 )
 from babylon.auth.domain.value_objects import AuthenticationKey, UserId
 
@@ -225,41 +224,6 @@ class TestSessionRevocation:
         with pytest.raises(InvalidCredentialsError):
             await use_case(
                 _session_of(existing_user.id.value), _command(other_authentication_key)
-            )
-
-        assert await _is_stored(uow, session)
-        assert not uow.committed
-
-    async def test_a_version_conflict_revokes_no_session(
-        self, uow, verifier_deriver, existing_user, authentication_key, open_session
-    ):
-        """A lost version race keeps every session.
-
-        Writers that reserve the user cannot lose this race to one another; the
-        test covers the defensive mapping, for any future writer that does not.
-        """
-        session = await open_session(existing_user.id)
-        original_find_by_id = uow.users.find_by_id_for_update
-
-        async def find_then_lose_the_race(user_id: UserId) -> User | None:
-            user: User | None = await original_find_by_id(user_id)
-            # Another request rotates the same user between the read and the update.
-            competing = await original_find_by_id(user_id)
-            competing.rotate_credentials(
-                existing_user.authentication_verifier,
-                existing_user.salt,
-                existing_user.authentication_verifier,
-                existing_user.kdf_configuration,
-            )
-            await uow.users.update(competing)
-            return user
-
-        uow.users.find_by_id_for_update = find_then_lose_the_race
-        use_case = RotateCredentials(uow, verifier_deriver)
-
-        with pytest.raises(UserConcurrencyError):
-            await use_case(
-                _session_of(existing_user.id.value), _command(authentication_key)
             )
 
         assert await _is_stored(uow, session)

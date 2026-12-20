@@ -233,13 +233,12 @@ class FakeUsernameIndexer(IUsernameIndexer):
 class FakeSessionTokenService(ISessionTokenService):
     """Issues deterministic, distinct tokens and hashes that differ from them.
 
-    Records the tokens it issued and the tokens it was asked to hash, so tests
-    can tell which token a session was opened or looked up with.
+    Records the tokens it issued, so tests can tell which token a session was
+    opened with.
     """
 
     def __init__(self) -> None:
         self.issued: list[SessionToken] = []
-        self.hashed: list[SessionToken] = []
 
     def generate_token(self) -> SessionToken:
         counter = len(self.issued) + 1
@@ -248,7 +247,6 @@ class FakeSessionTokenService(ISessionTokenService):
         return token
 
     def hash_token(self, token: SessionToken) -> SessionTokenHash:
-        self.hashed.append(token)
         digest = hashlib.sha256(b"fake-session-token" + token.value.encode())
         return SessionTokenHash(base64.b64encode(digest.digest()).decode())
 

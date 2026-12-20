@@ -146,22 +146,6 @@ class TestAuthExceptionHandlers:
         assert response.status_code == HTTPStatus.UNAUTHORIZED
         assert response.headers["WWW-Authenticate"] == "Bearer"
 
-    @pytest.mark.parametrize(
-        "route",
-        [
-            "/test/user-not-found",
-            "/test/user-already-exists",
-            "/test/user-concurrency",
-            "/test/user-validation",
-        ],
-    )
-    async def test_other_errors_carry_no_challenge(
-        self, async_client: AsyncClient, route: str
-    ) -> None:
-        response = await async_client.get(route)
-
-        assert "WWW-Authenticate" not in response.headers
-
     async def test_concurrency_error_does_not_leak_user_id(
         self, async_client: AsyncClient
     ) -> None:

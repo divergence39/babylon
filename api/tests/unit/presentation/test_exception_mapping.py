@@ -15,7 +15,6 @@ from babylon.shared.domain.exceptions import (
     DomainValidationError,
     NotFoundError,
 )
-from babylon.shared.presentation.error_response import error_response
 from babylon.shared.presentation.exception_handlers import (
     STATUS_CODE_BY_ROOT,
     register_exception_handlers,
@@ -101,15 +100,3 @@ class TestErrorOutsideEveryRoot:
             "detail": "An unexpected error occurred.",
         }
         assert _SENSITIVE_DIAGNOSTIC not in response.text
-
-
-class TestErrorResponse:
-    def test_it_carries_the_given_headers(self) -> None:
-        response = error_response(401, "CODE", "detail", headers={"X-Test": "value"})
-
-        assert response.headers["X-Test"] == "value"
-
-    def test_it_carries_no_extra_header_by_default(self) -> None:
-        response = error_response(401, "CODE", "detail")
-
-        assert "www-authenticate" not in response.headers

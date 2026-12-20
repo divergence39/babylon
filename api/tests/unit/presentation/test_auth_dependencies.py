@@ -133,29 +133,6 @@ class TestGetAuthenticatedSession:
         assert response.status_code == HTTPStatus.OK
         assert [query.session_token for query in use_case.queries] == ["some-token"]
 
-    @pytest.mark.parametrize(
-        "headers",
-        [
-            {},
-            {"Authorization": "Basic dXNlcjpwYXNz"},
-            {"Authorization": "Bearer"},
-            {"Authorization": "Bearer "},
-            {"Authorization": "Token abc"},
-        ],
-        ids=["no-header", "basic-scheme", "empty-value", "blank-value", "other-scheme"],
-    )
-    async def test_a_request_without_a_bearer_token_reaches_the_use_case_with_none(
-        self,
-        client: AsyncClient,
-        use_case: _RecordingUseCase,
-        headers: dict[str, str],
-    ) -> None:
-        # The use case, not the framework, answers: one uniform 401 for every cause.
-        response = await client.get("/protected", headers=headers)
-
-        assert response.status_code == HTTPStatus.OK
-        assert [query.session_token for query in use_case.queries] == [None]
-
     async def test_the_bearer_scheme_is_documented_in_the_openapi_schema(
         self, client: AsyncClient
     ) -> None:

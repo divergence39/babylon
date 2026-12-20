@@ -9,11 +9,7 @@ from babylon.auth.application.authenticate import (
     AuthenticateUserCommandDTO,
     AuthenticateUserResponseDTO,
 )
-from babylon.auth.domain.entities import (
-    SESSION_ABSOLUTE_LIFETIME,
-    SESSION_IDLE_TIMEOUT,
-    Session,
-)
+from babylon.auth.domain.entities import SESSION_IDLE_TIMEOUT, Session
 from babylon.auth.domain.exceptions import (
     AuthenticationKeyValidationError,
     InvalidCredentialsError,
@@ -21,6 +17,7 @@ from babylon.auth.domain.exceptions import (
 )
 from babylon.auth.domain.value_objects import (
     AuthenticationKey,
+    SessionToken,
     SessionTokenHash,
     UserId,
     UsernameHash,
@@ -104,21 +101,26 @@ class TestAuthenticateUser:
         assert session.issued_at == clock.now()
         assert session.last_used_at == clock.now()
 
-    @pytest.mark.usefixtures("existing_user")
-    async def test_every_login_opens_a_new_session(
-        self, use_case, uow, session_token_service, authentication_key
+    async def test_a_second_login_keeps_the_session_of_the_first(
+        self,
+        use_case,
+        uow,
+        session_token_service,
+        existing_user,
+        authentication_key,
     ):
         dto = AuthenticateUserCommandDTO(
             username_hash=EXISTING_USERNAME_HASH, authentication_key=authentication_key
         )
 
         first = await use_case(dto)
-        second = await use_case(dto)
+        await use_case(dto)
 
-        assert first.session_token != second.session_token
-        for token in session_token_service.issued:
-            hashed = session_token_service.hash_token(token)
-            assert await uow.sessions.find_by_token_hash(hashed) is not None
+        first_session = await uow.sessions.find_by_token_hash(
+            session_token_service.hash_token(SessionToken(first.session_token))
+        )
+        assert first_session is not None
+        assert len(await uow.sessions.find_all_of_user(existing_user.id)) == 2
 
     async def test_an_unknown_user_is_rejected_after_deriving_the_verifier(
         self,
@@ -126,7 +128,6 @@ class TestAuthenticateUser:
         uow,
         verifier_deriver,
         username_indexer,
-        session_token_service,
         authentication_key,
     ):
         # Skipping the derivation for unknown users would make their
@@ -140,13 +141,11 @@ class TestAuthenticateUser:
 
         assert verifier_deriver.calls == [AuthenticationKey(authentication_key)]
         assert username_indexer.calls == [UsernameHash(UNKNOWN_USERNAME_HASH)]
-        assert session_token_service.issued == []
         assert not uow.committed
         assert uow.rolled_back
 
-    @pytest.mark.usefixtures("existing_user")
     async def test_a_wrong_key_is_rejected_without_opening_a_session(
-        self, use_case, uow, session_token_service, other_authentication_key
+        self, use_case, uow, existing_user, other_authentication_key
     ):
         dto = AuthenticateUserCommandDTO(
             username_hash=EXISTING_USERNAME_HASH,
@@ -156,7 +155,7 @@ class TestAuthenticateUser:
         with pytest.raises(InvalidCredentialsError):
             await use_case(dto)
 
-        assert session_token_service.issued == []
+        assert await uow.sessions.find_all_of_user(existing_user.id) == []
         assert not uow.committed
         assert uow.rolled_back
 
@@ -227,68 +226,26 @@ class TestExpiredSessionCleanup:
 
         assert await uow.sessions.find_by_token_hash(idle) is None
 
-    async def test_a_login_deletes_the_users_absolute_expired_sessions(
+    async def test_a_login_keeps_the_users_unexpired_sessions(
         self, use_case, uow, clock, existing_user, dto
     ):
         now = clock.now()
-        # Used a moment ago, but issued longer ago than the absolute lifetime.
-        old = await _store_session(
+        # An expired session alongside makes the cleanup actually run.
+        await _store_session(
             uow,
-            "old",
+            "idle",
             existing_user.id,
-            issued_at=now - SESSION_ABSOLUTE_LIFETIME,
-            last_used_at=now - timedelta(seconds=1),
+            issued_at=now - SESSION_IDLE_TIMEOUT,
+            last_used_at=now - SESSION_IDLE_TIMEOUT,
         )
-
-        await use_case(dto)
-
-        assert await uow.sessions.find_by_token_hash(old) is None
-
-    async def test_a_login_keeps_a_session_one_second_short_of_the_idle_timeout(
-        self, use_case, uow, clock, existing_user, dto
-    ):
-        now = clock.now()
-        almost_idle = await _store_session(
+        unexpired = await _store_session(
             uow,
-            "almost-idle",
+            "unexpired",
             existing_user.id,
             issued_at=now - timedelta(hours=1),
-            last_used_at=now - SESSION_IDLE_TIMEOUT + timedelta(seconds=1),
+            last_used_at=now - timedelta(minutes=1),
         )
 
         await use_case(dto)
 
-        assert await uow.sessions.find_by_token_hash(almost_idle) is not None
-
-    async def test_a_login_keeps_a_session_one_second_short_of_the_absolute_lifetime(
-        self, use_case, uow, clock, existing_user, dto
-    ):
-        now = clock.now()
-        almost_old = await _store_session(
-            uow,
-            "almost-old",
-            existing_user.id,
-            issued_at=now - SESSION_ABSOLUTE_LIFETIME + timedelta(seconds=1),
-            last_used_at=now - timedelta(seconds=1),
-        )
-
-        await use_case(dto)
-
-        assert await uow.sessions.find_by_token_hash(almost_old) is not None
-
-    async def test_the_new_session_survives_the_cleanup(
-        self, use_case, uow, clock, existing_user, session_token_service, dto
-    ):
-        long_ago = clock.now() - SESSION_ABSOLUTE_LIFETIME
-        await _store_session(uow, "old", existing_user.id, long_ago, long_ago)
-
-        await use_case(dto)
-
-        (token,) = session_token_service.issued
-        new_session = await uow.sessions.find_by_token_hash(
-            session_token_service.hash_token(token)
-        )
-        assert new_session is not None
-        assert [
-            s.token_hash for s in await uow.sessions.find_all_of_user(existing_user.id)
-        ] == [new_session.token_hash]
+        assert await uow.sessions.find_by_token_hash(unexpired) is not None

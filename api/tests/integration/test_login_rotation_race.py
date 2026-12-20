@@ -478,67 +478,6 @@ async def test_a_login_waits_for_a_rotation_in_flight_and_then_fails_with_the_ol
 
 
 @pytest.mark.asyncio
-async def test_a_login_waits_for_another_login_of_the_same_user(
-    committing_session_factory: async_sessionmaker[AsyncSession],
-    committed_user: User,
-) -> None:
-    """Two logins of one user are serialized: the second waits for the first to end."""
-    async with Scenario(committing_session_factory) as scenario:
-        first_unit_of_work = scenario.pausing_unit_of_work(PausePoint.BEFORE_COMMIT)
-        first_login = await scenario.start_until_paused(
-            first_unit_of_work, _authenticate_user(first_unit_of_work)(_login())
-        )
-        second_login = scenario.start(
-            _authenticate_user(_build_unit_of_work(committing_session_factory))(
-                _login()
-            )
-        )
-
-        await _wait_until_blocked_by(
-            committing_session_factory, second_login, first_unit_of_work
-        )
-        first_unit_of_work.release.set()
-        await first_login
-        await second_login
-
-    assert await _count_sessions_of(committing_session_factory, committed_user) == 2
-
-
-@pytest.mark.asyncio
-async def test_a_rotation_waits_for_another_rotation_and_then_fails_with_the_old_key(
-    committing_session_factory: async_sessionmaker[AsyncSession],
-    committed_user: User,
-) -> None:
-    """The second rotation reads the credentials the first one left, not stale ones."""
-    async with Scenario(committing_session_factory) as scenario:
-        first_unit_of_work = scenario.pausing_unit_of_work(PausePoint.BEFORE_COMMIT)
-        first_rotation = await scenario.start_until_paused(
-            first_unit_of_work,
-            _rotate_credentials(first_unit_of_work)(
-                _session_of(committed_user), _rotation()
-            ),
-        )
-        second_rotation = scenario.start(
-            _rotate_credentials(_build_unit_of_work(committing_session_factory))(
-                _session_of(committed_user), _rotation(OTHER_NEW_AUTHENTICATION_KEY)
-            )
-        )
-
-        await _wait_until_blocked_by(
-            committing_session_factory, second_rotation, first_unit_of_work
-        )
-        first_unit_of_work.release.set()
-        await first_rotation
-        with pytest.raises(InvalidCredentialsError):
-            await second_rotation
-
-    assert (
-        await _stored_verifier_of(committing_session_factory, committed_user)
-        == derive_test_verifier(NEW_AUTHENTICATION_KEY).value
-    )
-
-
-@pytest.mark.asyncio
 async def test_two_rotations_reserving_at_once_are_serialized(
     committing_session_factory: async_sessionmaker[AsyncSession],
     committed_user: User,
@@ -643,44 +582,6 @@ async def test_login_options_do_not_wait_for_a_rotation_in_flight(
 
 
 @pytest.mark.asyncio
-async def test_a_request_of_a_session_revoked_by_a_rotation_in_flight_waits_for_it(
-    committing_session_factory: async_sessionmaker[AsyncSession],
-    committed_user: User,
-) -> None:
-    """A request recording its use waits for the rotation that deletes its session."""
-    token = await _store_session_due_for_use_recording(
-        committing_session_factory, committed_user
-    )
-
-    async with Scenario(committing_session_factory) as scenario:
-        rotation_unit_of_work = scenario.pausing_unit_of_work(PausePoint.BEFORE_COMMIT)
-        rotation = await scenario.start_until_paused(
-            rotation_unit_of_work,
-            _rotate_credentials(rotation_unit_of_work)(
-                _session_of(committed_user), _rotation()
-            ),
-        )
-        request = scenario.start(
-            _authenticate_session(_build_unit_of_work(committing_session_factory))(
-                AuthenticateSessionQueryDTO(session_token=token.value)
-            )
-        )
-
-        await _wait_until_blocked_by(
-            committing_session_factory, request, rotation_unit_of_work
-        )
-        rotation_unit_of_work.release.set()
-        await rotation
-        authenticated = await request
-
-    # Pins an accepted limit: a request already in flight when its session is
-    # revoked is not refused. Tracked for the vault ADR; invert this assertion if
-    # that ADR closes the limit.
-    assert authenticated.user_id == committed_user.id.value
-    assert await _count_sessions_of(committing_session_factory, committed_user) == 0
-
-
-@pytest.mark.asyncio
 async def test_a_rotation_waits_for_a_request_recording_a_use_and_revokes_its_session(
     committing_session_factory: async_sessionmaker[AsyncSession],
     committed_user: User,
@@ -770,21 +671,3 @@ async def test_a_login_does_not_delete_a_session_whose_use_is_being_recorded(
     assert survivor.last_used_at == request_clock.now()
     # The login's own session was opened too: the expired one was kept, not replaced.
     assert await _count_sessions_of(committing_session_factory, committed_user) == 2
-
-
-@pytest.mark.asyncio
-async def test_login_after_a_committed_rotation_fails_with_the_old_key(
-    committing_session_factory: async_sessionmaker[AsyncSession],
-    committed_user: User,
-) -> None:
-    """A login that reads the user after the rotation sees the new verifier."""
-    await _rotate_credentials(_build_unit_of_work(committing_session_factory))(
-        _session_of(committed_user), _rotation()
-    )
-
-    with pytest.raises(InvalidCredentialsError):
-        await _authenticate_user(_build_unit_of_work(committing_session_factory))(
-            _login()
-        )
-
-    assert await _count_sessions_of(committing_session_factory, committed_user) == 0

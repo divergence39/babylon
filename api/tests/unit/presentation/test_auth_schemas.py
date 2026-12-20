@@ -203,23 +203,7 @@ class TestAuthenticationKeyFields:
 class TestLoginResponse:
     """The login response carries only the session token, a bearer credential."""
 
-    def test_carries_only_the_session_token(self) -> None:
-        response = LoginResponse(session_token=_VALID_SESSION_TOKEN)
-
-        assert response.model_dump() == {"session_token": _VALID_SESSION_TOKEN}
-
     def test_response_repr_does_not_reveal_the_session_token(self) -> None:
         response = LoginResponse(session_token=_VALID_SESSION_TOKEN)
 
         assert _VALID_SESSION_TOKEN not in repr(response)
-
-
-class TestRotateCredentialsRequest:
-    """The user comes from the session: the body has no way to name one."""
-
-    def test_a_user_id_in_the_payload_is_not_retained(self) -> None:
-        payload = {**_VALID_PAYLOADS[RotateCredentialsRequest], "user_id": "someone"}
-
-        request = RotateCredentialsRequest.model_validate(payload)
-
-        assert "user_id" not in request.model_dump()

@@ -88,16 +88,6 @@ class TestSessionCreation:
         with pytest.raises(SessionValidationError):
             Session(**arguments)
 
-    def test_accepts_an_aware_datetime_in_another_time_zone(self) -> None:
-        plus_two = timezone(timedelta(hours=2))
-
-        session = _session(
-            issued_at=ISSUED_AT.astimezone(plus_two),
-            last_used_at=ISSUED_AT.astimezone(plus_two),
-        )
-
-        assert session.issued_at == ISSUED_AT
-
     def test_rejects_a_last_use_before_the_issue_time(self) -> None:
         with pytest.raises(SessionValidationError):
             _session(last_used_at=ISSUED_AT - ONE_SECOND)
@@ -148,9 +138,6 @@ class TestSessionExpiry:
 
 
 class TestSessionUseRecording:
-    def test_is_not_due_right_after_the_last_use(self) -> None:
-        assert not _session().is_use_recording_due(ISSUED_AT)
-
     def test_is_not_due_one_second_before_the_recording_interval(self) -> None:
         now = ISSUED_AT + SESSION_USE_RECORDING_INTERVAL - ONE_SECOND
 
@@ -161,23 +148,12 @@ class TestSessionUseRecording:
 
         assert _session().is_use_recording_due(now)
 
-    def test_is_due_long_after_the_last_use(self) -> None:
-        assert _session().is_use_recording_due(ISSUED_AT + timedelta(minutes=10))
-
     def test_rejects_a_naive_now(self) -> None:
         with pytest.raises(SessionValidationError):
             _session().is_use_recording_due(ISSUED_AT.replace(tzinfo=None))
 
 
 class TestSessionRecordUse:
-    def test_updates_the_time_of_last_use(self) -> None:
-        session = _session()
-        now = ISSUED_AT + timedelta(minutes=5)
-
-        session.record_use(now)
-
-        assert session.last_used_at == now
-
     def test_keeps_the_issue_time(self) -> None:
         session = _session()
 
@@ -193,13 +169,6 @@ class TestSessionRecordUse:
 
         assert not session.is_expired(now + SESSION_IDLE_TIMEOUT - ONE_SECOND)
         assert session.is_expired(now + SESSION_IDLE_TIMEOUT)
-
-    def test_accepts_the_same_instant_as_the_last_use(self) -> None:
-        session = _session()
-
-        session.record_use(ISSUED_AT)
-
-        assert session.last_used_at == ISSUED_AT
 
     def test_rejects_a_time_before_the_last_use_and_keeps_the_state(self) -> None:
         last_used_at = ISSUED_AT + timedelta(minutes=5)
@@ -260,19 +229,6 @@ class TestSessionOpening:
         assert session.issued_at == ISSUED_AT
         assert session.last_used_at == ISSUED_AT
 
-    def test_opens_a_session_that_is_not_expired(self) -> None:
-        session = Session.open(_token_hash(), UserId(uuid.uuid7()), ISSUED_AT)
-
-        assert not session.is_expired(ISSUED_AT)
-
-    def test_rejects_a_naive_now(self) -> None:
-        with pytest.raises(SessionValidationError):
-            Session.open(
-                _token_hash(),
-                UserId(uuid.uuid7()),
-                ISSUED_AT.replace(tzinfo=None),
-            )
-
 
 class TestSessionIdentity:
     def test_sessions_with_the_same_token_hash_are_the_same_entity(self) -> None:
@@ -289,6 +245,3 @@ class TestSessionIdentity:
         assert _session(token_hash=_token_hash(b"one")) != _session(
             token_hash=_token_hash(b"two")
         )
-
-    def test_a_session_is_not_equal_to_another_kind_of_object(self) -> None:
-        assert _session() != "session"

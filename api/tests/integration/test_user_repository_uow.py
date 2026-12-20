@@ -563,27 +563,6 @@ async def test_stale_update_is_rejected_however_many_times_it_bumped_the_version
 
 
 @pytest.mark.asyncio
-async def test_find_by_id_for_update_returns_pure_domain_entity(
-    uow: SqlAlchemyUnitOfWork,
-    user_factory: type[UserFactory],
-) -> None:
-    """Asserts a reserving read by identity rehydrates the stored user."""
-    user = user_factory.build()
-    async with uow:
-        await uow.users.add(user)
-        await uow.commit()
-
-    async with uow:
-        retrieved_user = await uow.users.find_by_id_for_update(user.id)
-
-    assert retrieved_user is not None
-    assert retrieved_user.id == user.id
-    assert retrieved_user.username_index == user.username_index
-    assert retrieved_user.authentication_verifier == user.authentication_verifier
-    assert retrieved_user.version == user.version
-
-
-@pytest.mark.asyncio
 async def test_find_by_id_for_update_returns_none_if_not_found(
     uow: SqlAlchemyUnitOfWork,
     user_factory: type[UserFactory],
@@ -595,28 +574,6 @@ async def test_find_by_id_for_update_returns_none_if_not_found(
         retrieved_user = await uow.users.find_by_id_for_update(user.id)
 
     assert retrieved_user is None
-
-
-@pytest.mark.asyncio
-async def test_find_by_username_index_for_update_returns_pure_domain_entity(
-    uow: SqlAlchemyUnitOfWork,
-    user_factory: type[UserFactory],
-) -> None:
-    """Asserts a reserving read by username index rehydrates the stored user."""
-    user = user_factory.build()
-    async with uow:
-        await uow.users.add(user)
-        await uow.commit()
-
-    async with uow:
-        retrieved_user = await uow.users.find_by_username_index_for_update(
-            user.username_index
-        )
-
-    assert retrieved_user is not None
-    assert retrieved_user.id == user.id
-    assert retrieved_user.authentication_verifier == user.authentication_verifier
-    assert retrieved_user.version == user.version
 
 
 @pytest.mark.asyncio

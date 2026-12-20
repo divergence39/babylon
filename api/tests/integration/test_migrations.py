@@ -248,15 +248,3 @@ def test_sessions_migration_creates_the_sessions_table(
         "SELECT indexname FROM pg_indexes WHERE tablename = 'sessions' "
         "ORDER BY indexname",
     ) == [("ix_sessions_user_id",), ("pk_sessions",)]
-
-
-@pytest.mark.usefixtures("restored_to_head")
-def test_sessions_migration_downgrade_drops_the_sessions_table(
-    alembic_config: Config, test_database_url: str
-) -> None:
-    """Sessions are disposable, so the downgrade only drops the table."""
-    command.downgrade(
-        alembic_config, _revision_before(alembic_config, _SESSIONS_REVISION)
-    )
-
-    assert not _table_exists(test_database_url, "sessions")

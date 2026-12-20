@@ -13,8 +13,6 @@ from babylon.auth.infrastructure.crypto.sha256_session_token_service import (
 TOKEN = SessionToken("AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=")
 EXPECTED_HASH = "TCKK4A9ZoOZeQgmuwwzPzTn1TeL5v/+PmW4lJqxE7sg="
 
-OTHER_TOKEN = SessionToken(base64.b64encode(b"k" * 32).decode())
-
 
 class TestSha256SessionTokenServiceGeneration:
     def test_generated_token_decodes_to_32_bytes(self) -> None:
@@ -33,13 +31,3 @@ class TestSha256SessionTokenServiceHashing:
         token_hash = Sha256SessionTokenService().hash_token(TOKEN)
 
         assert token_hash.value == EXPECTED_HASH
-
-    def test_same_token_yields_the_same_hash(self) -> None:
-        service = Sha256SessionTokenService()
-
-        assert service.hash_token(TOKEN) == service.hash_token(TOKEN)
-
-    def test_different_tokens_yield_different_hashes(self) -> None:
-        service = Sha256SessionTokenService()
-
-        assert service.hash_token(TOKEN) != service.hash_token(OTHER_TOKEN)

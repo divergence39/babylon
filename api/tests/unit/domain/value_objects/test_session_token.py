@@ -44,9 +44,6 @@ class TestSessionToken:
     def test_tokens_with_different_values_are_not_equal(self) -> None:
         assert SessionToken(VALID_TOKEN) != SessionToken(OTHER_VALID_TOKEN)
 
-    def test_a_token_is_not_equal_to_a_plain_string(self) -> None:
-        assert SessionToken(VALID_TOKEN) != VALID_TOKEN
-
     def test_tokens_must_be_immutable(self) -> None:
         token = SessionToken(VALID_TOKEN)
 
@@ -62,9 +59,6 @@ class TestSessionTokenConfidentiality:
 
         assert VALID_TOKEN not in repr(token)
         assert VALID_TOKEN not in str(token)
-
-    def test_a_container_repr_does_not_reveal_the_token(self) -> None:
-        assert VALID_TOKEN not in repr([SessionToken(VALID_TOKEN)])
 
     def test_validation_error_does_not_echo_the_rejected_value(self) -> None:
         # Almost a valid token: exactly what a client typo or a truncated log

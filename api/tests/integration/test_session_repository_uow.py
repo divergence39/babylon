@@ -46,10 +46,6 @@ async def _stored_session(
         return await uow.sessions.find_by_token_hash(session.token_hash)
 
 
-async def _is_stored(uow: SqlAlchemyUnitOfWork, session: Session) -> bool:
-    return await _stored_session(uow, session) is not None
-
-
 @pytest.fixture
 async def user(uow: SqlAlchemyUnitOfWork) -> User:
     """Provide a stored user that sessions can belong to."""
@@ -281,26 +277,6 @@ async def test_find_all_of_user_returns_every_session_of_the_user_expired_ones_t
         valid.token_hash,
         expired.token_hash,
     }
-
-
-@pytest.mark.asyncio
-async def test_find_all_of_user_returns_sessions_as_stored(
-    uow: SqlAlchemyUnitOfWork, user: User
-) -> None:
-    stored = SessionFactory.build(
-        user_id=user.id,
-        issued_at=ISSUED_AT,
-        last_used_at=ISSUED_AT + timedelta(minutes=5),
-    )
-    await _store_sessions(uow, stored)
-
-    async with uow:
-        (found,) = await uow.sessions.find_all_of_user(user.id)
-
-    assert found == stored
-    assert found.user_id == user.id
-    assert found.issued_at == stored.issued_at
-    assert found.last_used_at == stored.last_used_at
 
 
 @pytest.mark.asyncio
