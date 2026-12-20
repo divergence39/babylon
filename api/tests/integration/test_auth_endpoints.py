@@ -1855,14 +1855,19 @@ class TestConcurrentModification:
         authenticated_user: AuthenticatedUser,
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
-        """Inject a competing write between the use case's read and its update.
+        """Map a version conflict to a 409 that revokes no session.
 
-        Relies on the use case reading through ``find_by_id``, and on
-        ``session_factory`` sharing one connection (savepoint mode), so the
-        competing session sees the user created by the fixture.
+        Both writers of a user reserve it before changing it, so two of them cannot
+        race this way; the test covers the defensive mapping, for any future writer
+        that does not reserve. A competing write is injected between the use case's
+        read and its update, which needs the use case to read through
+        ``find_by_id_for_update`` and ``session_factory`` to share one connection
+        (savepoint mode): the competing session sees the user created by the
+        fixture, and its write is not blocked by a reservation held on that same
+        connection.
         """
         existing_user = authenticated_user.user
-        original_find_by_id = SqlAlchemyUserRepository.find_by_id
+        original_find_by_id = SqlAlchemyUserRepository.find_by_id_for_update
 
         async def find_then_lose_the_race(
             repository: SqlAlchemyUserRepository, user_id: UserId
@@ -1872,7 +1877,7 @@ class TestConcurrentModification:
             return user
 
         monkeypatch.setattr(
-            SqlAlchemyUserRepository, "find_by_id", find_then_lose_the_race
+            SqlAlchemyUserRepository, "find_by_id_for_update", find_then_lose_the_race
         )
 
         response = await _put_rotation(client, authenticated_user.headers)

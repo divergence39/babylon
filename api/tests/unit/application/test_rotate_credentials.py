@@ -233,8 +233,13 @@ class TestSessionRevocation:
     async def test_a_version_conflict_revokes_no_session(
         self, uow, verifier_deriver, existing_user, authentication_key, open_session
     ):
+        """A lost version race keeps every session.
+
+        Writers that reserve the user cannot lose this race to one another; the
+        test covers the defensive mapping, for any future writer that does not.
+        """
         session = await open_session(existing_user.id)
-        original_find_by_id = uow.users.find_by_id
+        original_find_by_id = uow.users.find_by_id_for_update
 
         async def find_then_lose_the_race(user_id: UserId) -> User | None:
             user: User | None = await original_find_by_id(user_id)
@@ -249,7 +254,7 @@ class TestSessionRevocation:
             await uow.users.update(competing)
             return user
 
-        uow.users.find_by_id = find_then_lose_the_race
+        uow.users.find_by_id_for_update = find_then_lose_the_race
         use_case = RotateCredentials(uow, verifier_deriver)
 
         with pytest.raises(UserConcurrencyError):

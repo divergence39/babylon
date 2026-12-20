@@ -48,6 +48,30 @@ class IUserRepository(ABC):
         pass
 
     @abstractmethod
+    async def find_by_id_for_update(self, id: UserId) -> User | None:
+        """Find a single user by their unique identity, reserving them.
+
+        The user is reserved to the current unit of work until it ends, by commit
+        or by rollback. Meanwhile no other unit of work can change the user, or
+        read them through a ``_for_update`` method: it waits until this one ends,
+        then sees the user as this one left it. Reads through the other ``find_*``
+        methods do not wait. A user that does not exist reserves nothing.
+
+        Use it when the decision to write depends on what was read, so that
+        concurrent units of work take that decision one after the other. Reserve
+        the user before any other write that concerns them (their sessions, or
+        any row that references them), so that every unit of work takes its locks
+        in the same order.
+
+        Args:
+            id (UserId): The unique identifier.
+
+        Returns:
+            User | None: The user entity if found, None otherwise.
+        """
+        pass
+
+    @abstractmethod
     async def find_by_username_index(
         self, username_index: UsernameIndex
     ) -> User | None:
@@ -62,17 +86,22 @@ class IUserRepository(ABC):
         pass
 
     @abstractmethod
-    async def find_by_username_index_for_login(
+    async def find_by_username_index_for_update(
         self, username_index: UsernameIndex
     ) -> User | None:
-        """Find a user by username index, to open a session for them.
+        """Find a user by the keyed blind index of their username, reserving them.
 
-        Unlike find_by_username_index, the user row stays share-locked until
-        the unit of work ends. A concurrent credential rotation of that user
-        therefore either waits for the login to commit, and its revocation then
-        sees the new session, or commits first, and the login reads the rotated
-        verifier and fails. Without the lock a login could outlive a rotation
-        that it started before.
+        The user is reserved to the current unit of work until it ends, by commit
+        or by rollback. Meanwhile no other unit of work can change the user, or
+        read them through a ``_for_update`` method: it waits until this one ends,
+        then sees the user as this one left it. Reads through the other ``find_*``
+        methods do not wait. A user that does not exist reserves nothing.
+
+        Use it when the decision to write depends on what was read, so that
+        concurrent units of work take that decision one after the other. Reserve
+        the user before any other write that concerns them (their sessions, or
+        any row that references them), so that every unit of work takes its locks
+        in the same order.
 
         Args:
             username_index (UsernameIndex): The username index to search by.

@@ -68,7 +68,7 @@ class RotateCredentials:
         new_verifier = self._verifier_deriver.derive_verifier(new_key)
 
         async with self._uow as uow:
-            user = await uow.users.find_by_id(user_id)
+            user = await uow.users.find_by_id_for_update(user_id)
 
             if user is None:
                 raise UserNotFoundError(str(session.user_id))
@@ -78,11 +78,10 @@ class RotateCredentials:
             await uow.users.update(user)
             # Revoked in the same transaction as the update: a failed rotation
             # (wrong current key, version conflict) raises before this point and
-            # keeps every session. A committed one leaves no old session alive
-            # because of two things together: this single transaction, and the
-            # share lock that a login holds on the user row until it commits (see
-            # IUserRepository.find_by_username_index_for_login), which makes the
-            # update above wait for any login in flight, so that this deletion
-            # also sees the session that login opened.
+            # keeps every session. The user was reserved before anything else, so
+            # a login in flight has either ended before that read, and the session
+            # it opened is deleted here, or it waits for this rotation to end and
+            # then reads the rotated credentials. No old session outlives a
+            # committed rotation.
             await uow.sessions.delete_all_of_user(user_id)
             await uow.commit()

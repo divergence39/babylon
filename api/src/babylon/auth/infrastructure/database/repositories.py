@@ -109,6 +109,14 @@ class SqlAlchemyUserRepository(IUserRepository):
             return None
         return _model_to_domain(model)
 
+    async def find_by_id_for_update(self, id: UserId) -> User | None:
+        """Find a single user by their unique identity, reserving their row.
+
+        The reservation is a row lock, explained in ``_find_one_reserving``.
+        """
+        statement = select(UserModel).where(UserModel.id == id.value)
+        return await self._find_one_reserving(statement)
+
     async def find_by_username_index(
         self, username_index: UsernameIndex
     ) -> User | None:
@@ -118,22 +126,67 @@ class SqlAlchemyUserRepository(IUserRepository):
         )
         return await self._find_one(statement)
 
-    async def find_by_username_index_for_login(
+    async def find_by_username_index_for_update(
         self, username_index: UsernameIndex
     ) -> User | None:
-        """Find a user by username index, share-locking their row."""
-        # FOR SHARE conflicts with the FOR NO KEY UPDATE that a credential
-        # rotation takes, whichever of the two comes first, and is held until the
-        # transaction ends. The foreign key check of the session insert would take
-        # only FOR KEY SHARE, which does not conflict with it. Each unit of work
-        # has its own session, so no stale object of the identity map can be
-        # returned in place of the locked row.
-        statement = (
-            select(UserModel)
-            .where(UserModel.username_index == username_index.value)
-            .with_for_update(read=True)
+        """Find a user by username index, reserving their row.
+
+        The reservation is a row lock, explained in ``_find_one_reserving``.
+        """
+        statement = select(UserModel).where(
+            UserModel.username_index == username_index.value
         )
-        return await self._find_one(statement)
+        return await self._find_one_reserving(statement)
+
+    async def _find_one_reserving(
+        self, statement: Select[tuple[UserModel]]
+    ) -> User | None:
+        """Run a user query that locks the row it returns until the transaction ends.
+
+        The lock is ``SELECT ... FOR NO KEY UPDATE``. It is released only by the
+        commit or the rollback of the transaction, which is what the port calls the
+        end of the unit of work, and an unknown user locks nothing.
+
+        Why this mode:
+            ``FOR NO KEY UPDATE`` conflicts with itself, so two reservations of a
+            user are serialized, and with every update of the row: the ``UPDATE``
+            of ``update`` takes it implicitly, and, since it sets the unique
+            ``username_index`` and the table has a ``BEFORE UPDATE`` trigger,
+            PostgreSQL takes the stronger ``FOR UPDATE`` mode for it. It is the
+            weakest mode that does both. ``FOR UPDATE`` is left to what removes
+            the row or changes its id, which no caller does. ``FOR SHARE`` is too
+            weak: two units of work can hold it together, both decide on the same
+            read, and each then waits for the other to release it before its
+            update, which is a deadlock.
+
+        Why the foreign key does not protect by itself:
+            Inserting a session takes ``FOR KEY SHARE`` on the user row. That
+            happens at the insert, after the login has already decided on the
+            credentials it read, and when it has to wait for a rotation it simply
+            succeeds once the rotation commits, because the user still exists. The
+            session would then outlive the rotation. Only reserving the user at
+            the read makes the login wait before deciding.
+
+        Visibility:
+            Under READ COMMITTED every statement takes a new snapshot, so the
+            statements after the wait see what the other transaction committed,
+            such as the session a login inserted, which a rotation then deletes.
+            The locked row itself is re-read after the wait, never returned stale.
+
+        Lock order, to stay deadlock-free:
+            Every transaction that locks a user row does it as its first
+            statement, and the locks on ``sessions`` rows come after it, never
+            before. Transactions that touch only sessions (recording a use,
+            logout) never lock a user row. So no transaction holds a session row
+            while waiting for a user row. Inserting any row that references a
+            user locks the user row too, through the foreign key check, and the
+            ``UPDATE`` of a rotation conflicts with that lock: such an insert
+            belongs after the reservation, never after a lock on ``sessions``.
+
+        Each unit of work has its own database session, so no stale object of the
+        identity map can be returned in place of the locked row.
+        """
+        return await self._find_one(statement.with_for_update(key_share=True))
 
     async def _find_one(self, statement: Select[tuple[UserModel]]) -> User | None:
         try:
