@@ -5,6 +5,7 @@ from typing import Any, Final, Self
 
 from babylon.auth.domain.exceptions import (
     InvalidCredentialsError,
+    InvalidSessionError,
     SessionValidationError,
     UserValidationError,
 )
@@ -321,10 +322,14 @@ class Session:
         Raises:
             SessionValidationError: If now is not timezone-aware or precedes the
                 last recorded use.
+            InvalidSessionError: If the session is already expired at now: an
+                expired session cannot be revived.
         """
         _ensure_aware_datetime(now, "now")
         if now < self._last_used_at:
             raise SessionValidationError(_USE_IN_THE_PAST_ERROR)
+        if self.is_expired(now):
+            raise InvalidSessionError()
         self._last_used_at = now
 
     def __eq__(self, other: Any) -> bool:

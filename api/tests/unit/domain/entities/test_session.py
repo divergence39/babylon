@@ -12,7 +12,7 @@ from babylon.auth.domain.entities import (
     SESSION_USE_RECORDING_INTERVAL,
     Session,
 )
-from babylon.auth.domain.exceptions import SessionValidationError
+from babylon.auth.domain.exceptions import InvalidSessionError, SessionValidationError
 from babylon.auth.domain.value_objects import SessionTokenHash, UserId
 
 ISSUED_AT = datetime(2026, 1, 1, 12, 0, 0, tzinfo=UTC)
@@ -221,6 +221,31 @@ class TestSessionRecordUse:
     def test_rejects_a_value_that_is_not_a_datetime(self) -> None:
         with pytest.raises(SessionValidationError):
             _session().record_use(cast(datetime, "2026-01-01T12:05:00Z"))
+
+    def test_refuses_to_revive_a_session_expired_by_idle_timeout(self) -> None:
+        session = _session()
+
+        with pytest.raises(InvalidSessionError):
+            session.record_use(ISSUED_AT + SESSION_IDLE_TIMEOUT)
+
+        assert session.last_used_at == ISSUED_AT
+
+    def test_refuses_to_revive_a_session_expired_by_absolute_lifetime(self) -> None:
+        last_used_at = ISSUED_AT + SESSION_ABSOLUTE_LIFETIME - ONE_SECOND
+        session = _session(last_used_at=last_used_at)
+
+        with pytest.raises(InvalidSessionError):
+            session.record_use(ISSUED_AT + SESSION_ABSOLUTE_LIFETIME)
+
+        assert session.last_used_at == last_used_at
+
+    def test_records_a_use_one_second_before_the_idle_timeout(self) -> None:
+        session = _session()
+        now = ISSUED_AT + SESSION_IDLE_TIMEOUT - ONE_SECOND
+
+        session.record_use(now)
+
+        assert session.last_used_at == now
 
 
 class TestSessionOpening:
