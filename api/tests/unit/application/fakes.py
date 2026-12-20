@@ -116,6 +116,13 @@ class FakeSessionRepository(ISessionRepository):
         session = self._sessions.get(token_hash)
         return None if session is None else _copy_session(session)
 
+    async def find_all_of_user(self, user_id: UserId) -> list[Session]:
+        return [
+            _copy_session(session)
+            for session in self._sessions.values()
+            if session.user_id == user_id
+        ]
+
     async def record_use(self, session: Session) -> None:
         stored = self._sessions.get(session.token_hash)
         if stored is not None and session.last_used_at > stored.last_used_at:
@@ -129,13 +136,6 @@ class FakeSessionRepository(ISessionRepository):
             token_hash: session
             for token_hash, session in self._sessions.items()
             if session.user_id != user_id
-        }
-
-    async def delete_expired(self, now: datetime) -> None:
-        self._sessions = {
-            token_hash: session
-            for token_hash, session in self._sessions.items()
-            if not session.is_expired(now)
         }
 
 

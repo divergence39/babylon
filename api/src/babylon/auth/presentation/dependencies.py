@@ -11,7 +11,6 @@ from babylon.auth.application.authenticate_session import (
     AuthenticateSession,
     AuthenticateSessionQueryDTO,
 )
-from babylon.auth.application.delete_expired_sessions import DeleteExpiredSessions
 from babylon.auth.application.get_login_options import GetLoginOptions
 from babylon.auth.application.register import RegisterUser
 from babylon.auth.application.revoke_session import RevokeSession
@@ -77,6 +76,10 @@ def get_clock() -> SystemClock:
 
 def get_uow(request: Request) -> SqlAlchemyUnitOfWork:
     """Dependency injection for the SqlAlchemyUnitOfWork."""
+    # FastAPI caches this dependency per request, so the authenticated session
+    # check and the use case of the same request receive the same unit of work.
+    # That is safe because the unit of work opens a new database session on every
+    # entry and the two run one after the other, never concurrently.
     return SqlAlchemyUnitOfWork(session_factory=request.app.state.session_factory)
 
 
@@ -113,18 +116,6 @@ def get_authenticate_user_use_case(
         session_tokens=session_tokens,
         clock=clock,
     )
-
-
-def get_delete_expired_sessions_use_case(
-    # FastAPI caches get_uow per request, so a use case that runs after another
-    # in the same request receives the same unit of work. That is safe because
-    # the unit of work opens a new database session on every entry and the use
-    # cases run one after the other, never concurrently.
-    uow: Annotated[SqlAlchemyUnitOfWork, Depends(get_uow)],
-    clock: Annotated[SystemClock, Depends(get_clock)],
-) -> DeleteExpiredSessions:
-    """Dependency injection for the DeleteExpiredSessions use case."""
-    return DeleteExpiredSessions(uow=uow, clock=clock)
 
 
 def get_authenticate_session_use_case(

@@ -66,8 +66,15 @@ class AuthenticateUser:
             if user is None or user.authentication_verifier != provided_verifier:
                 raise InvalidCredentialsError()
 
-            token = self._session_tokens.generate_token()
             now = self._clock.now()
+            # Expired sessions are found through the domain rule rather than a
+            # SQL copy of it, and go in the same transaction as the new session:
+            # a failed login deletes nothing, and no separate cleanup can fail.
+            for session in await uow.sessions.find_all_of_user(user.id):
+                if session.is_expired(now):
+                    await uow.sessions.delete(session.token_hash)
+
+            token = self._session_tokens.generate_token()
             await uow.sessions.add(
                 Session.open(
                     token_hash=self._session_tokens.hash_token(token),

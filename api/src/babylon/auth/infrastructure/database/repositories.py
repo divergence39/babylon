@@ -3,16 +3,13 @@
 from __future__ import annotations
 
 import base64
-from datetime import datetime
 
-from sqlalchemy import Select, delete, or_, select, update
+from sqlalchemy import Select, delete, select, update
 from sqlalchemy.exc import IntegrityError, OperationalError, TimeoutError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql import Executable
 
 from babylon.auth.domain.entities import (
-    SESSION_ABSOLUTE_LIFETIME,
-    SESSION_IDLE_TIMEOUT,
     Session,
     User,
 )
@@ -177,6 +174,15 @@ class SqlAlchemySessionRepository(ISessionRepository):
             return None
         return _session_model_to_domain(model)
 
+    async def find_all_of_user(self, user_id: UserId) -> list[Session]:
+        """Find every session of a user."""
+        statement = select(SessionModel).where(SessionModel.user_id == user_id.value)
+        try:
+            result = await self._session.execute(statement)
+        except (OperationalError, TimeoutError) as exc:
+            raise DatabaseUnavailableError() from exc
+        return [_session_model_to_domain(model) for model in result.scalars()]
+
     async def record_use(self, session: Session) -> None:
         """Persist the last use time of a session, never moving it backwards."""
         # No versioning: concurrent requests of one session may each record a
@@ -201,18 +207,6 @@ class SqlAlchemySessionRepository(ISessionRepository):
         """Delete every session of a user."""
         await self._execute(
             delete(SessionModel).where(SessionModel.user_id == user_id.value)
-        )
-
-    async def delete_expired(self, now: datetime) -> None:
-        """Delete every session that is expired at the given time."""
-        # Same limits and inclusive boundaries as Session.is_expired.
-        await self._execute(
-            delete(SessionModel).where(
-                or_(
-                    SessionModel.last_used_at <= now - SESSION_IDLE_TIMEOUT,
-                    SessionModel.issued_at <= now - SESSION_ABSOLUTE_LIFETIME,
-                )
-            )
         )
 
     async def _execute(self, statement: Executable) -> None:

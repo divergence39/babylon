@@ -1,7 +1,7 @@
 """Integration tests of session persistence through the Unit of Work."""
 
 from collections.abc import Awaitable, Callable
-from datetime import UTC, datetime, timedelta
+from datetime import timedelta
 
 import pytest
 from sqlalchemy import text
@@ -9,7 +9,6 @@ from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
 from babylon.auth.domain.entities import (
     SESSION_ABSOLUTE_LIFETIME,
-    SESSION_IDLE_TIMEOUT,
     Session,
     User,
 )
@@ -203,89 +202,73 @@ async def test_delete_all_of_user_keeps_the_sessions_of_other_users(
 
 
 @pytest.mark.asyncio
-async def test_delete_expired_removes_sessions_idle_for_the_timeout(
+async def test_find_all_of_user_returns_every_session_of_the_user_expired_ones_too(
     uow: SqlAlchemyUnitOfWork, user: User
 ) -> None:
-    """A session is purged exactly when the idle timeout is reached, not before."""
-    now = ISSUED_AT + timedelta(hours=1)
-    idle = SessionFactory.build(
-        user_id=user.id,
-        issued_at=ISSUED_AT,
-        last_used_at=now - SESSION_IDLE_TIMEOUT,
-    )
-    almost_idle = SessionFactory.build(
-        user_id=user.id,
-        issued_at=ISSUED_AT,
-        last_used_at=now - SESSION_IDLE_TIMEOUT + timedelta(microseconds=1),
-    )
-    await _store_sessions(uow, idle, almost_idle)
-
-    async with uow:
-        await uow.sessions.delete_expired(now)
-        await uow.commit()
-
-    assert await _stored_session(uow, idle) is None
-    assert await _stored_session(uow, almost_idle) is not None
-
-
-@pytest.mark.asyncio
-async def test_delete_expired_removes_sessions_past_the_absolute_lifetime(
-    uow: SqlAlchemyUnitOfWork, user: User
-) -> None:
-    """A session in constant use is still purged when its absolute lifetime ends."""
+    """Deciding what is expired is up to the caller, not to the repository."""
     now = ISSUED_AT + SESSION_ABSOLUTE_LIFETIME
-    too_old = SessionFactory.build(
-        user_id=user.id, issued_at=ISSUED_AT, last_used_at=now
+    valid = SessionFactory.build(user_id=user.id, issued_at=now, last_used_at=now)
+    expired = SessionFactory.build(
+        user_id=user.id, issued_at=ISSUED_AT, last_used_at=ISSUED_AT
     )
-    almost_too_old = SessionFactory.build(
-        user_id=user.id,
-        issued_at=ISSUED_AT + timedelta(microseconds=1),
-        last_used_at=now,
-    )
-    await _store_sessions(uow, too_old, almost_too_old)
+    assert expired.is_expired(now)
+    await _store_sessions(uow, valid, expired)
 
     async with uow:
-        await uow.sessions.delete_expired(now)
-        await uow.commit()
+        found = await uow.sessions.find_all_of_user(user.id)
 
-    assert await _stored_session(uow, too_old) is None
-    assert await _stored_session(uow, almost_too_old) is not None
+    assert {session.token_hash for session in found} == {
+        valid.token_hash,
+        expired.token_hash,
+    }
 
 
 @pytest.mark.asyncio
-async def test_delete_expired_agrees_with_the_domain_expiry_rule(
+async def test_find_all_of_user_returns_sessions_as_stored(
     uow: SqlAlchemyUnitOfWork, user: User
 ) -> None:
-    """The purge and Session.is_expired must never disagree about a session."""
-    now = datetime(2026, 1, 1, 18, 0, tzinfo=UTC)
-    offsets = [
-        timedelta(0),
-        SESSION_IDLE_TIMEOUT - timedelta(seconds=1),
-        SESSION_IDLE_TIMEOUT,
-        SESSION_ABSOLUTE_LIFETIME - timedelta(seconds=1),
-        SESSION_ABSOLUTE_LIFETIME,
-    ]
-    sessions = [
-        SessionFactory.build(
-            user_id=user.id,
-            issued_at=now - age,
-            last_used_at=now - min(idle, age),
-        )
-        for age in offsets
-        for idle in offsets
-    ]
-    await _store_sessions(uow, *sessions)
+    stored = SessionFactory.build(
+        user_id=user.id,
+        issued_at=ISSUED_AT,
+        last_used_at=ISSUED_AT + timedelta(minutes=5),
+    )
+    await _store_sessions(uow, stored)
 
     async with uow:
-        await uow.sessions.delete_expired(now)
-        await uow.commit()
+        (found,) = await uow.sessions.find_all_of_user(user.id)
 
-    surviving = {
-        session.token_hash for session in sessions if await _is_stored(uow, session)
-    }
-    assert surviving == {
-        session.token_hash for session in sessions if not session.is_expired(now)
-    }
+    assert found == stored
+    assert found.user_id == user.id
+    assert found.issued_at == stored.issued_at
+    assert found.last_used_at == stored.last_used_at
+
+
+@pytest.mark.asyncio
+async def test_find_all_of_user_does_not_return_the_sessions_of_other_users(
+    uow: SqlAlchemyUnitOfWork, user: User
+) -> None:
+    other_user = UserFactory.build(
+        user_id=OTHER_USER_ID, username_index=OTHER_USERNAME_INDEX
+    )
+    await _store_user(uow, other_user)
+    own = SessionFactory.build(user_id=user.id)
+    others = SessionFactory.build(user_id=other_user.id)
+    await _store_sessions(uow, own, others)
+
+    async with uow:
+        found = await uow.sessions.find_all_of_user(user.id)
+
+    assert [session.token_hash for session in found] == [own.token_hash]
+
+
+@pytest.mark.asyncio
+async def test_find_all_of_user_returns_an_empty_list_for_a_user_without_sessions(
+    uow: SqlAlchemyUnitOfWork, user: User
+) -> None:
+    async with uow:
+        found = await uow.sessions.find_all_of_user(user.id)
+
+    assert found == []
 
 
 @pytest.mark.asyncio

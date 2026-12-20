@@ -1,7 +1,6 @@
 """Session repository port definitions."""
 
 from abc import ABC, abstractmethod
-from datetime import datetime
 
 from babylon.auth.domain.entities import Session
 from babylon.auth.domain.value_objects import SessionTokenHash, UserId
@@ -35,6 +34,20 @@ class ISessionRepository(ABC):
         pass
 
     @abstractmethod
+    async def find_all_of_user(self, user_id: UserId) -> list[Session]:
+        """Find every session of a user.
+
+        Expired sessions are returned as stored, like in `find_by_token_hash`.
+
+        Args:
+            user_id (UserId): The user whose sessions are loaded.
+
+        Returns:
+            list[Session]: The sessions of the user, empty if there are none.
+        """
+        pass
+
+    @abstractmethod
     async def record_use(self, session: Session) -> None:
         """Persist the last use time of a session.
 
@@ -62,14 +75,5 @@ class ISessionRepository(ABC):
 
         Args:
             user_id (UserId): The user whose sessions are revoked.
-        """
-        pass
-
-    @abstractmethod
-    async def delete_expired(self, now: datetime) -> None:
-        """Delete every session that is expired at the given time.
-
-        Args:
-            now (datetime): The current time (timezone-aware).
         """
         pass

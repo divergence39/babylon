@@ -47,7 +47,6 @@ from babylon.auth.infrastructure.database.uow import SqlAlchemyUnitOfWork
 from babylon.auth.presentation.dependencies import (
     get_authentication_verifier_deriver,
     get_clock,
-    get_delete_expired_sessions_use_case,
     get_fallback_salt_generator,
     get_uow,
     get_username_indexer,
@@ -586,13 +585,6 @@ class TestLogin:
         assert response.json()["code"] == "VALIDATION_ERROR"
 
 
-class _FailingCleanup:
-    """Cleanup stand-in whose database is lost, as the real use case would report."""
-
-    async def __call__(self) -> None:
-        raise DatabaseUnavailableError() from _connection_lost()
-
-
 async def _stored_sessions(db_session: AsyncSession) -> list[SessionModel]:
     result = await db_session.execute(select(SessionModel))
     return list(result.scalars())
@@ -678,136 +670,6 @@ class TestLoginSession:
 
         assert response.status_code == HTTPStatus.UNAUTHORIZED
         assert await _stored_sessions(db_session) == []
-
-
-class TestLoginCleansExpiredSessions:
-    """A login deletes the sessions that expired, whoever they belong to."""
-
-    async def test_expired_sessions_of_any_user_are_deleted_and_valid_ones_kept(
-        self,
-        client: AsyncClient,
-        uow: SqlAlchemyUnitOfWork,
-        db_session: AsyncSession,
-        create_registered_user: Callable[..., Awaitable[User]],
-    ) -> None:
-        existing_user = await create_registered_user()
-        other_user = await create_registered_user(
-            user_id=OTHER_USER_ID,
-            username_index="T09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT08=",
-        )
-        now = datetime.now(UTC)
-        long_ago = now - timedelta(days=1)
-        expired = [
-            SessionFactory.build(user_id=existing_user.id, issued_at=long_ago),
-            SessionFactory.build(user_id=other_user.id, issued_at=long_ago),
-        ]
-        valid = SessionFactory.build(
-            user_id=other_user.id, issued_at=now - timedelta(minutes=1)
-        )
-        async with uow:
-            for session in (*expired, valid):
-                await uow.sessions.add(session)
-            await uow.commit()
-
-        response = await _post_login(
-            client, EXISTING_USER_LOOKUP_VALUE, DEFAULT_AUTHENTICATION_KEY
-        )
-
-        assert response.status_code == HTTPStatus.OK
-        stored_hashes = {row.token_hash for row in await _stored_sessions(db_session)}
-        assert valid.token_hash.value in stored_hashes
-        assert all(session.token_hash.value not in stored_hashes for session in expired)
-        # The valid session and the one the login just opened.
-        assert len(stored_hashes) == 2
-
-    async def test_authentication_and_cleanup_share_one_unit_of_work(
-        self,
-        client: AsyncClient,
-        session_factory: async_sessionmaker[AsyncSession],
-        uow: SqlAlchemyUnitOfWork,
-        db_session: AsyncSession,
-        create_registered_user: Callable[..., Awaitable[User]],
-    ) -> None:
-        # FastAPI caches the unit of work per request, so the second use case
-        # reuses the instance of the first: this pins that it still works.
-        existing_user = await create_registered_user()
-        expired = SessionFactory.build(
-            user_id=existing_user.id, issued_at=datetime.now(UTC) - timedelta(days=1)
-        )
-        async with uow:
-            await uow.sessions.add(expired)
-            await uow.commit()
-        created: list[SqlAlchemyUnitOfWork] = []
-
-        def counting_get_uow() -> SqlAlchemyUnitOfWork:
-            created.append(SqlAlchemyUnitOfWork(session_factory=session_factory))
-            return created[-1]
-
-        app.dependency_overrides[get_uow] = counting_get_uow
-
-        response = await _post_login(
-            client, EXISTING_USER_LOOKUP_VALUE, DEFAULT_AUTHENTICATION_KEY
-        )
-
-        assert response.status_code == HTTPStatus.OK
-        assert len(created) == 1
-        stored_hashes = {row.token_hash for row in await _stored_sessions(db_session)}
-        assert expired.token_hash.value not in stored_hashes
-        assert len(stored_hashes) == 1
-
-    async def test_a_cleanup_failure_does_not_fail_the_login(
-        self,
-        client: AsyncClient,
-        db_session: AsyncSession,
-        create_registered_user: Callable[..., Awaitable[User]],
-        caplog: pytest.LogCaptureFixture,
-    ) -> None:
-        await create_registered_user()
-        app.dependency_overrides[get_delete_expired_sessions_use_case] = lambda: (
-            _FailingCleanup()
-        )
-
-        with caplog.at_level(logging.DEBUG):
-            response = await _post_login(
-                client, EXISTING_USER_LOOKUP_VALUE, DEFAULT_AUTHENTICATION_KEY
-            )
-
-        assert response.status_code == HTTPStatus.OK
-        token = response.json()["session_token"]
-        (stored,) = await _stored_sessions(db_session)
-        assert stored.token_hash == (
-            Sha256SessionTokenService().hash_token(SessionToken(token)).value
-        )
-        warnings = [
-            record
-            for record in caplog.records
-            if record.levelno == logging.WARNING
-            and record.name == "babylon.auth.presentation.router"
-        ]
-        assert len(warnings) == 1
-        assert "OperationalError" in warnings[0].getMessage()
-        assert token not in caplog.text
-        assert stored.token_hash not in caplog.text
-
-    async def test_a_cleanup_bug_is_not_swallowed(
-        self,
-        non_raising_client: AsyncClient,
-        create_registered_user: Callable[..., Awaitable[User]],
-    ) -> None:
-        class _BuggyCleanup:
-            async def __call__(self) -> None:
-                raise RuntimeError("bug")
-
-        await create_registered_user()
-        app.dependency_overrides[get_delete_expired_sessions_use_case] = lambda: (
-            _BuggyCleanup()
-        )
-
-        response = await _post_login(
-            non_raising_client, EXISTING_USER_LOOKUP_VALUE, DEFAULT_AUTHENTICATION_KEY
-        )
-
-        assert response.status_code == HTTPStatus.INTERNAL_SERVER_ERROR
 
 
 class TestRegisterUser:
@@ -1494,6 +1356,29 @@ class TestLogout:
         assert response.status_code == HTTPStatus.UNAUTHORIZED
         assert response.json()["code"] == "INVALID_SESSION"
         assert response.headers["WWW-Authenticate"] == "Bearer"
+
+    async def test_the_session_check_and_the_logout_share_one_unit_of_work(
+        self,
+        client: AsyncClient,
+        session_factory: async_sessionmaker[AsyncSession],
+        db_session: AsyncSession,
+        authenticated_user: AuthenticatedUser,
+    ) -> None:
+        # FastAPI caches the unit of work per request, so the use case reuses
+        # the instance that authenticated the session: this pins that it works.
+        created: list[SqlAlchemyUnitOfWork] = []
+
+        def counting_get_uow() -> SqlAlchemyUnitOfWork:
+            created.append(SqlAlchemyUnitOfWork(session_factory=session_factory))
+            return created[-1]
+
+        app.dependency_overrides[get_uow] = counting_get_uow
+
+        response = await _delete_session(client, authenticated_user.headers)
+
+        assert response.status_code == HTTPStatus.NO_CONTENT
+        assert len(created) == 1
+        assert await _stored_token_hashes(db_session) == set()
 
     async def test_logout_keeps_the_other_sessions_of_the_user(
         self,

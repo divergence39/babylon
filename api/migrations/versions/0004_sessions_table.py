@@ -2,10 +2,10 @@
 
 A session is identified by the SHA-256 hash of its token, so a database leak
 exposes no usable token. The table has no timestamp indexes: expiry is checked
-on the row found by its primary key, and the purge of expired rows that each
-login runs scans a PoC-sized table, which needs no index for it. Sessions of a
-user are removed when the user is, and at credential rotation, hence the user
-index.
+on rows found by primary key or by user, since a login loads the sessions of its
+own user to delete the expired ones. The user index serves that, the revocation
+of every session at credential rotation, and the removal of a user's sessions
+with the user.
 """
 
 from collections.abc import Sequence
