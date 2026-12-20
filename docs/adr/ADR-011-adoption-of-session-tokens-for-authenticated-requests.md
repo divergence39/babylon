@@ -14,7 +14,7 @@ The client keeps the Encryption Key in memory only. After a page reload it can n
 
 Constraints that apply to every option:
 * **Zero knowledge (ADR-001, refined by ADR-010)**: the token carries no key material and nothing derived from the master password. It authorizes API calls only; it can never decrypt a vault, nor be used to test master password guesses.
-* **Uniform failures (ADR-009)**: a rejected token gives no hint about whether the user it names exists.
+* **Uniform failures**: every rejected token gets the same response. The client reacts to any rejection the same way, by logging in again, so telling the causes apart would help no client and would only tell whoever holds a token whether it was ever valid.
 * **No external identity provider** (issue #6).
 * **Vetted libraries only** (project rule): no hand-written token format, signature or parsing.
 * **Secrets out of logs and exceptions**: a token is a bearer credential and is treated like the Authentication Key.
