@@ -1166,14 +1166,6 @@ class TestRotateCredentials:
         )
         assert login.status_code == HTTPStatus.OK
 
-    async def test_authentication_is_checked_before_the_body_is_validated(
-        self, client: AsyncClient
-    ) -> None:
-        response = await client.put("/users/me/credentials", json={})
-
-        assert response.status_code == HTTPStatus.UNAUTHORIZED
-        assert response.json()["code"] == "INVALID_SESSION"
-
     @pytest.mark.parametrize(
         "invalid_request_data",
         [

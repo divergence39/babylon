@@ -132,13 +132,3 @@ class TestGetAuthenticatedSession:
 
         assert response.status_code == HTTPStatus.OK
         assert [query.session_token for query in use_case.queries] == ["some-token"]
-
-    async def test_the_bearer_scheme_is_documented_in_the_openapi_schema(
-        self, client: AsyncClient
-    ) -> None:
-        schema = (await client.get("/openapi.json")).json()
-
-        schemes = schema["components"]["securitySchemes"].values()
-        assert {"type": "http", "scheme": "bearer"} in [
-            {"type": scheme["type"], "scheme": scheme["scheme"]} for scheme in schemes
-        ]

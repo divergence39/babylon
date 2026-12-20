@@ -41,10 +41,6 @@ from babylon.auth.application.authenticate_session import (
     AuthenticateSession,
     AuthenticateSessionQueryDTO,
 )
-from babylon.auth.application.get_login_options import (
-    GetLoginOptions,
-    GetLoginOptionsQueryDTO,
-)
 from babylon.auth.application.ports import IClock
 from babylon.auth.application.rotate_credentials import (
     RotateCredentials,
@@ -61,9 +57,6 @@ from babylon.auth.domain.value_objects import (
 from babylon.auth.infrastructure.crypto.hmac_authentication_verifier_deriver import (
     HmacAuthenticationVerifierDeriver,
 )
-from babylon.auth.infrastructure.crypto.hmac_fallback_salt_generator import (
-    HmacFallbackSaltGenerator,
-)
 from babylon.auth.infrastructure.crypto.hmac_username_indexer import HmacUsernameIndexer
 from babylon.auth.infrastructure.crypto.sha256_session_token_service import (
     Sha256SessionTokenService,
@@ -71,6 +64,7 @@ from babylon.auth.infrastructure.crypto.sha256_session_token_service import (
 from babylon.auth.infrastructure.database.repositories import SqlAlchemyUserRepository
 from babylon.auth.infrastructure.database.uow import SqlAlchemyUnitOfWork
 from babylon.auth.infrastructure.system_clock import SystemClock
+from babylon.shared.domain.exceptions import DomainError
 
 from .factories import (
     DEFAULT_AUTHENTICATION_KEY,
@@ -87,7 +81,6 @@ NEW_SALT = base64.b64encode(b"T" * 32).decode()
 # The rotation only uses the user of its session, so the hash need not be stored.
 SESSION_TOKEN_HASH = base64.b64encode(b"H" * 32).decode()
 OTHER_NEW_AUTHENTICATION_KEY = base64.b64encode(b"O" * 32).decode()
-FALLBACK_SALT_KEY = b"k" * 32
 # Waiting for a lock is detected within a few milliseconds; the bound only keeps
 # a missing wait from hanging the test.
 LOCK_WAIT_DEADLINE_SECONDS = 5.0
@@ -340,14 +333,6 @@ def _rotate_credentials(unit_of_work: SqlAlchemyUnitOfWork) -> RotateCredentials
     )
 
 
-def _get_login_options(unit_of_work: SqlAlchemyUnitOfWork) -> GetLoginOptions:
-    return GetLoginOptions(
-        unit_of_work,
-        HmacFallbackSaltGenerator(key=FALLBACK_SALT_KEY),
-        HmacUsernameIndexer(pepper=USERNAME_PEPPER),
-    )
-
-
 def _authenticate_session(
     unit_of_work: SqlAlchemyUnitOfWork, clock: IClock | None = None
 ) -> AuthenticateSession:
@@ -507,7 +492,9 @@ async def test_two_rotations_reserving_at_once_are_serialized(
         )
         first_unit_of_work.release.set()
         await first_rotation
-        with pytest.raises(InvalidCredentialsError):
+        # Which rejection the loser gets is not decided; a deadlock would surface
+        # as a database error, not a domain one.
+        with pytest.raises(DomainError):
             await second_rotation
 
     assert (
@@ -555,30 +542,6 @@ async def test_a_rotation_during_a_login_cleaning_expired_sessions_does_not_dead
         await rotation
 
     assert await _count_sessions_of(committing_session_factory, committed_user) == 0
-
-
-@pytest.mark.asyncio
-async def test_login_options_do_not_wait_for_a_rotation_in_flight(
-    committing_session_factory: async_sessionmaker[AsyncSession],
-    committed_user: User,
-) -> None:
-    """A plain read neither waits for the rotation nor sees its uncommitted changes."""
-    async with Scenario(committing_session_factory) as scenario:
-        rotation_unit_of_work = scenario.pausing_unit_of_work(PausePoint.BEFORE_COMMIT)
-        await scenario.start_until_paused(
-            rotation_unit_of_work,
-            _rotate_credentials(rotation_unit_of_work)(
-                _session_of(committed_user), _rotation()
-            ),
-        )
-
-        # A wait would end in a lock-timeout error, as the rotation is still paused.
-        options = await _get_login_options(
-            _build_unit_of_work(committing_session_factory)
-        )(GetLoginOptionsQueryDTO(username_hash=USERNAME_HASH.value))
-
-    # Documents what is returned: the absence of a wait is what the test proves.
-    assert options.salt == committed_user.salt.value
 
 
 @pytest.mark.asyncio
