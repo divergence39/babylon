@@ -256,6 +256,19 @@ class SqlAlchemySessionRepository(ISessionRepository):
             delete(SessionModel).where(SessionModel.token_hash == token_hash.value)
         )
 
+    async def delete_if_unchanged(self, session: Session) -> None:
+        """Delete a session only if its last use time is still the one given."""
+        # ``last_used_at`` is the only mutable column and never moves backwards, so
+        # it acts as the row's version. In READ COMMITTED a DELETE that waited for
+        # a concurrent ``record_use`` re-checks this condition on the new version
+        # of the row and skips it.
+        await self._execute(
+            delete(SessionModel).where(
+                SessionModel.token_hash == session.token_hash.value,
+                SessionModel.last_used_at == session.last_used_at,
+            )
+        )
+
     async def delete_all_of_user(self, user_id: UserId) -> None:
         """Delete every session of a user."""
         await self._execute(

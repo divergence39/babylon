@@ -70,6 +70,22 @@ class ISessionRepository(ABC):
         pass
 
     @abstractmethod
+    async def delete_if_unchanged(self, session: Session) -> None:
+        """Delete a session only if it is still stored as it was given.
+
+        A session whose use was recorded since it was loaded (a later last use
+        time) is kept, and so is nothing at all if it no longer exists. This lets
+        a caller act on a decision taken on what it read, such as that the
+        session is expired, without losing a use recorded concurrently. The
+        decision stays with the caller: the repository only checks that the
+        session did not change.
+
+        Args:
+            session (Session): The session as it was loaded.
+        """
+        pass
+
+    @abstractmethod
     async def delete_all_of_user(self, user_id: UserId) -> None:
         """Delete every session of a user, for instance at credential rotation.
 

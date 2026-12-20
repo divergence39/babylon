@@ -135,6 +135,11 @@ class FakeSessionRepository(ISessionRepository):
     async def delete(self, token_hash: SessionTokenHash) -> None:
         self._sessions.pop(token_hash, None)
 
+    async def delete_if_unchanged(self, session: Session) -> None:
+        stored = self._sessions.get(session.token_hash)
+        if stored is not None and stored.last_used_at == session.last_used_at:
+            del self._sessions[session.token_hash]
+
     async def delete_all_of_user(self, user_id: UserId) -> None:
         self._sessions = {
             token_hash: session

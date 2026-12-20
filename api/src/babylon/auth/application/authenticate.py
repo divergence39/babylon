@@ -70,9 +70,11 @@ class AuthenticateUser:
             # Expired sessions are found through the domain rule rather than a
             # SQL copy of it, and go in the same transaction as the new session:
             # a failed login deletes nothing, and no separate cleanup can fail.
+            # The deletion applies only to a session unchanged since it was read:
+            # one that a request of another device just used is not lost.
             for session in await uow.sessions.find_all_of_user(user.id):
                 if session.is_expired(now):
-                    await uow.sessions.delete(session.token_hash)
+                    await uow.sessions.delete_if_unchanged(session)
 
             token = self._session_tokens.generate_token()
             await uow.sessions.add(

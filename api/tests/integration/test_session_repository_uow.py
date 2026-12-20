@@ -179,6 +179,66 @@ async def test_delete_of_an_unknown_session_is_not_an_error(
 
 
 @pytest.mark.asyncio
+async def test_delete_if_unchanged_deletes_a_session_stored_as_given(
+    uow: SqlAlchemyUnitOfWork, user: User
+) -> None:
+    """A session nobody used since it was loaded is deleted, and only that one."""
+    deleted = SessionFactory.build(user_id=user.id)
+    kept = SessionFactory.build(user_id=user.id)
+    await _store_sessions(uow, deleted, kept)
+    async with uow:
+        loaded = await uow.sessions.find_by_token_hash(deleted.token_hash)
+    assert loaded is not None
+
+    async with uow:
+        await uow.sessions.delete_if_unchanged(loaded)
+        await uow.commit()
+
+    assert await _stored_session(uow, deleted) is None
+    assert await _stored_session(uow, kept) is not None
+
+
+@pytest.mark.asyncio
+async def test_delete_if_unchanged_keeps_a_session_used_since_it_was_loaded(
+    uow: SqlAlchemyUnitOfWork, user: User
+) -> None:
+    """A use recorded after the load means the caller decided on stale data."""
+    session = SessionFactory.build(user_id=user.id)
+    await _store_sessions(uow, session)
+    async with uow:
+        loaded = await uow.sessions.find_by_token_hash(session.token_hash)
+    assert loaded is not None
+    used = Session(
+        session.token_hash, user.id, ISSUED_AT, ISSUED_AT + timedelta(minutes=5)
+    )
+    async with uow:
+        await uow.sessions.record_use(used)
+        await uow.commit()
+
+    async with uow:
+        await uow.sessions.delete_if_unchanged(loaded)
+        await uow.commit()
+
+    stored = await _stored_session(uow, session)
+    assert stored is not None
+    assert stored.last_used_at == used.last_used_at
+
+
+@pytest.mark.asyncio
+async def test_delete_if_unchanged_of_an_unknown_session_is_not_an_error(
+    uow: SqlAlchemyUnitOfWork, user: User
+) -> None:
+    """A session already gone, for instance revoked meanwhile, is simply left gone."""
+    unknown = SessionFactory.build(user_id=user.id)
+
+    async with uow:
+        await uow.sessions.delete_if_unchanged(unknown)
+        await uow.commit()
+
+    assert await _stored_session(uow, unknown) is None
+
+
+@pytest.mark.asyncio
 async def test_delete_all_of_user_keeps_the_sessions_of_other_users(
     uow: SqlAlchemyUnitOfWork, user: User
 ) -> None:
