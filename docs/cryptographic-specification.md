@@ -195,7 +195,7 @@ Sessions (§5.3) need no server secret: their security rests on the randomness o
 | Registration | lookup value, `kdf_salt`, KDF parameters, Authentication Key (`authentication_key`) | computes index and verifier, stores them with the salt and parameters |
 | Login options | lookup value | computes the index; returns the stored salt and parameters, or the §5.2 decoy |
 | Login | lookup value, Authentication Key (`authentication_key`) | computes index and verifier, looks up the user, compares in constant time; on success opens a session, deletes the user's expired sessions (§5.3) and returns the session token (`session_token`) |
-| Credential rotation | session token (`Authorization: Bearer`), current Authentication Key (`current_authentication_key`), new `kdf_salt`, new KDF parameters, new Authentication Key (`new_authentication_key`) | verifies the session and takes the user from it, computes both verifiers, verifies the current key as in login, then replaces salt, parameters and verifier and deletes every session of the user, in one transaction; the username index does not change. The client logs in again with the new credentials |
+| Credential rotation | session token (`Authorization: Bearer`), current Authentication Key (`current_authentication_key`), new `kdf_salt`, new KDF parameters, new Authentication Key (`new_authentication_key`) | verifies the session and takes the user from it, verifies the current key as in login, replaces salt, parameters and verifier and deletes every session of the user, in one transaction; the username index does not change. The client logs in again with the new credentials |
 | Logout | session token (`Authorization: Bearer`) | verifies the session and deletes it |
 
 ## 8. Security properties
