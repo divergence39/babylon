@@ -160,7 +160,7 @@ session token hash = SHA-256("babylon/session-token/v1" || 0x00 || session token
 | Idle timeout | 15 minutes | last use |
 | Absolute lifetime | 4 hours | login |
 
-Each accepted request records a use. To avoid a database write on every request, the server records a use at most once per minute, so a session may expire up to one minute before 15 minutes of real inactivity.
+Each accepted request extends the idle timeout: the session stays valid for at least 14 minutes after an accepted request, and expires at the latest 15 minutes after the last one. The minute of tolerance lets the server skip the database write for a request that comes less than a minute after the last recorded use.
 
 **Rejection.** A missing header, another scheme, a malformed token, an unknown hash and an expired session all fail with the same error and HTTP status 401, with a `WWW-Authenticate: Bearer` header. The response does not reveal which check failed.
 

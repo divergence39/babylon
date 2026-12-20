@@ -122,7 +122,7 @@ The token length, the hash, the lifetimes and the API fields are fixed in the Cr
 * **No new dependency and no new service**: the standard library and the existing database are enough.
 
 ### Negative / Risks
-* **A lookup on every authenticated request**, and a write to extend the idle timeout, throttled to once a minute at the cost of that much precision on the timeout (Cryptographic Specification §5.3).
+* **A lookup on every authenticated request**, and a write to extend the idle timeout, which may be skipped for a request less than a minute after the last recorded one, at the cost of that much precision on the timeout (Cryptographic Specification §5.3).
 * **New table and migration.**
 * **Stale rows**: the expired sessions of a user stay in the table until that user's next login, and for as long as the user exists if they never log in again. They are rejected regardless, so this costs storage only.
 * **Stolen token**: whoever holds a valid token acts as the user toward the API until the session expires (at most 4 hours after login) or is revoked. It never grants access to vault plaintext (ADR-001, ADR-006).

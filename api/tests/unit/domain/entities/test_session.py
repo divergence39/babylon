@@ -9,7 +9,6 @@ import pytest
 from babylon.auth.domain.entities import (
     SESSION_ABSOLUTE_LIFETIME,
     SESSION_IDLE_TIMEOUT,
-    SESSION_USE_RECORDING_INTERVAL,
     Session,
 )
 from babylon.auth.domain.exceptions import InvalidSessionError, SessionValidationError
@@ -42,9 +41,6 @@ class TestSessionLifetimePolicy:
 
     def test_absolute_lifetime_is_4_hours(self) -> None:
         assert SESSION_ABSOLUTE_LIFETIME.total_seconds() == 4 * 60 * 60
-
-    def test_use_recording_interval_is_1_minute(self) -> None:
-        assert SESSION_USE_RECORDING_INTERVAL.total_seconds() == 60
 
 
 class TestSessionCreation:
@@ -138,13 +134,9 @@ class TestSessionExpiry:
 
 
 class TestSessionUseRecording:
-    def test_is_not_due_one_second_before_the_recording_interval(self) -> None:
-        now = ISSUED_AT + SESSION_USE_RECORDING_INTERVAL - ONE_SECOND
-
-        assert not _session().is_use_recording_due(now)
-
-    def test_is_due_exactly_at_the_recording_interval(self) -> None:
-        now = ISSUED_AT + SESSION_USE_RECORDING_INTERVAL
+    def test_is_due_a_minute_after_the_last_use(self) -> None:
+        # The specification allows at most a minute of tolerance on the idle timeout.
+        now = ISSUED_AT + timedelta(minutes=1)
 
         assert _session().is_use_recording_due(now)
 

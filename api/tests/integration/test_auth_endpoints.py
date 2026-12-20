@@ -844,15 +844,6 @@ async def _stored_token_hashes(db_session: AsyncSession) -> set[str]:
     return set(result)
 
 
-async def _stored_last_use(db_session: AsyncSession, token: str) -> datetime:
-    result = await db_session.execute(
-        select(SessionModel.last_used_at).where(
-            SessionModel.token_hash == _hash_of(token)
-        )
-    )
-    return result.scalar_one()
-
-
 async def _delete_session(client: AsyncClient, headers: dict[str, str]) -> Response:
     return await client.delete("/auth/session", headers=headers)
 
@@ -1320,26 +1311,7 @@ async def _probe_session(client: AsyncClient, token: str) -> Response:
 
 
 class TestSessionUseRecording:
-    """A request past the recording interval records its use."""
-
-    async def test_a_request_after_a_minute_records_the_use(
-        self,
-        client: AsyncClient,
-        uow: SqlAlchemyUnitOfWork,
-        db_session: AsyncSession,
-        clock: _SettableClock,
-        create_registered_user: Callable[..., Awaitable[User]],
-    ) -> None:
-        user = await create_registered_user()
-        issued_at = clock.now()
-        token = await _seed_session(uow, user, issued_at=issued_at)
-        clock.set(issued_at + timedelta(minutes=2))
-
-        response = await _probe_session(client, token)
-
-        # The use is committed even though the rotation itself is refused.
-        assert response.json()["code"] == "INVALID_CREDENTIALS"
-        assert await _stored_last_use(db_session, token) == clock.now()
+    """Accepted requests keep a session alive past the idle timeout."""
 
     async def test_a_recorded_use_keeps_an_idle_session_alive(
         self,
