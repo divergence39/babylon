@@ -168,7 +168,7 @@ Each accepted request records a use. To avoid a database write on every request,
 - Logout deletes the session of the presented token. Other sessions of the user are not affected.
 - Credential rotation deletes every session of the user, the current one included, in the same transaction that replaces the verifier.
 
-**Cleanup.** After committing a new session, the login deletes every expired session of every user, in its own transaction. Expired sessions are rejected whether or not they have been deleted, so a failed cleanup is logged and does not fail the login.
+**Cleanup.** A successful login deletes the expired sessions of its own user, in the same transaction that stores the new session. Sessions of other users are not affected. Expired sessions are rejected whether or not they have been deleted, so cleanup saves storage only.
 
 ## 6. Server secrets
 
