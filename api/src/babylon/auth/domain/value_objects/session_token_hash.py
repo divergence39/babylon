@@ -16,7 +16,8 @@ class SessionTokenHash:
 
     The digest is a one-way function of a 256-bit random token, so it cannot be
     replayed as a token. It identifies a session, and it is kept out of the
-    representation of this object so that it stays out of logs.
+    representation of this object as a precaution: ADR-011 does not require it
+    to stay secret.
 
     Attributes:
         value (str): The 32-byte SHA-256 digest as canonical standard Base64.

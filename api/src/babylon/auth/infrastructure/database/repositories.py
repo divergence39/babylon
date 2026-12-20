@@ -297,8 +297,8 @@ def _session_model_to_domain(model: SessionModel) -> Session:
             last_used_at=model.last_used_at,
         )
     except DomainValidationError as exc:
-        # The user id identifies the record: the token hash is a credential
-        # identifier and must not reach logs through the error message.
+        # The user id identifies the record. The token hash is left out of the
+        # message as a precaution: ADR-011 does not require it to stay secret.
         raise CorruptedRecordError("Session", f"of user {model.user_id}") from exc
 
 

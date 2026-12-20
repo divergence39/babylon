@@ -72,7 +72,8 @@ class SessionModel(Base):
         CheckConstraint(
             "last_used_at >= issued_at", name="ck_sessions_last_use_after_issue"
         ),
-        # Serves the revocation of every session of a user at credential rotation.
+        # Serves the lookup of a user's sessions at login and their revocation at
+        # credential rotation.
         Index("ix_sessions_user_id", "user_id"),
     )
 
