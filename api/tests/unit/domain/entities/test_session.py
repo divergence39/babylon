@@ -223,6 +223,32 @@ class TestSessionRecordUse:
             _session().record_use(cast(datetime, "2026-01-01T12:05:00Z"))
 
 
+class TestSessionOpening:
+    def test_opens_a_session_issued_and_last_used_now(self) -> None:
+        token_hash = _token_hash()
+        user_id = UserId(uuid.uuid7())
+
+        session = Session.open(token_hash, user_id, ISSUED_AT)
+
+        assert session.token_hash == token_hash
+        assert session.user_id == user_id
+        assert session.issued_at == ISSUED_AT
+        assert session.last_used_at == ISSUED_AT
+
+    def test_opens_a_session_that_is_not_expired(self) -> None:
+        session = Session.open(_token_hash(), UserId(uuid.uuid7()), ISSUED_AT)
+
+        assert not session.is_expired(ISSUED_AT)
+
+    def test_rejects_a_naive_now(self) -> None:
+        with pytest.raises(SessionValidationError):
+            Session.open(
+                _token_hash(),
+                UserId(uuid.uuid7()),
+                ISSUED_AT.replace(tzinfo=None),
+            )
+
+
 class TestSessionIdentity:
     def test_sessions_with_the_same_token_hash_are_the_same_entity(self) -> None:
         first = _session(token_hash=_token_hash(b"same"))

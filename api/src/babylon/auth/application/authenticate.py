@@ -69,11 +69,10 @@ class AuthenticateUser:
             token = self._session_tokens.generate_token()
             now = self._clock.now()
             await uow.sessions.add(
-                Session(
+                Session.open(
                     token_hash=self._session_tokens.hash_token(token),
                     user_id=user.id,
-                    issued_at=now,
-                    last_used_at=now,
+                    now=now,
                 )
             )
             await uow.commit()

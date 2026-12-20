@@ -1,7 +1,7 @@
 """Domain entities: the User aggregate root and the Session of a login."""
 
 from datetime import datetime, timedelta
-from typing import Any, Final
+from typing import Any, Final, Self
 
 from babylon.auth.domain.exceptions import (
     InvalidCredentialsError,
@@ -39,8 +39,8 @@ _USE_IN_THE_PAST_ERROR: Final[str] = "now must not precede the last use"
 # valid only while both limits hold.
 SESSION_IDLE_TIMEOUT: Final[timedelta] = timedelta(minutes=15)
 SESSION_ABSOLUTE_LIFETIME: Final[timedelta] = timedelta(hours=4)
-# Recording a use on every request would write to the database each time, so a use
-# is recorded at most once per interval.
+# The idle timeout runs from the last *recorded* use, which is recorded at most once
+# per interval, so a session may expire up to one interval early.
 SESSION_USE_RECORDING_INTERVAL: Final[timedelta] = timedelta(minutes=1)
 
 
@@ -195,12 +195,11 @@ class User:
         return hash(self.id)
 
 
-def _require_aware_datetime(value: object, name: str) -> datetime:
+def _ensure_aware_datetime(value: object, name: str) -> None:
     if not isinstance(value, datetime):
         raise SessionValidationError(_NOT_A_DATETIME_ERROR.format(name=name))
     if value.tzinfo is None or value.utcoffset() is None:
         raise SessionValidationError(_NAIVE_DATETIME_ERROR.format(name=name))
-    return value
 
 
 class Session:
@@ -230,8 +229,8 @@ class Session:
             raise SessionValidationError(_HASH_TYPE_ERROR)
         if not isinstance(user_id, UserId):
             raise SessionValidationError(_USER_ID_TYPE_ERROR)
-        _require_aware_datetime(issued_at, "issued_at")
-        _require_aware_datetime(last_used_at, "last_used_at")
+        _ensure_aware_datetime(issued_at, "issued_at")
+        _ensure_aware_datetime(last_used_at, "last_used_at")
         if last_used_at < issued_at:
             raise SessionValidationError(_LAST_USE_BEFORE_ISSUE_ERROR)
 
@@ -239,6 +238,26 @@ class Session:
         self._user_id = user_id
         self._issued_at = issued_at
         self._last_used_at = last_used_at
+
+    @classmethod
+    def open(cls, token_hash: SessionTokenHash, user_id: UserId, now: datetime) -> Self:
+        """Open a new session, issued and last used at the given time.
+
+        The constructor stays for rebuilding stored sessions.
+
+        Args:
+            token_hash (SessionTokenHash): The hash of the new session's token.
+            user_id (UserId): The user the session belongs to.
+            now (datetime): The current time (timezone-aware).
+
+        Returns:
+            Session: The new session.
+
+        Raises:
+            SessionValidationError: If an argument has the wrong type or now is
+                not a timezone-aware datetime.
+        """
+        return cls(token_hash, user_id, issued_at=now, last_used_at=now)
 
     @property
     def token_hash(self) -> SessionTokenHash:
@@ -272,7 +291,7 @@ class Session:
         Raises:
             SessionValidationError: If now is not a timezone-aware datetime.
         """
-        _require_aware_datetime(now, "now")
+        _ensure_aware_datetime(now, "now")
         return (
             now - self._last_used_at >= SESSION_IDLE_TIMEOUT
             or now - self._issued_at >= SESSION_ABSOLUTE_LIFETIME
@@ -290,7 +309,7 @@ class Session:
         Raises:
             SessionValidationError: If now is not a timezone-aware datetime.
         """
-        _require_aware_datetime(now, "now")
+        _ensure_aware_datetime(now, "now")
         return now - self._last_used_at >= SESSION_USE_RECORDING_INTERVAL
 
     def record_use(self, now: datetime) -> None:
@@ -303,7 +322,7 @@ class Session:
             SessionValidationError: If now is not timezone-aware or precedes the
                 last recorded use.
         """
-        _require_aware_datetime(now, "now")
+        _ensure_aware_datetime(now, "now")
         if now < self._last_used_at:
             raise SessionValidationError(_USE_IN_THE_PAST_ERROR)
         self._last_used_at = now
