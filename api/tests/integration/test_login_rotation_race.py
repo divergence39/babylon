@@ -16,7 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
 from babylon.auth.application.authenticate import (
     AuthenticateUser,
-    AuthenticateUserQueryDTO,
+    AuthenticateUserCommandDTO,
 )
 from babylon.auth.application.authenticate_session import AuthenticatedSessionDTO
 from babylon.auth.application.rotate_credentials import (
@@ -205,7 +205,7 @@ async def test_login_after_a_committed_rotation_fails_with_the_old_key(
 
     with pytest.raises(InvalidCredentialsError):
         await authenticate_user(
-            AuthenticateUserQueryDTO(
+            AuthenticateUserCommandDTO(
                 username_hash=USERNAME_HASH.value,
                 authentication_key=DEFAULT_AUTHENTICATION_KEY,
             )

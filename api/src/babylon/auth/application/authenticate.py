@@ -15,7 +15,7 @@ from babylon.auth.domain.value_objects import AuthenticationKey, UsernameHash
 
 
 @dataclass(frozen=True)
-class AuthenticateUserQueryDTO:
+class AuthenticateUserCommandDTO:
     """Input Data Transfer Object for authenticating a user."""
 
     username_hash: str = field(repr=False)
@@ -47,7 +47,7 @@ class AuthenticateUser:
         self._clock = clock
 
     async def __call__(
-        self, dto: AuthenticateUserQueryDTO
+        self, dto: AuthenticateUserCommandDTO
     ) -> AuthenticateUserResponseDTO:
         """Authenticate a user and open a session for them."""
         # Every value object that can reject client input is built before the

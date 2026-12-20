@@ -2,7 +2,7 @@ import base64
 import uuid
 
 from babylon.auth.application.authenticate import (
-    AuthenticateUserQueryDTO,
+    AuthenticateUserCommandDTO,
     AuthenticateUserResponseDTO,
 )
 from babylon.auth.application.authenticate_session import (
@@ -21,12 +21,12 @@ SESSION_TOKEN_HASH = base64.b64encode(bytes(range(64, 96))).decode()
 class TestInputDtosConfidentiality:
     """The lookup value allows a dictionary check: no input DTO may log it."""
 
-    def test_authenticate_query_repr_does_not_reveal_the_lookup_value(self) -> None:
-        query = AuthenticateUserQueryDTO(
+    def test_authenticate_command_repr_does_not_reveal_the_lookup_value(self) -> None:
+        command = AuthenticateUserCommandDTO(
             username_hash=USERNAME_HASH, authentication_key=AUTHENTICATION_KEY
         )
 
-        assert USERNAME_HASH not in repr(query)
+        assert USERNAME_HASH not in repr(command)
 
     def test_login_options_query_repr_does_not_reveal_the_lookup_value(self) -> None:
         query = GetLoginOptionsQueryDTO(username_hash=USERNAME_HASH)

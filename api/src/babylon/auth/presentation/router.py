@@ -7,7 +7,7 @@ from fastapi import APIRouter, Depends, Response, status
 
 from babylon.auth.application.authenticate import (
     AuthenticateUser,
-    AuthenticateUserQueryDTO,
+    AuthenticateUserCommandDTO,
 )
 from babylon.auth.application.authenticate_session import AuthenticatedSessionDTO
 from babylon.auth.application.delete_expired_sessions import DeleteExpiredSessions
@@ -78,11 +78,11 @@ async def authenticate_user(
     ],
 ) -> LoginResponse:
     """Endpoint to authenticate a user and open a session."""
-    query = AuthenticateUserQueryDTO(
+    command = AuthenticateUserCommandDTO(
         username_hash=request.username_hash,
         authentication_key=request.authentication_key,
     )
-    authenticated = await use_case(query)
+    authenticated = await use_case(command)
 
     # The cleanup lives here because the application layer cannot catch an
     # infrastructure error. Only an unreachable database is tolerated: the session

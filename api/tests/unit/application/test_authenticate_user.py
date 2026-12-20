@@ -2,7 +2,7 @@ import pytest
 
 from babylon.auth.application.authenticate import (
     AuthenticateUser,
-    AuthenticateUserQueryDTO,
+    AuthenticateUserCommandDTO,
     AuthenticateUserResponseDTO,
 )
 from babylon.auth.domain.exceptions import (
@@ -40,7 +40,7 @@ class TestAuthenticateUser:
         session_token_service,
         authentication_key,
     ):
-        dto = AuthenticateUserQueryDTO(
+        dto = AuthenticateUserCommandDTO(
             username_hash=EXISTING_USERNAME_HASH, authentication_key=authentication_key
         )
 
@@ -60,7 +60,7 @@ class TestAuthenticateUser:
         existing_user,
         authentication_key,
     ):
-        dto = AuthenticateUserQueryDTO(
+        dto = AuthenticateUserCommandDTO(
             username_hash=EXISTING_USERNAME_HASH, authentication_key=authentication_key
         )
 
@@ -79,7 +79,7 @@ class TestAuthenticateUser:
     async def test_every_login_opens_a_new_session(
         self, use_case, uow, session_token_service, authentication_key
     ):
-        dto = AuthenticateUserQueryDTO(
+        dto = AuthenticateUserCommandDTO(
             username_hash=EXISTING_USERNAME_HASH, authentication_key=authentication_key
         )
 
@@ -102,7 +102,7 @@ class TestAuthenticateUser:
     ):
         # Skipping the derivation for unknown users would make their
         # rejection measurably faster than a wrong key for a real user.
-        dto = AuthenticateUserQueryDTO(
+        dto = AuthenticateUserCommandDTO(
             username_hash=UNKNOWN_USERNAME_HASH, authentication_key=authentication_key
         )
 
@@ -119,7 +119,7 @@ class TestAuthenticateUser:
     async def test_a_wrong_key_is_rejected_without_opening_a_session(
         self, use_case, uow, session_token_service, other_authentication_key
     ):
-        dto = AuthenticateUserQueryDTO(
+        dto = AuthenticateUserCommandDTO(
             username_hash=EXISTING_USERNAME_HASH,
             authentication_key=other_authentication_key,
         )
@@ -135,7 +135,7 @@ class TestAuthenticateUser:
         self, use_case, existing_user
     ):
         """Issue #32: what the database holds is not enough to authenticate."""
-        dto = AuthenticateUserQueryDTO(
+        dto = AuthenticateUserCommandDTO(
             username_hash=EXISTING_USERNAME_HASH,
             authentication_key=existing_user.authentication_verifier.value,
         )
@@ -151,7 +151,7 @@ class TestAuthenticateUser:
         self, use_case, uow, username_hash
     ):
         # A validation error raised after the lookup would reveal who exists.
-        dto = AuthenticateUserQueryDTO(
+        dto = AuthenticateUserCommandDTO(
             username_hash=username_hash,
             authentication_key="$argon2id$v=19$m=65536,t=3,p=4$c29tZXNhbHQ$YQ",
         )
@@ -164,7 +164,7 @@ class TestAuthenticateUser:
     async def test_a_malformed_username_hash_is_rejected_before_computing_the_index(
         self, use_case, uow, username_indexer, authentication_key
     ):
-        dto = AuthenticateUserQueryDTO(
+        dto = AuthenticateUserCommandDTO(
             username_hash="a", authentication_key=authentication_key
         )
 
