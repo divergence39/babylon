@@ -1,21 +1,8 @@
 """RevokeSession Use Case."""
 
-from dataclasses import dataclass, field
-
+from babylon.auth.application.authenticate_session import AuthenticatedSessionDTO
 from babylon.auth.domain.ports import IUnitOfWork
 from babylon.auth.domain.value_objects import SessionTokenHash
-
-
-@dataclass(frozen=True)
-class RevokeSessionCommandDTO:
-    """Input Data Transfer Object for revoking a session.
-
-    Attributes:
-        session_token_hash: The identity of the session to revoke. It comes from
-            the authenticated session, never from the client's request.
-    """
-
-    session_token_hash: str = field(repr=False)
 
 
 class RevokeSession:
@@ -24,17 +11,18 @@ class RevokeSession:
     def __init__(self, uow: IUnitOfWork):
         self._uow = uow
 
-    async def __call__(self, dto: RevokeSessionCommandDTO) -> None:
+    async def __call__(self, session: AuthenticatedSessionDTO) -> None:
         """Revoke the given session.
 
         Only that session is revoked (ADR-011 F1): the other sessions of the user
-        stay valid. The caller has already authenticated the session, so a
-        session that is already gone is not an error.
+        stay valid. The session was already authenticated, so one that is
+        already gone is not an error.
 
         Args:
-            dto: The identity of the session to revoke.
+            session: The authenticated session of the caller, as resolved by
+                `AuthenticateSession`: the one to revoke.
         """
-        token_hash = SessionTokenHash(dto.session_token_hash)
+        token_hash = SessionTokenHash(session.session_token_hash)
 
         async with self._uow as uow:
             await uow.sessions.delete(token_hash)

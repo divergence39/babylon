@@ -1,8 +1,8 @@
 """RotateCredentials Use Case."""
 
 from dataclasses import dataclass, field
-from uuid import UUID
 
+from babylon.auth.application.authenticate_session import AuthenticatedSessionDTO
 from babylon.auth.application.exceptions import UserNotFoundError
 from babylon.auth.application.ports import IAuthenticationVerifierDeriver
 from babylon.auth.domain.ports import IUnitOfWork
@@ -16,14 +16,8 @@ from babylon.auth.domain.value_objects import (
 
 @dataclass(frozen=True)
 class RotateCredentialsCommandDTO:
-    """Input Data Transfer Object for rotating user credentials.
+    """Input Data Transfer Object for rotating user credentials."""
 
-    Attributes:
-        user_id: The user whose credentials rotate. It comes from the
-            authenticated session, never from the client's request body.
-    """
-
-    user_id: UUID
     current_authentication_key: str = field(repr=False)
     new_salt: str
     new_authentication_key: str = field(repr=False)
@@ -45,12 +39,21 @@ class RotateCredentials:
         self._uow = uow
         self._verifier_deriver = verifier_deriver
 
-    async def __call__(self, dto: RotateCredentialsCommandDTO) -> None:
-        """Rotate user credentials based on provided information."""
+    async def __call__(
+        self, session: AuthenticatedSessionDTO, dto: RotateCredentialsCommandDTO
+    ) -> None:
+        """Rotate the credentials of the user that owns the session.
+
+        Args:
+            session: The authenticated session of the caller, as resolved by
+                `AuthenticateSession`. Its user is the one whose credentials
+                rotate.
+            dto: The client's new credentials and the current authentication key.
+        """
         # Every value object that can reject client input is built before the
         # lookup, so that the work does not depend on what the store holds. The
         # user id is trusted here: it comes from the session, not from the client.
-        user_id = UserId(dto.user_id)
+        user_id = UserId(session.user_id)
         current_key = AuthenticationKey(dto.current_authentication_key)
         new_salt = MasterPasswordSalt(dto.new_salt)
         new_key = AuthenticationKey(dto.new_authentication_key)
@@ -68,7 +71,7 @@ class RotateCredentials:
             user = await uow.users.find_by_id(user_id)
 
             if user is None:
-                raise UserNotFoundError(str(dto.user_id))
+                raise UserNotFoundError(str(session.user_id))
 
             user.rotate_credentials(current_verifier, new_salt, new_verifier, new_kdf)
 

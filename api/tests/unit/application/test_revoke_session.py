@@ -2,14 +2,16 @@ import uuid
 
 import pytest
 
-from babylon.auth.application.revoke_session import (
-    RevokeSession,
-    RevokeSessionCommandDTO,
-)
+from babylon.auth.application.authenticate_session import AuthenticatedSessionDTO
+from babylon.auth.application.revoke_session import RevokeSession
 from babylon.auth.domain.entities import Session
 from babylon.auth.domain.value_objects import SessionTokenHash, UserId
 
 from .fakes import FakeClock, FakeSessionTokenService, FakeUnitOfWork
+
+
+def _authenticated(token_hash: str) -> AuthenticatedSessionDTO:
+    return AuthenticatedSessionDTO(user_id=uuid.uuid7(), session_token_hash=token_hash)
 
 
 @pytest.fixture
@@ -45,7 +47,7 @@ class TestRevokeSession:
             uow, session_token_service, clock, UserId(uuid.uuid7())
         )
 
-        await use_case(RevokeSessionCommandDTO(token_hash.value))
+        await use_case(_authenticated(token_hash.value))
 
         assert await uow.sessions.find_by_token_hash(token_hash) is None
 
@@ -56,7 +58,7 @@ class TestRevokeSession:
         revoked = await _store_session(uow, session_token_service, clock, user_id)
         kept = await _store_session(uow, session_token_service, clock, user_id)
 
-        await use_case(RevokeSessionCommandDTO(revoked.value))
+        await use_case(_authenticated(revoked.value))
 
         assert await uow.sessions.find_by_token_hash(kept) is not None
 
@@ -70,7 +72,7 @@ class TestRevokeSession:
             uow, session_token_service, clock, UserId(uuid.uuid7())
         )
 
-        await use_case(RevokeSessionCommandDTO(revoked.value))
+        await use_case(_authenticated(revoked.value))
 
         assert await uow.sessions.find_by_token_hash(kept) is not None
 
@@ -81,7 +83,7 @@ class TestRevokeSession:
             uow, session_token_service, clock, UserId(uuid.uuid7())
         )
 
-        await use_case(RevokeSessionCommandDTO(token_hash.value))
+        await use_case(_authenticated(token_hash.value))
 
         assert uow.committed
         assert not uow.rolled_back
@@ -91,6 +93,6 @@ class TestRevokeSession:
     ):
         gone = session_token_service.hash_token(session_token_service.generate_token())
 
-        await use_case(RevokeSessionCommandDTO(gone.value))
+        await use_case(_authenticated(gone.value))
 
         assert uow.committed

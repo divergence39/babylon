@@ -18,6 +18,7 @@ from babylon.auth.application.authenticate import (
     AuthenticateUser,
     AuthenticateUserQueryDTO,
 )
+from babylon.auth.application.authenticate_session import AuthenticatedSessionDTO
 from babylon.auth.application.rotate_credentials import (
     RotateCredentials,
     RotateCredentialsCommandDTO,
@@ -47,6 +48,7 @@ USERNAME_HASH = UsernameHash("MpY6dddb+ipakoYR7mxT69OdERLt+aocCgrztICn9X8=")
 USERNAME_PEPPER = b"u" * 32
 NEW_AUTHENTICATION_KEY = base64.b64encode(b"N" * 32).decode()
 NEW_SALT = base64.b64encode(b"T" * 32).decode()
+SESSION_TOKEN_HASH = base64.b64encode(b"H" * 32).decode()
 # Long enough for a rotation that is not blocked to finish, short enough to keep
 # the suite fast.
 BLOCKED_ROTATION_GRACE_SECONDS = 1.0
@@ -104,9 +106,14 @@ def _rotate_credentials(
     )
 
 
-def _rotation_of(user: User) -> RotateCredentialsCommandDTO:
+def _session_of(user: User) -> AuthenticatedSessionDTO:
+    return AuthenticatedSessionDTO(
+        user_id=user.id.value, session_token_hash=SESSION_TOKEN_HASH
+    )
+
+
+def _rotation() -> RotateCredentialsCommandDTO:
     return RotateCredentialsCommandDTO(
-        user_id=user.id.value,
         current_authentication_key=DEFAULT_AUTHENTICATION_KEY,
         new_salt=NEW_SALT,
         new_authentication_key=NEW_AUTHENTICATION_KEY,
@@ -154,7 +161,7 @@ async def test_login_in_flight_during_a_rotation_does_not_outlive_it(
 
             rotation = asyncio.create_task(
                 _rotate_credentials(committing_session_factory)(
-                    _rotation_of(committed_user)
+                    _session_of(committed_user), _rotation()
                 )
             )
             finished, _ = await asyncio.wait(
@@ -185,7 +192,9 @@ async def test_login_after_a_committed_rotation_fails_with_the_old_key(
     committed_user: User,
 ) -> None:
     """A login that reads the user after the rotation sees the new verifier."""
-    await _rotate_credentials(committing_session_factory)(_rotation_of(committed_user))
+    await _rotate_credentials(committing_session_factory)(
+        _session_of(committed_user), _rotation()
+    )
     authenticate_user = AuthenticateUser(
         _build_unit_of_work(committing_session_factory),
         HmacAuthenticationVerifierDeriver(pepper=TEST_AUTH_PEPPER),

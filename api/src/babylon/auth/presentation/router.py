@@ -19,10 +19,7 @@ from babylon.auth.application.register import (
     RegisterUser,
     RegisterUserCommandDTO,
 )
-from babylon.auth.application.revoke_session import (
-    RevokeSession,
-    RevokeSessionCommandDTO,
-)
+from babylon.auth.application.revoke_session import RevokeSession
 from babylon.auth.application.rotate_credentials import (
     RotateCredentials,
     RotateCredentialsCommandDTO,
@@ -115,9 +112,7 @@ async def revoke_session(
 
     The other sessions of the user stay valid.
     """
-    await use_case(
-        RevokeSessionCommandDTO(session_token_hash=session.session_token_hash)
-    )
+    await use_case(session)
 
 
 @router.post("/users", status_code=status.HTTP_201_CREATED)
@@ -149,7 +144,6 @@ async def rotate_credentials(
     Every session of the user is revoked, so the client must log in again.
     """
     command = RotateCredentialsCommandDTO(
-        user_id=session.user_id,
         current_authentication_key=request.current_authentication_key,
         new_salt=request.new_salt,
         new_authentication_key=request.new_authentication_key,
@@ -157,4 +151,4 @@ async def rotate_credentials(
         new_kdf_iterations=request.new_kdf_iterations,
         new_kdf_parallelism=request.new_kdf_parallelism,
     )
-    await use_case(command)
+    await use_case(session, command)
