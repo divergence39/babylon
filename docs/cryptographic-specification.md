@@ -162,7 +162,7 @@ session token hash = SHA-256("babylon/session-token/v1" || 0x00 || session token
 
 A session is expired from the instant either limit is reached.
 
-Each accepted request extends the idle timeout: the session stays valid for at least 14 minutes after an accepted request, and expires at the latest 15 minutes after the last one. The minute of tolerance lets the server skip the database write for a request that comes less than a minute after the last recorded use.
+Each accepted request postpones the idle timeout to between 14 and 15 minutes after it; the absolute lifetime and revocation still apply. The minute of tolerance lets the server skip the database write for a request that comes less than a minute after the last recorded use.
 
 **Rejection.** A missing header, another scheme, a malformed token, an unknown hash and an expired session all fail with the same error and HTTP status 401, with a `WWW-Authenticate: Bearer` header. The response does not reveal which check failed.
 
@@ -170,7 +170,7 @@ Each accepted request extends the idle timeout: the session stays valid for at l
 - Logout deletes the session of the presented token. Other sessions of the user are not affected.
 - Credential rotation deletes every session of the user, the current one included, in the same transaction that replaces the verifier.
 
-**Cleanup.** A successful login deletes the expired sessions of its own user, in the same transaction that stores the new session. Cleanup never deletes a valid session. Expired sessions are rejected whether or not they have been deleted, so cleanup saves storage only, and whether any other expired session is deleted is left open.
+**Cleanup.** A successful login deletes the expired sessions of its own user, in the same transaction that stores the new session. Cleanup never deletes a session that is valid when the login reads it. Expired sessions are rejected whether or not they have been deleted, so cleanup saves storage only, and whether any other expired session is deleted is left open.
 
 ## 6. Server secrets
 
