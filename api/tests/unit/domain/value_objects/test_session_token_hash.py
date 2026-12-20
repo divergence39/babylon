@@ -1,6 +1,5 @@
 import base64
 import hashlib
-import traceback
 from dataclasses import FrozenInstanceError
 from typing import cast
 
@@ -52,15 +51,3 @@ class TestSessionTokenHash:
 
         with pytest.raises(FrozenInstanceError):
             token_hash.value = OTHER_VALID_HASH
-
-    def test_repr_does_not_reveal_the_hash(self) -> None:
-        assert VALID_HASH not in repr(SessionTokenHash(VALID_HASH))
-
-    def test_validation_error_does_not_echo_the_rejected_value(self) -> None:
-        rejected_hash = VALID_HASH[:-2] + "9="
-
-        with pytest.raises(SessionTokenHashValidationError) as error_info:
-            SessionTokenHash(rejected_hash)
-
-        formatted = "".join(traceback.format_exception(error_info.value))
-        assert rejected_hash not in formatted

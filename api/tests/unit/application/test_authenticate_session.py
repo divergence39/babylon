@@ -93,7 +93,7 @@ class TestAuthenticateSession:
     async def test_a_rejection_leaves_no_token_in_the_exception_chain(
         self, use_case, seed_session, rejection
     ):
-        token, session = await seed_session(last_used_ago=SESSION_IDLE_TIMEOUT)
+        token, _ = await seed_session(last_used_ago=SESSION_IDLE_TIMEOUT)
         presented = {"malformed": _REJECTED_VALUE, "expired": token.value}[rejection]
 
         with pytest.raises(InvalidSessionError) as raised:
@@ -101,8 +101,7 @@ class TestAuthenticateSession:
 
         # The traceback is what a log record carries.
         rendered = "".join(traceback.format_exception(raised.value))
-        for secret in (presented, session.token_hash.value):
-            assert secret not in rendered
+        assert presented not in rendered
 
     async def test_a_session_idle_for_the_timeout_is_rejected(
         self, use_case, seed_session

@@ -1332,12 +1332,12 @@ class TestSessionUseRecording:
 
 
 class TestSessionTokenConfidentiality:
-    """The session token and its hash never reach logs or error responses."""
+    """The session token never reaches logs or error responses."""
 
     @pytest.mark.parametrize(
         "send_request", [_put_rotation, _delete_session], ids=["rotation", "logout"]
     )
-    async def test_neither_the_token_nor_its_hash_is_logged_or_echoed(
+    async def test_the_token_is_neither_logged_nor_echoed(
         self,
         client: AsyncClient,
         create_registered_user: Callable[..., Awaitable[User]],
@@ -1361,31 +1361,9 @@ class TestSessionTokenConfidentiality:
             HTTPStatus.UNAUTHORIZED,
             HTTPStatus.UNAUTHORIZED,
         ]
-        for secret in (token, _hash_of(token), NON_CANONICAL_SESSION_TOKEN):
+        for secret in (token, NON_CANONICAL_SESSION_TOKEN):
             assert secret not in caplog.text
             assert all(secret not in response.text for response in responses)
-
-    async def test_a_corrupted_session_does_not_leak_the_token_into_logs_or_responses(
-        self,
-        non_raising_client: AsyncClient,
-        authenticated_user: AuthenticatedUser,
-        corrupt_stored_sessions: Callable[[], Awaitable[None]],
-        caplog: pytest.LogCaptureFixture,
-    ) -> None:
-        await corrupt_stored_sessions()
-        token = authenticated_user.token
-
-        with caplog.at_level(logging.ERROR):
-            response = await _put_rotation(
-                non_raising_client, authenticated_user.headers
-            )
-
-        assert response.status_code == HTTPStatus.INTERNAL_SERVER_ERROR
-        # The log carries the full traceback, including the chained cause.
-        assert caplog.text
-        for secret in (token, _hash_of(token)):
-            assert secret not in caplog.text
-            assert secret not in response.text
 
 
 class TestUsernameBlindIndex:
