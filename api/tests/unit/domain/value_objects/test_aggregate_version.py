@@ -24,6 +24,8 @@ class TestAggregateVersion:
             0,
             None,
             "1",
+            True,
+            False,
         ],
     )
     def test_cannot_create_invalid_version(self, invalid_version: object) -> None:

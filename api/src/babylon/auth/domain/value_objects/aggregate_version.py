@@ -19,7 +19,7 @@ class AggregateVersion:
     value: int
 
     def __post_init__(self) -> None:
-        if not isinstance(self.value, int):
+        if isinstance(self.value, bool) or not isinstance(self.value, int):
             raise AggregateVersionValidationError(reason="must be an integer.")
 
         if self.value < _MIN_VERSION:
