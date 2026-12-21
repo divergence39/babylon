@@ -4,6 +4,7 @@ import types
 from abc import ABC, abstractmethod
 from typing import Self
 
+from babylon.auth.domain.ports.session_repository import ISessionRepository
 from babylon.auth.domain.ports.user_repository import IUserRepository
 
 
@@ -14,6 +15,12 @@ class IUnitOfWork(ABC):
     @abstractmethod
     def users(self) -> IUserRepository:
         """Access the user repository within the Unit of Work context."""
+        raise NotImplementedError
+
+    @property
+    @abstractmethod
+    def sessions(self) -> ISessionRepository:
+        """Access the session repository within the Unit of Work context."""
         raise NotImplementedError
 
     @abstractmethod

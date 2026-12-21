@@ -1,7 +1,7 @@
 # ADR-011: Authentication - Session Tokens for Authenticated Requests
 
 ## Status
-Accepted.
+Accepted. Amended during implementation: a login cleans up the expired sessions of its own user (G2) instead of those of every user (G1); the uniform failures constraint gives its own reason instead of relying on ADR-009; the risk of serialized logins and rotations is added, as both reserve the user row.
 
 ## Context
 ADR-006 states that the Authentication Key is sent to the server "to generate session tokens", but no ADR defines what a session token is. Today the login endpoint verifies the Authentication Key (ADR-010) and returns only the user id. Nothing ties a later request to that login:
@@ -14,7 +14,7 @@ The client keeps the Encryption Key in memory only. After a page reload it can n
 
 Constraints that apply to every option:
 * **Zero knowledge (ADR-001, refined by ADR-010)**: the token carries no key material and nothing derived from the master password. It authorizes API calls only; it can never decrypt a vault, nor be used to test master password guesses.
-* **Uniform failures (ADR-009)**: a rejected token gives no hint about whether the user it names exists.
+* **Uniform failures**: every rejected token gets the same response. The client reacts to any rejection the same way, by logging in again, so telling the causes apart would help no client and would only tell whoever holds a token whether it was ever valid.
 * **No external identity provider** (issue #6).
 * **Vetted libraries only** (project rule): no hand-written token format, signature or parsing.
 * **Secrets out of logs and exceptions**: a token is a bearer credential and is treated like the Authentication Key.
@@ -79,13 +79,16 @@ The two limits complement each other; the question is their values.
 
 ### G. Cleanup of expired sessions
 Expired sessions are rejected whether or not their rows still exist, so cleanup affects storage only, never security.
-1. **At login**: the login deletes the expired sessions, of the user or of everyone.
-   * Pros: no scheduler; runs as often as users log in.
-   * Cons: extra work on every login; if limited to the user, the rows of users who never log in again remain; if global, rows remain until someone logs in.
-2. **Lazily, at verification**: a request presenting an expired token deletes its row.
+1. **At login, for every user**: each login deletes every expired session in the table.
+   * Pros: no scheduler; no expired row remains once anyone logs in.
+   * Cons: a login does work unrelated to its caller; the expiry rule must be restated as a query over the whole table; a failure of that work must not fail the login, so it needs its own transaction and error handling.
+2. **At login, for the user**: the login deletes the expired sessions of the user who logs in.
+   * Pros: no scheduler; the work is bounded to a few rows of the caller and fits in the login transaction; the sessions can be loaded and judged by the domain's expiry rule, so the rule is not restated as a query.
+   * Cons: the rows of users who never log in again remain until the user is deleted.
+3. **Lazily, at verification**: a request presenting an expired token deletes its row.
    * Pros: no extra work in other flows.
    * Cons: sessions never presented again remain forever.
-3. **Periodic job**: removes every expired row on a schedule.
+4. **Periodic job**: removes every expired row on a schedule.
    * Pros: independent of traffic; no work on the request path.
    * Cons: needs a scheduler (a database extension or a separate worker) that the stack does not have.
 
@@ -105,7 +108,7 @@ Expired sessions are rejected whether or not their rows still exist, so cleanup 
 - **No token rotation** (D1). The idle timeout and the absolute lifetime already bound a stolen token. Rotation would log users out on parallel requests and retries, and a tolerance window would bring back the complexity that opaque sessions avoid.
 - **Credential rotation revokes every session of the user** (E1), in the same transaction. A rotation often follows a suspected compromise, and the current session may be the compromised one. The cost is one login right after the rotation.
 - **Logout revokes the current session only** (F1). Sessions on other devices end within the expiry limits, and credential rotation revokes all of them when a device is lost, so a separate "log out everywhere" endpoint would duplicate it.
-- **Expired sessions are deleted at login, for every user** (G1). It needs no scheduler, and the global deletion leaves no rows behind once anyone logs in. The cleanup is housekeeping, not part of authenticating the caller: it runs after the new session is committed, in its own transaction, and a failure is logged and does not fail the login. The client never sees an error unrelated to its own login.
+- **A login deletes the expired sessions of its own user** (G2), in the login transaction. Cleanup saves storage only, so it should cost little: G2 needs no scheduler, touches only the caller's rows and keeps the expiry rule in the domain. Running in the login transaction adds no failure mode, since the login writes to the same database anyway. The rows left by users who never log in again do not justify, for a PoC, the global deletion of G1 or a scheduler (G4); a global cleanup is left to a separate decision, if those rows ever matter.
 - **`Authorization: Bearer` header** (H1). The client keeps the token in memory only, never in persistent browser storage or a cookie, so it is lost on page reload together with the Encryption Key. The advantage of the cookie, a token that script cannot read, protects little here: an XSS in the client can already read the decrypted vault in the same memory and send requests from the page, so the defense belongs to the client (for example a strict Content Security Policy). The header avoids CSRF and works for every kind of client.
 
 The token length, the hash, the lifetimes and the API fields are fixed in the Cryptographic Specification (§5.3, version 2), as for ADR-009 and ADR-010.
@@ -119,12 +122,13 @@ The token length, the hash, the lifetimes and the API fields are fixed in the Cr
 * **No new dependency and no new service**: the standard library and the existing database are enough.
 
 ### Negative / Risks
-* **A lookup on every authenticated request**, and a write to extend the idle timeout, throttled to once a minute at the cost of that much precision on the timeout (Cryptographic Specification §5.3).
+* **A lookup on every authenticated request**, and a write to extend the idle timeout, which may be skipped for a request less than a minute after the last recorded one, at the cost of that much precision on the timeout (Cryptographic Specification §5.3).
 * **New table and migration.**
-* **Stale rows**: expired sessions stay in the table until the next login of any user, and longer if a cleanup fails. They are rejected regardless, so this costs storage only.
+* **Stale rows**: the expired sessions of a user stay in the table until that user's next login, and for as long as the user exists if they never log in again. They are rejected regardless, so this costs storage only.
 * **Stolen token**: whoever holds a valid token acts as the user toward the API until the session expires (at most 4 hours after login) or is revoked. It never grants access to vault plaintext (ADR-001, ADR-006).
 * **Token readable by an XSS**: accepted, for the reasons given in the Decision.
 * **Orphan sessions**: the server cannot tell that a page was reloaded or closed, so the abandoned session stays valid until its idle timeout.
 * **Frequent logins**: users type the master password again after every reload and every timeout. This is intended for a password manager.
 * **Breaking API change**: the login response and the credential rotation request change shape. Acceptable while no client exists.
+* **Serialized logins and rotations**: logins and credential rotations of the same user are serialized, as each reserves the user row for its transaction, so concurrent logins of one user, failed attempts included, may wait for each other. Negligible at the scale of a PoC; rate limiting is the remedy if login attempts on one username ever become an availability problem.
 * **Logging discipline**: the token and the header that carries it must be kept out of logs, exception messages and tracebacks, like the Authentication Key.

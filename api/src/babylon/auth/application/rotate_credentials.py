@@ -1,8 +1,8 @@
 """RotateCredentials Use Case."""
 
 from dataclasses import dataclass, field
-from uuid import UUID
 
+from babylon.auth.application.authenticate_session import AuthenticatedSessionDTO
 from babylon.auth.application.exceptions import UserNotFoundError
 from babylon.auth.application.ports import IAuthenticationVerifierDeriver
 from babylon.auth.domain.ports import IUnitOfWork
@@ -18,7 +18,6 @@ from babylon.auth.domain.value_objects import (
 class RotateCredentialsCommandDTO:
     """Input Data Transfer Object for rotating user credentials."""
 
-    user_id: UUID
     current_authentication_key: str = field(repr=False)
     new_salt: str
     new_authentication_key: str = field(repr=False)
@@ -28,7 +27,11 @@ class RotateCredentialsCommandDTO:
 
 
 class RotateCredentials:
-    """Use case for rotating user credentials."""
+    """Use case for rotating user credentials.
+
+    Every session of the user is revoked with the rotation, the one that
+    requested it included (cryptographic specification, section 7).
+    """
 
     def __init__(
         self, uow: IUnitOfWork, verifier_deriver: IAuthenticationVerifierDeriver
@@ -36,12 +39,21 @@ class RotateCredentials:
         self._uow = uow
         self._verifier_deriver = verifier_deriver
 
-    async def __call__(self, dto: RotateCredentialsCommandDTO) -> None:
-        """Rotate user credentials based on provided information."""
+    async def __call__(
+        self, session: AuthenticatedSessionDTO, dto: RotateCredentialsCommandDTO
+    ) -> None:
+        """Rotate the credentials of the user that owns the session.
+
+        Args:
+            session: The authenticated session of the caller, as resolved by
+                `AuthenticateSession`. Its user is the one whose credentials
+                rotate.
+            dto: The client's new credentials and the current authentication key.
+        """
         # Every value object that can reject client input is built before the
-        # lookup: a validation error raised afterwards would reveal that the
-        # user exists.
-        user_id = UserId(dto.user_id)
+        # lookup, so that the work does not depend on what the store holds. The
+        # user id is trusted here: it comes from the session, not from the client.
+        user_id = UserId(session.user_id)
         current_key = AuthenticationKey(dto.current_authentication_key)
         new_salt = MasterPasswordSalt(dto.new_salt)
         new_key = AuthenticationKey(dto.new_authentication_key)
@@ -56,12 +68,20 @@ class RotateCredentials:
         new_verifier = self._verifier_deriver.derive_verifier(new_key)
 
         async with self._uow as uow:
-            user = await uow.users.find_by_id(user_id)
+            user = await uow.users.find_by_id_for_update(user_id)
 
             if user is None:
-                raise UserNotFoundError(str(dto.user_id))
+                raise UserNotFoundError(str(session.user_id))
 
             user.rotate_credentials(current_verifier, new_salt, new_verifier, new_kdf)
 
             await uow.users.update(user)
+            # Revoked in the same transaction as the update: a failed rotation
+            # (wrong current key, version conflict) raises before this point and
+            # keeps every session. The user was reserved before anything else, so
+            # a login in flight has either ended before that read, and the session
+            # it opened is deleted here, or it waits for this rotation to end and
+            # then reads the rotated credentials. No old session outlives a
+            # committed rotation.
+            await uow.sessions.delete_all_of_user(user_id)
             await uow.commit()

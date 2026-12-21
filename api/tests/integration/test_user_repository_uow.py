@@ -4,7 +4,7 @@ import traceback
 from collections.abc import Awaitable, Callable
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import delete, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import (
     AsyncSession,
@@ -560,3 +560,69 @@ async def test_stale_update_is_rejected_however_many_times_it_bumped_the_version
     assert stored_user is not None
     assert stored_user.version == AggregateVersion(2)
     assert stored_user.authentication_verifier == winner.authentication_verifier
+
+
+@pytest.mark.asyncio
+async def test_find_by_id_for_update_returns_none_if_not_found(
+    uow: SqlAlchemyUnitOfWork,
+    user_factory: type[UserFactory],
+) -> None:
+    """Asserts a reserving read of a missing user returns None."""
+    user = user_factory.build()
+
+    async with uow:
+        retrieved_user = await uow.users.find_by_id_for_update(user.id)
+
+    assert retrieved_user is None
+
+
+@pytest.mark.asyncio
+async def test_find_by_username_index_for_update_returns_none_if_not_found(
+    uow: SqlAlchemyUnitOfWork,
+    user_factory: type[UserFactory],
+) -> None:
+    """Asserts a reserving read of a missing username index returns None."""
+    user = user_factory.build()
+
+    async with uow:
+        retrieved_user = await uow.users.find_by_username_index_for_update(
+            user.username_index
+        )
+
+    assert retrieved_user is None
+
+
+@pytest.mark.asyncio
+async def test_a_reservation_ends_with_a_rollback(
+    committing_session_factory: async_sessionmaker[AsyncSession],
+    user_factory: type[UserFactory],
+) -> None:
+    """A unit of work that ends without committing leaves the user free to reserve.
+
+    Failed logins and rotations roll back, so they must not keep the user reserved.
+    The engine's lock timeout turns a reservation that outlives its unit of work
+    into an error instead of a hang.
+    """
+    user = user_factory.build()
+    async with SqlAlchemyUnitOfWork(session_factory=committing_session_factory) as uow:
+        await uow.users.add(user)
+        await uow.commit()
+
+    try:
+        async with SqlAlchemyUnitOfWork(
+            session_factory=committing_session_factory
+        ) as abandoning_uow:
+            await abandoning_uow.users.find_by_id_for_update(user.id)
+
+        async with SqlAlchemyUnitOfWork(
+            session_factory=committing_session_factory
+        ) as next_uow:
+            reserved = await next_uow.users.find_by_id_for_update(user.id)
+
+        assert reserved is not None
+    finally:
+        async with committing_session_factory() as db_session:
+            await db_session.execute(
+                delete(UserModel).where(UserModel.id == user.id.value)
+            )
+            await db_session.commit()

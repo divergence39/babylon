@@ -1,4 +1,4 @@
-"""SQLAlchemy ORM model for persisted users."""
+"""SQLAlchemy ORM models for persisted users and sessions."""
 
 from __future__ import annotations
 
@@ -11,6 +11,8 @@ from sqlalchemy import (
     CheckConstraint,
     DateTime,
     FetchedValue,
+    ForeignKey,
+    Index,
     Integer,
     LargeBinary,
     String,
@@ -59,4 +61,31 @@ class UserModel(Base):
         Integer,
         nullable=False,
         server_default=text("1"),
+    )
+
+
+class SessionModel(Base):
+    """ORM mapping for the sessions table."""
+
+    __tablename__ = "sessions"
+    __table_args__ = (
+        CheckConstraint(
+            "last_used_at >= issued_at", name="ck_sessions_last_use_after_issue"
+        ),
+        # Serves the lookup of a user's sessions at login and their revocation at
+        # credential rotation.
+        Index("ix_sessions_user_id", "user_id"),
+    )
+
+    token_hash: Mapped[str] = mapped_column(
+        String(length=BASE64_32_BYTES_LENGTH), primary_key=True
+    )
+    user_id: Mapped[UUID] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("users.id", ondelete="CASCADE"),
+        nullable=False,
+    )
+    issued_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    last_used_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False
     )

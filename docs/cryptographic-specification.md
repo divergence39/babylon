@@ -147,7 +147,7 @@ session token      = 32 random bytes
 session token hash = SHA-256("babylon/session-token/v1" || 0x00 || session token)
 ```
 
-**Issuance.** On a successful login the server generates the session token, stores its hash with the user id, the login time and the time of last use, and returns the token Base64-encoded in the API field `session_token`. The token itself is never stored or logged. It has 256 bits of entropy, so its hash needs no pepper: a database dump yields hashes from which no token can be recovered or guessed (ADR-011).
+**Issuance.** On a successful login the server generates the session token, stores its hash with the user id, the login time and the time of last use, and returns the token Base64-encoded in the API field `session_token`, with `Cache-Control: no-store` so that no cache or proxy keeps it. The token itself is never stored or logged. It has 256 bits of entropy, so its hash needs no pepper: a database dump yields hashes from which no token can be recovered or guessed (ADR-011).
 
 **Transport.** The client sends the token in the `Authorization` header with the `Bearer` scheme (RFC 6750) on every authenticated request. It keeps the token in memory only, never in persistent browser storage or a cookie, and discards it on logout, on page reload or close, and when a request is rejected with 401.
 
@@ -160,7 +160,9 @@ session token hash = SHA-256("babylon/session-token/v1" || 0x00 || session token
 | Idle timeout | 15 minutes | last use |
 | Absolute lifetime | 4 hours | login |
 
-Each accepted request records a use. To avoid a database write on every request, the server records a use at most once per minute, so a session may expire up to one minute before 15 minutes of real inactivity.
+A session is expired from the instant either limit is reached.
+
+Each accepted request postpones the idle timeout to between 14 and 15 minutes after it; the absolute lifetime and revocation still apply. The minute of tolerance lets the server skip the database write for a request that comes less than a minute after the last recorded use.
 
 **Rejection.** A missing header, another scheme, a malformed token, an unknown hash and an expired session all fail with the same error and HTTP status 401, with a `WWW-Authenticate: Bearer` header. The response does not reveal which check failed.
 
@@ -168,7 +170,7 @@ Each accepted request records a use. To avoid a database write on every request,
 - Logout deletes the session of the presented token. Other sessions of the user are not affected.
 - Credential rotation deletes every session of the user, the current one included, in the same transaction that replaces the verifier.
 
-**Cleanup.** After committing a new session, the login deletes every expired session of every user, in its own transaction. Expired sessions are rejected whether or not they have been deleted, so a failed cleanup is logged and does not fail the login.
+**Cleanup.** A successful login deletes the expired sessions of its own user, in the same transaction that stores the new session. Cleanup never deletes a session that is valid when the login reads it. Expired sessions are rejected whether or not they have been deleted, so cleanup saves storage only, and whether any other expired session is deleted is left open.
 
 ## 6. Server secrets
 
@@ -194,8 +196,8 @@ Sessions (§5.3) need no server secret: their security rests on the randomness o
 |---|---|---|
 | Registration | lookup value, `kdf_salt`, KDF parameters, Authentication Key (`authentication_key`) | computes index and verifier, stores them with the salt and parameters |
 | Login options | lookup value | computes the index; returns the stored salt and parameters, or the §5.2 decoy |
-| Login | lookup value, Authentication Key (`authentication_key`) | computes index and verifier, looks up the user, compares in constant time; on success opens a session and returns its token (`session_token`), then deletes expired sessions (§5.3) |
-| Credential rotation | session token (`Authorization: Bearer`), current Authentication Key (`current_authentication_key`), new `kdf_salt`, new KDF parameters, new Authentication Key (`new_authentication_key`) | verifies the session and takes the user from it, computes both verifiers, verifies the current key as in login, then replaces salt, parameters and verifier and deletes every session of the user, in one transaction; the username index does not change. The client logs in again with the new credentials |
+| Login | lookup value, Authentication Key (`authentication_key`) | computes index and verifier, looks up the user, compares in constant time; on success opens a session, deletes the user's expired sessions (§5.3) and returns the session token (`session_token`) |
+| Credential rotation | session token (`Authorization: Bearer`), current Authentication Key (`current_authentication_key`), new `kdf_salt`, new KDF parameters, new Authentication Key (`new_authentication_key`) | verifies the session and takes the user from it, verifies the current key as in login, replaces salt, parameters and verifier and deletes every session of the user, in one transaction; the username index does not change. The client logs in again with the new credentials |
 | Logout | session token (`Authorization: Bearer`) | verifies the session and deletes it |
 
 ## 8. Security properties

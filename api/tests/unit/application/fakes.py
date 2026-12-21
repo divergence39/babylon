@@ -3,24 +3,30 @@
 import base64
 import hashlib
 import types
+from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
 from babylon.auth.application.ports import (
     IAuthenticationVerifierDeriver,
+    IClock,
     IFallbackSaltGenerator,
+    ISessionTokenService,
     IUsernameIndexer,
 )
-from babylon.auth.domain.entities import User
+from babylon.auth.domain.entities import Session, User
 from babylon.auth.domain.exceptions import (
     UserAlreadyExistsError,
     UserConcurrencyError,
 )
+from babylon.auth.domain.ports.session_repository import ISessionRepository
 from babylon.auth.domain.ports.unit_of_work import IUnitOfWork
 from babylon.auth.domain.ports.user_repository import IUserRepository
 from babylon.auth.domain.value_objects import (
     AuthenticationKey,
     AuthenticationVerifier,
     MasterPasswordSalt,
+    SessionToken,
+    SessionTokenHash,
     UserId,
     UsernameHash,
     UsernameIndex,
@@ -82,16 +88,80 @@ class FakeUserRepository(IUserRepository):
                 return _rehydrate(u)
         return None
 
+    async def find_by_username_index_for_update(
+        self, username_index: UsernameIndex
+    ) -> User | None:
+        # A fake has no concurrent transactions, hence nothing to reserve.
+        return await self.find_by_username_index(username_index)
+
+    async def find_by_id_for_update(self, id: UserId) -> User | None:
+        # A fake has no concurrent transactions, hence nothing to reserve.
+        return await self.find_by_id(id)
+
+
+def _copy_session(session: Session) -> Session:
+    """Rebuild a session from its state, detached from the original."""
+    return Session(
+        token_hash=session.token_hash,
+        user_id=session.user_id,
+        issued_at=session.issued_at,
+        last_used_at=session.last_used_at,
+    )
+
+
+class FakeSessionRepository(ISessionRepository):
+    def __init__(self) -> None:
+        self._sessions: dict[SessionTokenHash, Session] = {}
+
+    async def add(self, session: Session) -> None:
+        self._sessions[session.token_hash] = _copy_session(session)
+
+    async def find_by_token_hash(self, token_hash: SessionTokenHash) -> Session | None:
+        session = self._sessions.get(token_hash)
+        return None if session is None else _copy_session(session)
+
+    async def find_all_of_user(self, user_id: UserId) -> list[Session]:
+        return [
+            _copy_session(session)
+            for session in self._sessions.values()
+            if session.user_id == user_id
+        ]
+
+    async def record_use(self, session: Session) -> None:
+        stored = self._sessions.get(session.token_hash)
+        if stored is not None and session.last_used_at > stored.last_used_at:
+            self._sessions[session.token_hash] = _copy_session(session)
+
+    async def delete(self, token_hash: SessionTokenHash) -> None:
+        self._sessions.pop(token_hash, None)
+
+    async def delete_if_unchanged(self, session: Session) -> None:
+        stored = self._sessions.get(session.token_hash)
+        if stored is not None and stored.last_used_at == session.last_used_at:
+            del self._sessions[session.token_hash]
+
+    async def delete_all_of_user(self, user_id: UserId) -> None:
+        self._sessions = {
+            token_hash: session
+            for token_hash, session in self._sessions.items()
+            if session.user_id != user_id
+        }
+
 
 class FakeUnitOfWork(IUnitOfWork):
     def __init__(self) -> None:
         self._users = FakeUserRepository()
+        self._sessions = FakeSessionRepository()
         self.committed = False
         self.rolled_back = False
 
     @property
     def users(self) -> FakeUserRepository:
         return self._users
+
+    @property
+    def sessions(self) -> FakeSessionRepository:
+        return self._sessions
 
     async def __aenter__(self) -> FakeUnitOfWork:
         self.committed = False
@@ -158,3 +228,37 @@ class FakeUsernameIndexer(IUsernameIndexer):
         self.calls.append(username_hash)
         digest = hashlib.sha256(username_hash.value.encode()).digest()
         return UsernameIndex(base64.b64encode(digest).decode())
+
+
+class FakeSessionTokenService(ISessionTokenService):
+    """Issues deterministic, distinct tokens and hashes that differ from them.
+
+    Records the tokens it issued, so tests can tell which token a session was
+    opened with.
+    """
+
+    def __init__(self) -> None:
+        self.issued: list[SessionToken] = []
+
+    def generate_token(self) -> SessionToken:
+        counter = len(self.issued) + 1
+        token = SessionToken(base64.b64encode(counter.to_bytes(32, "big")).decode())
+        self.issued.append(token)
+        return token
+
+    def hash_token(self, token: SessionToken) -> SessionTokenHash:
+        digest = hashlib.sha256(b"fake-session-token" + token.value.encode())
+        return SessionTokenHash(base64.b64encode(digest.digest()).decode())
+
+
+class FakeClock(IClock):
+    """Returns a fixed instant that tests move forward explicitly."""
+
+    def __init__(self, now: datetime = datetime(2026, 1, 1, 12, 0, tzinfo=UTC)) -> None:
+        self._now = now
+
+    def now(self) -> datetime:
+        return self._now
+
+    def advance(self, delta: timedelta) -> None:
+        self._now += delta

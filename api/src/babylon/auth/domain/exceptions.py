@@ -16,6 +16,20 @@ class InvalidCredentialsError(AuthenticationError):
         super().__init__("Invalid username or password.")
 
 
+class InvalidSessionError(AuthenticationError):
+    """Raised when a request carries no valid session.
+
+    One error covers every cause (missing, malformed, unknown, expired or revoked
+    token): telling them apart would let a caller probe the session store.
+    """
+
+    code = "INVALID_SESSION"
+
+    def __init__(self) -> None:
+        # No token, hash or user id: exception messages reach logs and tracebacks.
+        super().__init__("Authentication required or session expired.")
+
+
 class UserValidationError(DomainValidationError):
     """Raised when a User entity is given an invalid value."""
 
@@ -63,6 +77,27 @@ class AuthenticationVerifierValidationError(DomainValidationError):
 
     def __init__(self, reason: str) -> None:
         super().__init__("AuthenticationVerifier", reason)
+
+
+class SessionTokenValidationError(DomainValidationError):
+    """Raised when a SessionToken value object is given an invalid value."""
+
+    def __init__(self, reason: str) -> None:
+        super().__init__("SessionToken", reason)
+
+
+class SessionTokenHashValidationError(DomainValidationError):
+    """Raised when a SessionTokenHash value object is given an invalid value."""
+
+    def __init__(self, reason: str) -> None:
+        super().__init__("SessionTokenHash", reason)
+
+
+class SessionValidationError(DomainValidationError):
+    """Raised when a Session entity is given an invalid value."""
+
+    def __init__(self, reason: str) -> None:
+        super().__init__("Session", reason)
 
 
 class KdfConfigurationValidationError(DomainValidationError):

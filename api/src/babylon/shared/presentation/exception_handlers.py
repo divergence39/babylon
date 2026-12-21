@@ -29,6 +29,13 @@ STATUS_CODE_BY_ROOT: Final[dict[type[DomainError], int]] = {
     ConflictError: status.HTTP_409_CONFLICT,
 }
 
+# Headers a response must carry, by root. Every 401 needs a challenge (RFC 9110
+# section 15.5.2); the API authenticates with bearer tokens (RFC 6750 section 3),
+# the login's invalid credentials included.
+HEADERS_BY_ROOT: Final[dict[type[DomainError], Mapping[str, str]]] = {
+    AuthenticationError: {"WWW-Authenticate": "Bearer"},
+}
+
 
 def register_exception_handlers(app: FastAPI, error_details: Mapping[str, str]) -> None:
     """Register the handlers that turn every exception into an HTTP response.
@@ -57,7 +64,9 @@ def register_exception_handlers(app: FastAPI, error_details: Mapping[str, str]) 
 
     for root, status_code in STATUS_CODE_BY_ROOT.items():
         app.exception_handler(root)(
-            _build_domain_error_handler(status_code, error_details)
+            _build_domain_error_handler(
+                status_code, error_details, HEADERS_BY_ROOT.get(root)
+            )
         )
 
     @app.exception_handler(DatabaseUnavailableError)
@@ -96,7 +105,9 @@ def register_exception_handlers(app: FastAPI, error_details: Mapping[str, str]) 
 
 
 def _build_domain_error_handler(
-    status_code: int, error_details: Mapping[str, str]
+    status_code: int,
+    error_details: Mapping[str, str],
+    headers: Mapping[str, str] | None,
 ) -> Callable[[Request, DomainError], Awaitable[JSONResponse]]:
     async def domain_exception_handler(
         _request: Request, exc: DomainError
@@ -105,6 +116,7 @@ def _build_domain_error_handler(
             status_code=status_code,
             code=exc.code,
             detail=_client_detail(exc, error_details),
+            headers=headers,
         )
 
     return domain_exception_handler

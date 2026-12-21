@@ -23,6 +23,7 @@ from .factories import UserFactory
 _TEST_DB_USER = os.getenv("TEST_DB_USER", "zk_admin")
 _TEST_DB_PASSWORD = os.getenv("TEST_DB_PASSWORD", "local_development_password")
 _TEST_DB_NAME = os.getenv("TEST_DB_NAME", "zk_vault_test")
+LOCK_TIMEOUT_MILLISECONDS = "5000"
 ALEMBIC_INI_PATH = Path(__file__).resolve().parents[2] / "alembic.ini"
 MIGRATIONS_PATH = Path(__file__).resolve().parents[2] / "migrations"
 
@@ -74,6 +75,37 @@ async def engine(test_database_url: str) -> AsyncGenerator[AsyncEngine]:
     )
     yield test_engine
     await test_engine.dispose()
+
+
+@pytest.fixture
+async def committing_engine(test_database_url: str) -> AsyncGenerator[AsyncEngine]:
+    """Provide an engine whose waits for a lock are bounded.
+
+    An unexpected wait for a lock becomes an error after the timeout instead of a
+    test that hangs. A deadlock is detected by PostgreSQL on its own, after about
+    a second, and raises as well.
+    """
+    test_engine = create_async_engine(
+        test_database_url,
+        poolclass=NullPool,
+        echo=False,
+        connect_args={"server_settings": {"lock_timeout": LOCK_TIMEOUT_MILLISECONDS}},
+    )
+    yield test_engine
+    await test_engine.dispose()
+
+
+@pytest.fixture
+def committing_session_factory(
+    committing_engine: AsyncEngine,
+) -> async_sessionmaker[AsyncSession]:
+    """Provide sessions on their own connections, whose commits are real.
+
+    Needed by tests that run transactions concurrently, which the fixtures bound
+    to one rolled-back connection cannot do. What such a test commits must be
+    removed by the test itself.
+    """
+    return async_sessionmaker(bind=committing_engine, expire_on_commit=False)
 
 
 @pytest.fixture
@@ -129,6 +161,30 @@ def corrupt_user_record(
                     "WHERE id = :id"
                 ),
                 {"id": user_id.value},
+            )
+            await session.commit()
+
+    return _corrupt
+
+
+@pytest.fixture
+def corrupt_stored_sessions(
+    session_factory: async_sessionmaker[AsyncSession],
+) -> Callable[[], Awaitable[None]]:
+    """Provide a helper that makes every stored session violate the domain rules."""
+
+    async def _corrupt() -> None:
+        async with session_factory() as session:
+            # The check constraint is the only thing keeping such a row out; the
+            # connection's transaction is rolled back at the end of the test.
+            await session.execute(
+                text(
+                    "ALTER TABLE sessions "
+                    "DROP CONSTRAINT ck_sessions_last_use_after_issue"
+                )
+            )
+            await session.execute(
+                text("UPDATE sessions SET last_used_at = issued_at - interval '1 hour'")
             )
             await session.commit()
 
