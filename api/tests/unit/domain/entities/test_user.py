@@ -282,3 +282,16 @@ class TestUserIdentity:
 
     def test_users_with_different_ids_are_different_entities(self) -> None:
         assert _user(id=USER_ID) != _user(id=OTHER_USER_ID)
+
+
+class TestUserRepresentation:
+    def test_the_representation_of_a_user_does_not_show_a_confidential_value(
+        self,
+    ) -> None:
+        """An entity may end up in a log or in a traceback."""
+        user = _user()
+
+        assert VERIFIER.value not in repr(user)
+        assert VERIFIER.value not in str(user)
+        assert USERNAME_INDEX.value not in repr(user)
+        assert USERNAME_INDEX.value not in str(user)

@@ -230,3 +230,15 @@ class TestSessionIdentity:
         assert _session(token_hash=_token_hash(b"one")) != _session(
             token_hash=_token_hash(b"two")
         )
+
+
+class TestSessionRepresentation:
+    def test_the_representation_of_a_session_does_not_show_its_token_hash(
+        self,
+    ) -> None:
+        """An entity may end up in a log or in a traceback."""
+        token_hash = _token_hash()
+        session = _session(token_hash=token_hash)
+
+        assert token_hash.value not in repr(session)
+        assert token_hash.value not in str(session)
