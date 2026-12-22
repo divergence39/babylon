@@ -34,6 +34,21 @@ LOCK_TIMEOUT_MILLISECONDS = "5000"
 ALEMBIC_INI_PATH = Path(__file__).resolve().parents[2] / "alembic.ini"
 
 
+def postgres_container() -> PostgresContainer:
+    """Describe a throwaway PostgreSQL that keeps its data in memory."""
+    return (
+        PostgresContainer(
+            image="postgres:18-alpine",
+            username=_TEST_DB_USER,
+            password=_TEST_DB_PASSWORD,
+            dbname=_TEST_DB_NAME,
+            driver="asyncpg",
+        )
+        .with_env("PGDATA", "/var/lib/postgresql/data/pgdata")
+        .with_kwargs(tmpfs={"/var/lib/postgresql/data": "rw"})
+    )
+
+
 @pytest.fixture(scope="session")
 def alembic_config() -> Config:
     """Provide a preconfigured Alembic Config for test migrations."""
@@ -43,17 +58,7 @@ def alembic_config() -> Config:
 @pytest.fixture(scope="session")
 def test_database_url() -> Generator[str]:
     """Provide a session-scoped Postgres test database URL."""
-    with (
-        PostgresContainer(
-            image="postgres:18-alpine",
-            username=_TEST_DB_USER,
-            password=_TEST_DB_PASSWORD,
-            dbname=_TEST_DB_NAME,
-            driver="asyncpg",
-        )
-        .with_env("PGDATA", "/var/lib/postgresql/data/pgdata")
-        .with_kwargs(tmpfs={"/var/lib/postgresql/data": "rw"}) as postgres
-    ):
+    with postgres_container() as postgres:
         yield postgres.get_connection_url(driver="asyncpg")
 
 
