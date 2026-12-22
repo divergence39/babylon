@@ -30,6 +30,22 @@ from babylon.shared.domain.exceptions import (
     NotFoundError,
 )
 
+# Every validation error, with the name of the object it is about.
+_VALIDATION_ERRORS: list[tuple[Callable[[str], DomainValidationError], str]] = [
+    (UserValidationError, "User"),
+    (UserIdValidationError, "UserId"),
+    (UsernameHashValidationError, "UsernameHash"),
+    (UsernameIndexValidationError, "UsernameIndex"),
+    (MasterPasswordSaltValidationError, "MasterPasswordSalt"),
+    (AuthenticationKeyValidationError, "AuthenticationKey"),
+    (AuthenticationVerifierValidationError, "AuthenticationVerifier"),
+    (SessionTokenValidationError, "SessionToken"),
+    (SessionTokenHashValidationError, "SessionTokenHash"),
+    (SessionValidationError, "Session"),
+    (KdfConfigurationValidationError, "KdfConfiguration"),
+    (AggregateVersionValidationError, "AggregateVersion"),
+]
+
 
 class TestSemanticRoots:
     @pytest.mark.parametrize(
@@ -70,20 +86,7 @@ class TestSemanticRoots:
 class TestValidationErrorMessages:
     @pytest.mark.parametrize(
         ("error", "rejected_object"),
-        [
-            (UserValidationError, "User"),
-            (UserIdValidationError, "UserId"),
-            (UsernameHashValidationError, "UsernameHash"),
-            (UsernameIndexValidationError, "UsernameIndex"),
-            (MasterPasswordSaltValidationError, "MasterPasswordSalt"),
-            (AuthenticationKeyValidationError, "AuthenticationKey"),
-            (AuthenticationVerifierValidationError, "AuthenticationVerifier"),
-            (SessionTokenValidationError, "SessionToken"),
-            (SessionTokenHashValidationError, "SessionTokenHash"),
-            (SessionValidationError, "Session"),
-            (KdfConfigurationValidationError, "KdfConfiguration"),
-            (AggregateVersionValidationError, "AggregateVersion"),
-        ],
+        _VALIDATION_ERRORS,
     )
     def test_a_validation_error_names_the_object_it_rejects(
         self, error: Callable[[str], DomainValidationError], rejected_object: str
@@ -92,6 +95,17 @@ class TestValidationErrorMessages:
         assert error("must be valid.").message == (
             f"Validation failed for {rejected_object}: must be valid."
         )
+
+    def test_no_validation_error_escapes_the_test_of_the_names(self) -> None:
+        """A new validation error must be added to the list above."""
+        defined = {
+            error
+            for error in DomainValidationError.__subclasses__()
+            if error.__module__.startswith("babylon.")
+        }
+
+        tested: set[object] = {error for error, _ in _VALIDATION_ERRORS}
+        assert tested == defined
 
 
 class TestErrorCodes:
