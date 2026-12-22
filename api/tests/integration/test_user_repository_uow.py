@@ -13,6 +13,7 @@ from sqlalchemy.ext.asyncio import (
 
 from babylon.auth.domain.entities import User
 from babylon.auth.domain.exceptions import (
+    KdfConfigurationValidationError,
     UserAlreadyExistsError,
     UserConcurrencyError,
 )
@@ -438,7 +439,10 @@ async def test_find_by_id_reports_wrongly_typed_stored_kdf_parameter_as_corrupte
     parameter: str,
     json_value: str,
 ) -> None:
-    """Asserts a stored KDF parameter of the wrong type is not coerced."""
+    """Asserts a stored KDF parameter of the wrong type is reported as corrupted.
+
+    The parameter is not coerced to a valid value.
+    """
     user = user_factory.build()
     async with uow:
         await uow.users.add(user)
@@ -449,7 +453,7 @@ async def test_find_by_id_reports_wrongly_typed_stored_kdf_parameter_as_corrupte
         async with uow:
             await uow.users.find_by_id(user.id)
 
-    assert isinstance(error_info.value.__cause__, DomainValidationError)
+    assert isinstance(error_info.value.__cause__, KdfConfigurationValidationError)
     assert str(user.id.value) in str(error_info.value)
 
 

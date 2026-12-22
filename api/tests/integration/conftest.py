@@ -148,21 +148,12 @@ async def db_session(
 
 @pytest.fixture
 def corrupt_user_record(
-    session_factory: async_sessionmaker[AsyncSession],
+    overwrite_stored_kdf_parameter: Callable[[UserId, str, str], Awaitable[None]],
 ) -> Callable[[UserId], Awaitable[None]]:
     """Provide a helper that makes one stored user violate the domain KDF rules."""
 
     async def _corrupt(user_id: UserId) -> None:
-        async with session_factory() as session:
-            await session.execute(
-                text(
-                    "UPDATE users SET kdf_configuration = "
-                    "jsonb_set(kdf_configuration, '{memory_kb}', '1024') "
-                    "WHERE id = :id"
-                ),
-                {"id": user_id.value},
-            )
-            await session.commit()
+        await overwrite_stored_kdf_parameter(user_id, "memory_kb", "1024")
 
     return _corrupt
 
