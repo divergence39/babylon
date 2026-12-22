@@ -562,10 +562,6 @@ class TestRegisterUser:
         )
 
         assert response.status_code == HTTPStatus.CREATED
-        body = response.json()
-        assert "user_id" in body
-        assert isinstance(body["user_id"], str)
-        assert len(body["user_id"]) > 0
         login = await _post_login(
             client, request_data.username_hash, request_data.authentication_key
         )
@@ -578,6 +574,15 @@ class TestRegisterUser:
             kdf_iterations=request_data.kdf_iterations,
             kdf_parallelism=request_data.kdf_parallelism,
         ).model_dump(mode="json")
+
+    async def test_registration_returns_the_id_of_the_stored_user(
+        self, client: AsyncClient, db_session: AsyncSession
+    ) -> None:
+        response = await client.post("/users", json=_valid_register_payload())
+
+        assert response.status_code == HTTPStatus.CREATED
+        stored_id = (await db_session.scalars(select(UserModel.id))).one()
+        assert response.json() == {"user_id": str(stored_id)}
 
     async def test_register_user_accepts_the_maximum_kdf_parameters(
         self, client: AsyncClient
