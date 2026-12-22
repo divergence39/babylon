@@ -11,6 +11,11 @@ from babylon.auth.presentation.schemas import (
     RegisterUserRequest,
     RotateCredentialsRequest,
 )
+from tests.unit.base64_cases import (
+    ARGON2ID_PHC_STRING,
+    CANONICAL_BASE64_CASES,
+    MALFORMED_BASE64_CASES,
+)
 
 USERNAME_HASH = "MpY6dddb+ipakoYR7mxT69OdERLt+aocCgrztICn9X8="
 AUTHENTICATION_KEY = base64.b64encode(bytes(range(32))).decode()
@@ -65,94 +70,55 @@ SALT_FIELDS = [
     pytest.param(RegisterUserRequest, "salt", id="register-salt"),
     pytest.param(RotateCredentialsRequest, "new_salt", id="rotation-salt"),
 ]
+BASE64_FIELDS = [*USERNAME_HASH_FIELDS, *AUTHENTICATION_KEY_FIELDS, *SALT_FIELDS]
 
 
-class TestUsernameHashFields:
-    @pytest.mark.parametrize(("model", "field"), USERNAME_HASH_FIELDS)
+class TestBase64Fields:
+    @pytest.mark.parametrize("canonical_value", CANONICAL_BASE64_CASES)
+    @pytest.mark.parametrize(("model", "field"), BASE64_FIELDS)
     def test_the_canonical_encoding_of_32_bytes_is_accepted(
-        self, model: type[BaseModel], field: str
+        self, model: type[BaseModel], field: str, canonical_value: str
     ) -> None:
-        request = model.model_validate(VALID_PAYLOADS[model])
+        payload = {**VALID_PAYLOADS[model], field: canonical_value}
 
-        assert getattr(request, field) == VALID_PAYLOADS[model][field]
+        assert getattr(model.model_validate(payload), field) == canonical_value
+
+    @pytest.mark.parametrize("malformed_value", MALFORMED_BASE64_CASES)
+    @pytest.mark.parametrize(("model", "field"), BASE64_FIELDS)
+    def test_any_other_text_is_an_error_on_its_field(
+        self, model: type[BaseModel], field: str, malformed_value: str
+    ) -> None:
+        payload = {**VALID_PAYLOADS[model], field: malformed_value}
+
+        with pytest.raises(ValidationError) as error_info:
+            model.model_validate(payload)
+
+        assert [error["loc"] for error in error_info.value.errors()] == [(field,)]
 
     @pytest.mark.parametrize(
-        "invalid_value",
-        [
-            pytest.param("!" * 44, id="not-base64"),
-            pytest.param("a" * 44, id="no-padding"),
-            pytest.param(USERNAME_HASH[:-2] + "9=", id="non-canonical"),
-        ],
+        "not_a_string", [pytest.param(None, id="null"), pytest.param(1, id="number")]
     )
-    @pytest.mark.parametrize(("model", "field"), USERNAME_HASH_FIELDS)
-    def test_any_other_value_is_rejected(
-        self, model: type[BaseModel], field: str, invalid_value: str
+    @pytest.mark.parametrize(("model", "field"), BASE64_FIELDS)
+    def test_a_value_that_is_not_a_string_is_an_error_on_its_field(
+        self, model: type[BaseModel], field: str, not_a_string: object
     ) -> None:
-        with pytest.raises(ValidationError):
-            model.model_validate({**VALID_PAYLOADS[model], field: invalid_value})
+        payload = {**VALID_PAYLOADS[model], field: not_a_string}
 
+        with pytest.raises(ValidationError) as error_info:
+            model.model_validate(payload)
 
-class TestSaltFields:
-    @pytest.mark.parametrize(("model", "field"), SALT_FIELDS)
-    def test_the_canonical_encoding_of_32_bytes_is_accepted(
-        self, model: type[BaseModel], field: str
-    ) -> None:
-        request = model.model_validate(VALID_PAYLOADS[model])
+        assert [error["loc"] for error in error_info.value.errors()] == [(field,)]
 
-        assert getattr(request, field) == VALID_PAYLOADS[model][field]
-
-    @pytest.mark.parametrize(
-        "invalid_value",
-        [
-            pytest.param("", id="empty"),
-            pytest.param(SALT[:-1], id="43-characters"),
-            pytest.param(SALT + "A", id="45-characters"),
-            pytest.param("a" * 10_000, id="oversized"),
-            pytest.param(base64.b64encode(bytes(31)).decode(), id="31-bytes"),
-            pytest.param(base64.b64encode(bytes(33)).decode(), id="33-bytes"),
-            pytest.param("!" * 44, id="not-base64"),
-            # Matched by `\w` and `\d`.
-            pytest.param(chr(0x0660) * 42 + "A=", id="unicode-digits"),
-            pytest.param(SALT[:-2] + "9=", id="non-canonical"),
-        ],
-    )
-    @pytest.mark.parametrize(("model", "field"), SALT_FIELDS)
-    def test_any_other_value_is_rejected(
-        self, model: type[BaseModel], field: str, invalid_value: str
-    ) -> None:
-        with pytest.raises(ValidationError):
-            model.model_validate({**VALID_PAYLOADS[model], field: invalid_value})
-
-
-class TestAuthenticationKeyFields:
     @pytest.mark.parametrize(("model", "field"), AUTHENTICATION_KEY_FIELDS)
-    def test_the_canonical_encoding_of_32_bytes_is_accepted(
+    def test_the_argon2id_string_clients_used_to_send_is_an_error_on_its_field(
         self, model: type[BaseModel], field: str
     ) -> None:
-        request = model.model_validate(VALID_PAYLOADS[model])
+        payload = {**VALID_PAYLOADS[model], field: ARGON2ID_PHC_STRING}
 
-        assert getattr(request, field) == VALID_PAYLOADS[model][field]
+        with pytest.raises(ValidationError) as error_info:
+            model.model_validate(payload)
 
-    @pytest.mark.parametrize(
-        "invalid_value",
-        [
-            pytest.param("", id="empty"),
-            pytest.param(
-                "$argon2id$v=19$m=65536,t=3,p=4$c29tZXNhbHQ$YQ",
-                id="format-before-adr-010",
-            ),
-            pytest.param(AUTHENTICATION_KEY + "AAAA", id="35-bytes"),
-            # Matched by `\w` and `\d`.
-            pytest.param(chr(0x0660) * 42 + "A=", id="unicode-digits"),
-            pytest.param(AUTHENTICATION_KEY[:-2] + "9=", id="non-canonical"),
-        ],
-    )
-    @pytest.mark.parametrize(("model", "field"), AUTHENTICATION_KEY_FIELDS)
-    def test_any_other_value_is_rejected(
-        self, model: type[BaseModel], field: str, invalid_value: str
-    ) -> None:
-        with pytest.raises(ValidationError):
-            model.model_validate({**VALID_PAYLOADS[model], field: invalid_value})
+        assert [error["loc"] for error in error_info.value.errors()] == [(field,)]
 
 
 class TestConfidentiality:
