@@ -69,19 +69,6 @@ class TestAuthenticateUser:
         assert response.session_token == session_token_service.issued[0].value
         assert uow.committed
 
-    @pytest.mark.usefixtures("existing_user")
-    async def test_the_user_is_looked_up_by_the_index_of_the_lookup_value(
-        self, use_case: AuthenticateUser, username_indexer: FakeUsernameIndexer
-    ) -> None:
-        """ADR-009: the index is the only value a user is searched by."""
-        await use_case(
-            AuthenticateUserCommandDTO(
-                username_hash=USERNAME_HASH, authentication_key=AUTHENTICATION_KEY
-            )
-        )
-
-        assert username_indexer.calls == [UsernameHash(USERNAME_HASH)]
-
     async def test_authenticating_opens_a_session_for_the_user(
         self,
         use_case: AuthenticateUser,
@@ -104,6 +91,20 @@ class TestAuthenticateUser:
         assert session.user_id == existing_user.id
         assert session.issued_at == clock.now()
         assert session.last_used_at == clock.now()
+
+    async def test_a_stored_index_sent_as_the_lookup_value_is_rejected(
+        self, use_case: AuthenticateUser, uow: FakeUnitOfWork, existing_user: User
+    ) -> None:
+        """Otherwise a database dump would name an account without its username."""
+        dto = AuthenticateUserCommandDTO(
+            username_hash=existing_user.username_index.value,
+            authentication_key=AUTHENTICATION_KEY,
+        )
+
+        with pytest.raises(InvalidCredentialsError):
+            await use_case(dto)
+
+        assert not uow.committed
 
     async def test_a_second_login_keeps_the_session_of_the_first(
         self,

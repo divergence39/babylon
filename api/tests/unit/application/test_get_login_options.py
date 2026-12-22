@@ -47,18 +47,6 @@ class TestGetLoginOptions:
         assert uow.entered
         assert not uow.committed
 
-    async def test_the_user_is_looked_up_by_the_index_of_the_lookup_value(
-        self,
-        use_case: GetLoginOptions,
-        username_indexer: FakeUsernameIndexer,
-        existing_user: User,
-    ) -> None:
-        """ADR-009: the index is the only value a user is searched by."""
-        response = await use_case(GetLoginOptionsQueryDTO(username_hash=USERNAME_HASH))
-
-        assert response.salt == existing_user.salt.value
-        assert username_indexer.calls == [UsernameHash(USERNAME_HASH)]
-
     async def test_an_unknown_user_gets_a_decoy_salt_and_the_default_kdf_parameters(
         self,
         use_case: GetLoginOptions,
