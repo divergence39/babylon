@@ -150,7 +150,7 @@ class TestAuthenticateUser:
         assert not uow.committed
 
     async def test_the_stored_verifier_replayed_as_a_key_is_rejected(
-        self, use_case: AuthenticateUser, existing_user: User
+        self, use_case: AuthenticateUser, uow: FakeUnitOfWork, existing_user: User
     ) -> None:
         """Issue #32: what the database holds is not enough to authenticate."""
         dto = AuthenticateUserCommandDTO(
@@ -160,6 +160,8 @@ class TestAuthenticateUser:
 
         with pytest.raises(InvalidCredentialsError):
             await use_case(dto)
+
+        assert not uow.committed
 
     @pytest.mark.parametrize(
         ("username_hash", "authentication_key", "error"),
