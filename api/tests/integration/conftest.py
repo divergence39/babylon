@@ -188,20 +188,16 @@ def overwrite_stored_kdf_parameter(
 def overwrite_stored_kdf_configuration(
     session_factory: async_sessionmaker[AsyncSession],
 ) -> Callable[[UserId, str], Awaitable[None]]:
-    """Provide a helper that stores a raw jsonb expression as a user's whole KDF config.
+    """Provide a helper that stores a raw JSON value as a user's KDF configuration."""
 
-    The expression is spliced into the statement, so it must be a literal of the
-    test, never an external value.
-    """
-
-    async def _overwrite(user_id: UserId, jsonb_expression: str) -> None:
+    async def _overwrite(user_id: UserId, json_value: str) -> None:
         async with session_factory() as session:
             await session.execute(
                 text(
-                    f"UPDATE users SET kdf_configuration = {jsonb_expression} "  # noqa: S608
+                    "UPDATE users SET kdf_configuration = CAST(:json_value AS jsonb) "
                     "WHERE id = :id"
                 ),
-                {"id": user_id.value},
+                {"id": user_id.value, "json_value": json_value},
             )
             await session.commit()
 

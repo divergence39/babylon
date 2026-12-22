@@ -326,8 +326,8 @@ def _model_to_domain(model: UserModel) -> User:
         CorruptedRecordError: If the stored row violates the current domain rules,
             or its KDF configuration is not an object with the required keys.
     """
-    # Typed as object because the column is typed as an object of the required
-    # keys, which is exactly what a corrupted row may not be.
+    # Typed as object: the column claims dict[str, int | str], which a corrupted
+    # row may not honour.
     stored_kdf_configuration: object = model.kdf_configuration
     if (
         not isinstance(stored_kdf_configuration, dict)
