@@ -105,8 +105,8 @@ def committing_session_factory(
     """Provide sessions on their own connections, whose commits are real.
 
     Needed by tests that run transactions concurrently, which the fixtures bound
-    to one rolled-back connection cannot do. What such a test commits must be
-    removed by the test itself.
+    to one rolled-back connection cannot do. ``committed_user`` removes the user
+    it provides; anything else such a test commits must be removed by the test.
     """
     return async_sessionmaker(bind=committing_engine, expire_on_commit=False)
 
