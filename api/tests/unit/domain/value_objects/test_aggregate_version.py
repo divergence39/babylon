@@ -7,34 +7,37 @@ from babylon.auth.domain.value_objects import AggregateVersion
 
 
 class TestAggregateVersion:
-    def test_create_valid_version(self) -> None:
+    def test_a_positive_integer_is_accepted(self) -> None:
         version = AggregateVersion(1)
 
         assert version.value == 1
 
-    def test_increment_version(self) -> None:
+    def test_the_next_version_is_one_higher(self) -> None:
         version = AggregateVersion(1)
 
         assert version.next_version().value == 2
 
     @pytest.mark.parametrize(
-        "non_integer_version",
+        "not_an_integer",
         [
-            None,
-            "1",
-            1.0,
-            True,
-            False,
+            pytest.param(None, id="none"),
+            pytest.param("1", id="str"),
+            pytest.param(1.0, id="whole-float"),
+            pytest.param(True, id="true"),
+            pytest.param(False, id="false"),
         ],
     )
-    def test_cannot_create_non_integer_version(
-        self, non_integer_version: object
+    def test_a_value_that_is_not_an_integer_is_rejected(
+        self, not_an_integer: object
     ) -> None:
         with pytest.raises(AggregateVersionValidationError, match="must be an integer"):
-            AggregateVersion(cast(int, non_integer_version))
+            AggregateVersion(cast(int, not_an_integer))
 
-    @pytest.mark.parametrize("non_positive_version", [0, -1])
-    def test_cannot_create_non_positive_version(
+    @pytest.mark.parametrize(
+        "non_positive_version",
+        [pytest.param(0, id="zero"), pytest.param(-1, id="negative")],
+    )
+    def test_a_version_that_is_not_positive_is_rejected(
         self, non_positive_version: int
     ) -> None:
         with pytest.raises(AggregateVersionValidationError, match="greater than zero"):

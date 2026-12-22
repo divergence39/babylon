@@ -8,7 +8,7 @@ from babylon.auth.domain.value_objects import UserId
 
 
 class TestUserId:
-    def test_valid_user_id_creation(self) -> None:
+    def test_a_uuid_of_version_7_is_accepted(self) -> None:
         raw_uuid = uuid.uuid7()
         user_id = UserId(raw_uuid)
 
@@ -27,7 +27,9 @@ class TestUserId:
             uuid.uuid8(),
         ],
     )
-    def test_cannot_create_invalid_id(self, invalid_id: object) -> None:
+    def test_a_value_that_is_not_a_version_7_uuid_is_rejected(
+        self, invalid_id: object
+    ) -> None:
         with pytest.raises(UserIdValidationError):
             UserId(cast(uuid.UUID, invalid_id))
 
