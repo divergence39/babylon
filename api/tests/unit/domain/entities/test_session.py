@@ -135,6 +135,11 @@ class TestSessionExpiry:
 
         assert session.is_expired(ISSUED_AT + SESSION_IDLE_TIMEOUT)
 
+    def test_a_session_is_still_expired_one_second_after_the_idle_timeout(self) -> None:
+        session = _session()
+
+        assert session.is_expired(ISSUED_AT + SESSION_IDLE_TIMEOUT + ONE_SECOND)
+
     def test_the_idle_timeout_is_measured_from_the_last_use(self) -> None:
         last_used_at = ISSUED_AT + timedelta(hours=1)
         session = _session(last_used_at=last_used_at)
@@ -156,6 +161,14 @@ class TestSessionExpiry:
 
         assert session.is_expired(now)
 
+    def test_a_session_is_still_expired_one_second_after_the_absolute_lifetime(
+        self,
+    ) -> None:
+        end_of_lifetime = ISSUED_AT + SESSION_ABSOLUTE_LIFETIME
+        session = _session(last_used_at=end_of_lifetime - ONE_SECOND)
+
+        assert session.is_expired(end_of_lifetime + ONE_SECOND)
+
     def test_a_session_is_expired_regardless_of_the_time_zone_of_now(self) -> None:
         plus_two = timezone(timedelta(hours=2))
         now = (ISSUED_AT + SESSION_IDLE_TIMEOUT).astimezone(plus_two)
@@ -173,6 +186,14 @@ class TestSessionRecordingInterval:
         now = ISSUED_AT + timedelta(minutes=1)
 
         assert _session().is_use_recording_due(now)
+
+    def test_recording_is_not_due_one_second_before_a_minute_has_passed(self) -> None:
+        last_used_at = ISSUED_AT + timedelta(minutes=5)
+        session = _session(last_used_at=last_used_at)
+
+        assert not session.is_use_recording_due(
+            last_used_at + timedelta(minutes=1) - ONE_SECOND
+        )
 
     def test_a_naive_now_is_rejected(self) -> None:
         with pytest.raises(SessionValidationError, match="now must be timezone-aware"):
@@ -245,6 +266,22 @@ class TestSessionRecordUse:
         session.record_use(now)
 
         assert session.last_used_at == now
+
+    def test_a_use_one_second_before_the_absolute_lifetime_is_recorded(self) -> None:
+        now = ISSUED_AT + SESSION_ABSOLUTE_LIFETIME - ONE_SECOND
+        session = _session(last_used_at=now - ONE_SECOND)
+
+        session.record_use(now)
+
+        assert session.last_used_at == now
+
+    def test_a_use_at_the_very_instant_of_the_last_one_is_accepted(self) -> None:
+        last_used_at = ISSUED_AT + timedelta(minutes=5)
+        session = _session(last_used_at=last_used_at)
+
+        session.record_use(last_used_at)
+
+        assert session.last_used_at == last_used_at
 
 
 class TestSessionIdentity:
