@@ -21,15 +21,24 @@ from babylon.auth.domain.value_objects import (
     MasterPasswordSalt,
     SessionTokenHash,
     UserId,
+    UsernameHash,
     UsernameIndex,
 )
 from babylon.auth.infrastructure.crypto.hmac_authentication_verifier_deriver import (
     HmacAuthenticationVerifierDeriver,
 )
+from babylon.auth.infrastructure.crypto.hmac_username_indexer import HmacUsernameIndexer
 
-# The API under test must use the same pepper, or no factory-built user can log in.
+# The API under test must use the same peppers, or no factory-built user can log in.
 TEST_AUTH_PEPPER = b"p" * 32
+TEST_USERNAME_PEPPER = b"u" * 32
 DEFAULT_AUTHENTICATION_KEY = base64.b64encode(b"K" * 32).decode()
+NEW_AUTHENTICATION_KEY = base64.b64encode(b"N" * 32).decode()
+NEW_SALT = base64.b64encode(b"T" * 32).decode()
+# What the client of the user stored by a fixture sends to be found.
+EXISTING_USER_LOOKUP_VALUE = "ziciPa56GT7tKXHt5xua255MCsQAAjsFQEQFfWcZyUU="
+# For a second user, stored next to one with the default id.
+OTHER_USER_ID = "018e6c4e-5e13-7fa3-aecd-8c4cc87ed166"
 
 _DEFAULT_USER_ID = UUID("018e6c4e-5e13-7fa3-aecd-8c4cc87ed165")
 _DEFAULT_VERSION = AggregateVersion(1)
@@ -62,6 +71,12 @@ def derive_test_verifier(authentication_key: str) -> AuthenticationVerifier:
     """Derive the verifier the API under test stores for an Authentication Key."""
     deriver = HmacAuthenticationVerifierDeriver(pepper=TEST_AUTH_PEPPER)
     return deriver.derive_verifier(AuthenticationKey(authentication_key))
+
+
+def compute_test_username_index(lookup_value: str) -> UsernameIndex:
+    """Compute the index the API under test stores for a lookup value."""
+    indexer = HmacUsernameIndexer(pepper=TEST_USERNAME_PEPPER)
+    return indexer.compute_index(UsernameHash(lookup_value))
 
 
 class AuthenticationVerifierFactory(DataclassFactory[AuthenticationVerifier]):

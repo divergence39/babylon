@@ -22,7 +22,7 @@ by the paused transaction, rather than guessing with a delay.
 
 import asyncio
 import base64
-from collections.abc import AsyncGenerator, Coroutine
+from collections.abc import Coroutine
 from datetime import UTC, datetime, timedelta
 from enum import Enum, auto
 from types import TracebackType
@@ -49,9 +49,7 @@ from babylon.auth.application.rotate_credentials import (
 from babylon.auth.domain.entities import SESSION_IDLE_TIMEOUT, User
 from babylon.auth.domain.exceptions import InvalidCredentialsError
 from babylon.auth.domain.value_objects import (
-    SessionToken,
     UserId,
-    UsernameHash,
     UsernameIndex,
 )
 from babylon.auth.infrastructure.crypto.hmac_authentication_verifier_deriver import (
@@ -65,19 +63,20 @@ from babylon.auth.infrastructure.database.repositories import SqlAlchemyUserRepo
 from babylon.auth.infrastructure.database.uow import SqlAlchemyUnitOfWork
 from babylon.auth.infrastructure.system_clock import SystemClock
 from babylon.shared.domain.exceptions import DomainError
+from tests.fake_clock import FakeClock
 
 from .factories import (
     DEFAULT_AUTHENTICATION_KEY,
+    EXISTING_USER_LOOKUP_VALUE,
+    NEW_AUTHENTICATION_KEY,
+    NEW_SALT,
     TEST_AUTH_PEPPER,
+    TEST_USERNAME_PEPPER,
     SessionFactory,
-    UserFactory,
     derive_test_verifier,
 )
+from .persistence import store_session_with_token, store_sessions
 
-USERNAME_HASH = UsernameHash("MpY6dddb+ipakoYR7mxT69OdERLt+aocCgrztICn9X8=")
-USERNAME_PEPPER = b"u" * 32
-NEW_AUTHENTICATION_KEY = base64.b64encode(b"N" * 32).decode()
-NEW_SALT = base64.b64encode(b"T" * 32).decode()
 # The rotation only uses the user of its session, so the hash need not be stored.
 SESSION_TOKEN_HASH = base64.b64encode(b"H" * 32).decode()
 OTHER_NEW_AUTHENTICATION_KEY = base64.b64encode(b"O" * 32).decode()
@@ -89,39 +88,10 @@ LOCK_POLL_INTERVAL_SECONDS = 0.02
 PAUSE_DEADLINE_SECONDS = 30.0
 
 
-def _username_index_of_user() -> str:
-    return (
-        HmacUsernameIndexer(pepper=USERNAME_PEPPER).compute_index(USERNAME_HASH).value
-    )
-
-
 def _build_unit_of_work(
     session_factory: async_sessionmaker[AsyncSession],
 ) -> SqlAlchemyUnitOfWork:
     return SqlAlchemyUnitOfWork(session_factory=session_factory)
-
-
-@pytest.fixture
-async def committed_user(
-    committing_session_factory: async_sessionmaker[AsyncSession],
-) -> AsyncGenerator[User]:
-    """Provide a stored user that logs in with the default Authentication Key."""
-    user = UserFactory.build(
-        username_index=_username_index_of_user(),
-        authentication_key=DEFAULT_AUTHENTICATION_KEY,
-    )
-    async with _build_unit_of_work(committing_session_factory) as uow:
-        await uow.users.add(user)
-        await uow.commit()
-
-    yield user
-
-    # The user's sessions go with it: the database cascades the deletion.
-    async with committing_session_factory() as db_session:
-        await db_session.execute(
-            text("DELETE FROM users WHERE id = :id"), {"id": user.id.value}
-        )
-        await db_session.commit()
 
 
 class PausePoint(Enum):
@@ -297,23 +267,13 @@ async def _is_any_backend_blocked_by(
         return int(result.scalar_one()) > 0
 
 
-class _FixedClock(IClock):
-    """A clock stopped at one instant, to place requests on either side of a limit."""
-
-    def __init__(self, now: datetime) -> None:
-        self._now = now
-
-    def now(self) -> datetime:
-        return self._now
-
-
 def _authenticate_user(
     unit_of_work: SqlAlchemyUnitOfWork, clock: IClock | None = None
 ) -> AuthenticateUser:
     return AuthenticateUser(
         unit_of_work,
         HmacAuthenticationVerifierDeriver(pepper=TEST_AUTH_PEPPER),
-        HmacUsernameIndexer(pepper=USERNAME_PEPPER),
+        HmacUsernameIndexer(pepper=TEST_USERNAME_PEPPER),
         Sha256SessionTokenService(),
         clock or SystemClock(),
     )
@@ -323,7 +283,7 @@ def _login(
     authentication_key: str = DEFAULT_AUTHENTICATION_KEY,
 ) -> AuthenticateUserCommandDTO:
     return AuthenticateUserCommandDTO(
-        username_hash=USERNAME_HASH.value, authentication_key=authentication_key
+        username_hash=EXISTING_USER_LOOKUP_VALUE, authentication_key=authentication_key
     )
 
 
@@ -380,27 +340,6 @@ async def _stored_verifier_of(
     return stored.authentication_verifier.value
 
 
-async def _store_session_due_for_use_recording(
-    session_factory: async_sessionmaker[AsyncSession], user: User
-) -> SessionToken:
-    """Store a live session whose next use will be recorded, and return its token."""
-    tokens = Sha256SessionTokenService()
-    token = tokens.generate_token()
-    now = datetime.now(UTC)
-    # Last used long enough ago for the use to be recorded, and not yet idle-expired.
-    session = SessionFactory.build(
-        user_id=user.id,
-        token_hash=tokens.hash_token(token),
-        issued_at=now - timedelta(minutes=10),
-        last_used_at=now - timedelta(minutes=5),
-    )
-    async with _build_unit_of_work(session_factory) as uow:
-        await uow.sessions.add(session)
-        await uow.commit()
-    return token
-
-
-@pytest.mark.asyncio
 async def test_a_rotation_waits_for_a_login_in_flight_and_revokes_its_session(
     committing_session_factory: async_sessionmaker[AsyncSession],
     committed_user: User,
@@ -431,7 +370,6 @@ async def test_a_rotation_waits_for_a_login_in_flight_and_revokes_its_session(
     )
 
 
-@pytest.mark.asyncio
 async def test_a_login_waits_for_a_rotation_in_flight_and_then_fails_with_the_old_key(
     committing_session_factory: async_sessionmaker[AsyncSession],
     committed_user: User,
@@ -462,7 +400,6 @@ async def test_a_login_waits_for_a_rotation_in_flight_and_then_fails_with_the_ol
     assert await _count_sessions_of(committing_session_factory, committed_user) == 0
 
 
-@pytest.mark.asyncio
 async def test_two_rotations_reserving_at_once_are_serialized(
     committing_session_factory: async_sessionmaker[AsyncSession],
     committed_user: User,
@@ -503,7 +440,6 @@ async def test_two_rotations_reserving_at_once_are_serialized(
     )
 
 
-@pytest.mark.asyncio
 async def test_a_rotation_during_a_login_cleaning_expired_sessions_does_not_deadlock(
     committing_session_factory: async_sessionmaker[AsyncSession],
     committed_user: User,
@@ -515,13 +451,10 @@ async def test_a_rotation_during_a_login_cleaning_expired_sessions_does_not_dead
     user, each would hold what the other waits for.
     """
     long_ago = datetime.now(UTC) - timedelta(days=1)
-    async with _build_unit_of_work(committing_session_factory) as uow:
-        await uow.sessions.add(
-            SessionFactory.build(
-                user_id=committed_user.id, issued_at=long_ago, last_used_at=long_ago
-            )
-        )
-        await uow.commit()
+    await store_sessions(
+        _build_unit_of_work(committing_session_factory),
+        SessionFactory.build(user_id=committed_user.id, issued_at=long_ago),
+    )
 
     async with Scenario(committing_session_factory) as scenario:
         login_unit_of_work = scenario.pausing_unit_of_work(PausePoint.AFTER_RESERVATION)
@@ -544,14 +477,18 @@ async def test_a_rotation_during_a_login_cleaning_expired_sessions_does_not_dead
     assert await _count_sessions_of(committing_session_factory, committed_user) == 0
 
 
-@pytest.mark.asyncio
 async def test_a_rotation_waits_for_a_request_recording_a_use_and_revokes_its_session(
     committing_session_factory: async_sessionmaker[AsyncSession],
     committed_user: User,
 ) -> None:
     """The rotation waits for the row the request has updated, then deletes it."""
-    token = await _store_session_due_for_use_recording(
-        committing_session_factory, committed_user
+    now = datetime.now(UTC)
+    # Last used long enough ago for the use to be recorded, and not yet idle-expired.
+    token, _ = await store_session_with_token(
+        _build_unit_of_work(committing_session_factory),
+        committed_user,
+        issued_at=now - timedelta(minutes=10),
+        last_used_at=now - timedelta(minutes=5),
     )
 
     async with Scenario(committing_session_factory) as scenario:
@@ -578,7 +515,6 @@ async def test_a_rotation_waits_for_a_request_recording_a_use_and_revokes_its_se
     assert await _count_sessions_of(committing_session_factory, committed_user) == 0
 
 
-@pytest.mark.asyncio
 async def test_a_login_does_not_delete_a_session_whose_use_is_being_recorded(
     committing_session_factory: async_sessionmaker[AsyncSession],
     committed_user: User,
@@ -591,19 +527,14 @@ async def test_a_login_does_not_delete_a_session_whose_use_is_being_recorded(
     session changed, so a session in progress is never lost.
     """
     limit = datetime.now(UTC)
-    tokens = Sha256SessionTokenService()
-    token = tokens.generate_token()
-    stored = SessionFactory.build(
-        user_id=committed_user.id,
-        token_hash=tokens.hash_token(token),
+    token, stored = await store_session_with_token(
+        _build_unit_of_work(committing_session_factory),
+        committed_user,
         issued_at=limit - timedelta(minutes=30),
         last_used_at=limit - SESSION_IDLE_TIMEOUT,
     )
-    async with _build_unit_of_work(committing_session_factory) as uow:
-        await uow.sessions.add(stored)
-        await uow.commit()
-    request_clock = _FixedClock(limit - timedelta(seconds=1))
-    login_clock = _FixedClock(limit + timedelta(seconds=1))
+    request_clock = FakeClock(limit - timedelta(seconds=1))
+    login_clock = FakeClock(limit + timedelta(seconds=1))
     assert not stored.is_expired(request_clock.now())
     assert stored.is_expired(login_clock.now())
 

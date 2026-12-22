@@ -3,12 +3,10 @@
 import base64
 import hashlib
 import types
-from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
 from babylon.auth.application.ports import (
     IAuthenticationVerifierDeriver,
-    IClock,
     IFallbackSaltGenerator,
     ISessionTokenService,
     IUsernameIndexer,
@@ -249,16 +247,3 @@ class FakeSessionTokenService(ISessionTokenService):
     def hash_token(self, token: SessionToken) -> SessionTokenHash:
         digest = hashlib.sha256(b"fake-session-token" + token.value.encode())
         return SessionTokenHash(base64.b64encode(digest.digest()).decode())
-
-
-class FakeClock(IClock):
-    """Returns a fixed instant that tests move forward explicitly."""
-
-    def __init__(self, now: datetime = datetime(2026, 1, 1, 12, 0, tzinfo=UTC)) -> None:
-        self._now = now
-
-    def now(self) -> datetime:
-        return self._now
-
-    def advance(self, delta: timedelta) -> None:
-        self._now += delta

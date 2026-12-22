@@ -10,8 +10,8 @@ from babylon.auth.application.authenticate_session import (
 from babylon.auth.application.get_login_options import GetLoginOptionsQueryDTO
 from babylon.auth.application.register import RegisterUserCommandDTO
 
-USERNAME_HASH = "MpY6dddb+ipakoYR7mxT69OdERLt+aocCgrztICn9X8="
-AUTHENTICATION_KEY = base64.b64encode(bytes(range(32))).decode()
+from .conftest import AUTHENTICATION_KEY, USERNAME_HASH
+
 SESSION_TOKEN = base64.b64encode(bytes(range(32, 64))).decode()
 
 

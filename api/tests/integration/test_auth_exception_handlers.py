@@ -26,28 +26,28 @@ def dummy_app() -> FastAPI:
     register_exception_handlers(app, error_details=AUTH_ERROR_DETAILS)
 
     @app.get("/test/invalid-credentials")
-    def raise_invalid_credentials():
+    def raise_invalid_credentials() -> None:
         raise InvalidCredentialsError()
 
     @app.get("/test/invalid-session")
-    def raise_invalid_session():
+    def raise_invalid_session() -> None:
         raise InvalidSessionError()
 
     @app.get("/test/user-not-found")
-    def raise_user_not_found():
+    def raise_user_not_found() -> None:
         user_id = "nonexistent_user"
         raise UserNotFoundError(user_id=user_id)
 
     @app.get("/test/user-already-exists")
-    def raise_user_already_exists():
+    def raise_user_already_exists() -> None:
         raise UserAlreadyExistsError()
 
     @app.get("/test/user-concurrency")
-    def raise_user_concurrency():
+    def raise_user_concurrency() -> None:
         raise UserConcurrencyError(user_id="contended_user")
 
     @app.get("/test/user-validation")
-    def raise_user_validation():
+    def raise_user_validation() -> None:
         reason = "must be well-formed."
         raise UserValidationError(reason)
 

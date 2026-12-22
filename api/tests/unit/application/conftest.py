@@ -1,28 +1,31 @@
 import base64
 import uuid
-from collections.abc import Callable
+from datetime import timedelta
+from typing import Protocol
 
 import pytest
 
-from babylon.auth.domain.entities import User
+from babylon.auth.domain.entities import Session, User
 from babylon.auth.domain.value_objects import (
     AggregateVersion,
     AuthenticationKey,
     KdfConfiguration,
     MasterPasswordSalt,
+    SessionToken,
     UserId,
     UsernameHash,
 )
+from tests.fake_clock import FakeClock
 
 from .fakes import (
     FakeAuthenticationVerifierDeriver,
-    FakeClock,
     FakeSessionTokenService,
     FakeUnitOfWork,
     FakeUsernameIndexer,
     StubFallbackSaltGenerator,
 )
 
+USERNAME_HASH = "MpY6dddb+ipakoYR7mxT69OdERLt+aocCgrztICn9X8="
 AUTHENTICATION_KEY = base64.b64encode(b"K" * 32).decode()
 OTHER_AUTHENTICATION_KEY = base64.b64encode(b"O" * 32).decode()
 DEFAULT_SALT = base64.b64encode(b"B" * 32).decode()
@@ -70,10 +73,16 @@ def clock() -> FakeClock:
     return FakeClock()
 
 
+class BuildUser(Protocol):
+    def __call__(
+        self, username_hash: str, salt: str = ..., kdf_mem: int = ...
+    ) -> User: ...
+
+
 @pytest.fixture
 def user_factory(
     authentication_key: str, username_indexer: FakeUsernameIndexer
-) -> Callable[[str, str, int], User]:
+) -> BuildUser:
     """Build a user stored under the index of the given lookup value."""
     # A separate deriver, so the one injected in the use case only records the
     # calls made by the use case itself.
@@ -97,3 +106,55 @@ def user_factory(
         )
 
     return _create_user
+
+
+@pytest.fixture
+async def existing_user(uow: FakeUnitOfWork, user_factory: BuildUser) -> User:
+    """Provide a stored user, found under the index of ``USERNAME_HASH``."""
+    user = user_factory(USERNAME_HASH)
+    await uow.users.add(user)
+    return user
+
+
+class StoreSession(Protocol):
+    async def __call__(
+        self,
+        *,
+        user_id: UserId | None = ...,
+        issued_ago: timedelta | None = ...,
+        last_used_ago: timedelta = ...,
+    ) -> tuple[SessionToken, Session]: ...
+
+
+@pytest.fixture
+def store_session(
+    uow: FakeUnitOfWork,
+    session_token_service: FakeSessionTokenService,
+    clock: FakeClock,
+) -> StoreSession:
+    """Store a session issued and last used the given time ago; return its token.
+
+    The token comes from the service injected in the use case: a second one would
+    issue the same tokens again, and a login would overwrite the stored session.
+    """
+
+    async def _store(
+        *,
+        user_id: UserId | None = None,
+        issued_ago: timedelta | None = None,
+        last_used_ago: timedelta = timedelta(0),
+    ) -> tuple[SessionToken, Session]:
+        # A session is never last used before it was issued.
+        if issued_ago is None:
+            issued_ago = last_used_ago + timedelta(minutes=5)
+        token = session_token_service.generate_token()
+        session = Session(
+            token_hash=session_token_service.hash_token(token),
+            user_id=user_id or UserId(uuid.uuid7()),
+            issued_at=clock.now() - issued_ago,
+            last_used_at=clock.now() - last_used_ago,
+        )
+        await uow.sessions.add(session)
+        return token, session
+
+    return _store

@@ -15,25 +15,29 @@ from sqlalchemy.ext.asyncio import (
 )
 from testcontainers.postgres import PostgresContainer
 
+from babylon.auth.domain.entities import User
 from babylon.auth.domain.value_objects import UserId
 from babylon.auth.infrastructure.database.uow import SqlAlchemyUnitOfWork
 
-from .factories import UserFactory
+from .factories import (
+    DEFAULT_AUTHENTICATION_KEY,
+    EXISTING_USER_LOOKUP_VALUE,
+    UserFactory,
+    compute_test_username_index,
+)
+from .persistence import store_user
 
 _TEST_DB_USER = os.getenv("TEST_DB_USER", "zk_admin")
 _TEST_DB_PASSWORD = os.getenv("TEST_DB_PASSWORD", "local_development_password")
 _TEST_DB_NAME = os.getenv("TEST_DB_NAME", "zk_vault_test")
 LOCK_TIMEOUT_MILLISECONDS = "5000"
 ALEMBIC_INI_PATH = Path(__file__).resolve().parents[2] / "alembic.ini"
-MIGRATIONS_PATH = Path(__file__).resolve().parents[2] / "migrations"
 
 
 @pytest.fixture(scope="session")
 def alembic_config() -> Config:
     """Provide a preconfigured Alembic Config for test migrations."""
-    config = Config(str(ALEMBIC_INI_PATH))
-    config.set_main_option("script_location", str(MIGRATIONS_PATH))
-    return config
+    return Config(str(ALEMBIC_INI_PATH))
 
 
 @pytest.fixture(scope="session")
@@ -62,7 +66,6 @@ def apply_migrations(
     alembic_config.set_main_option("sqlalchemy.url", test_database_url)
 
     command.upgrade(alembic_config, "head")
-    return
 
 
 @pytest.fixture(scope="session")
@@ -102,10 +105,37 @@ def committing_session_factory(
     """Provide sessions on their own connections, whose commits are real.
 
     Needed by tests that run transactions concurrently, which the fixtures bound
-    to one rolled-back connection cannot do. What such a test commits must be
-    removed by the test itself.
+    to one rolled-back connection cannot do. ``committed_user`` removes the user
+    it provides; anything else such a test commits must be removed by the test.
     """
     return async_sessionmaker(bind=committing_engine, expire_on_commit=False)
+
+
+@pytest.fixture
+async def committed_user(
+    committing_session_factory: async_sessionmaker[AsyncSession],
+) -> AsyncGenerator[User]:
+    """Provide a user committed for real, and remove it once the test is over.
+
+    The user logs in with EXISTING_USER_LOOKUP_VALUE and the default
+    Authentication Key.
+    """
+    user = UserFactory.build(
+        username_index=compute_test_username_index(EXISTING_USER_LOOKUP_VALUE),
+        authentication_key=DEFAULT_AUTHENTICATION_KEY,
+    )
+    await store_user(
+        SqlAlchemyUnitOfWork(session_factory=committing_session_factory), user
+    )
+
+    yield user
+
+    # The user's sessions go with it: the database cascades the deletion.
+    async with committing_session_factory() as db_session:
+        await db_session.execute(
+            text("DELETE FROM users WHERE id = :id"), {"id": user.id.value}
+        )
+        await db_session.commit()
 
 
 @pytest.fixture
@@ -226,9 +256,3 @@ def corrupt_stored_sessions(
             await session.commit()
 
     return _corrupt
-
-
-@pytest.fixture
-def user_factory() -> type[UserFactory]:
-    """Expose the UserFactory for integration tests."""
-    return UserFactory

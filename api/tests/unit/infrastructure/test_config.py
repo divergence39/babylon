@@ -4,33 +4,24 @@ import pytest
 from pydantic import SecretStr, ValidationError
 
 from babylon.shared.infrastructure.config import _INDEPENDENT_SECRETS, Settings
+from tests.settings_environment import (
+    AUTH_PEPPER,
+    DATABASE_CREDENTIAL,
+    DATABASE_URL,
+    FALLBACK_SALT_KEY,
+    USERNAME_PEPPER,
+    set_settings_environment,
+)
 
-DATABASE_CREDENTIAL = "db-credential"
-DATABASE_URL = f"postgresql+asyncpg://user:{DATABASE_CREDENTIAL}@localhost/dbname"
-VALID_KEY = "valid-key-" + "x" * 30
-VALID_AUTH_PEPPER = "valid-pepper-" + "p" * 30
-VALID_USERNAME_PEPPER = "valid-pepper-" + "u" * 30
 TOO_SHORT_KEY = "short-secret-key"
 
 
 @pytest.fixture(autouse=True)
-def isolated_environment(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Keep the developer's environment from influencing the settings."""
-    monkeypatch.setenv("DATABASE_URL", DATABASE_URL)
-    monkeypatch.delenv("FALLBACK_SALT_KEY", raising=False)
-    monkeypatch.delenv("AUTH_PEPPER", raising=False)
-    monkeypatch.delenv("USERNAME_PEPPER", raising=False)
+def valid_environment(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Start every test from valid settings, isolated from the developer's own."""
+    set_settings_environment(monkeypatch)
 
 
-@pytest.fixture
-def valid_secrets(monkeypatch: pytest.MonkeyPatch) -> None:
-    """Provide every required secret with a valid, distinct value."""
-    monkeypatch.setenv("FALLBACK_SALT_KEY", VALID_KEY)
-    monkeypatch.setenv("AUTH_PEPPER", VALID_AUTH_PEPPER)
-    monkeypatch.setenv("USERNAME_PEPPER", VALID_USERNAME_PEPPER)
-
-
-@pytest.mark.usefixtures("valid_secrets")
 class TestDatabaseUrl:
     def test_database_url_is_read_from_the_environment(self) -> None:
         settings = Settings(_env_file=None)
@@ -86,7 +77,6 @@ class TestDatabaseUrl:
         ]
 
 
-@pytest.mark.usefixtures("valid_secrets")
 class TestFallbackSaltKey:
     def test_missing_key_is_rejected(self, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.delenv("FALLBACK_SALT_KEY")
@@ -107,11 +97,10 @@ class TestFallbackSaltKey:
     def test_valid_key_is_not_exposed_by_repr(self) -> None:
         settings = Settings(_env_file=None)
 
-        assert VALID_KEY not in repr(settings)
-        assert settings.fallback_salt_key.get_secret_value() == VALID_KEY
+        assert FALLBACK_SALT_KEY not in repr(settings)
+        assert settings.fallback_salt_key.get_secret_value() == FALLBACK_SALT_KEY
 
 
-@pytest.mark.usefixtures("valid_secrets")
 class TestAuthPepper:
     def test_missing_pepper_is_rejected(self, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.delenv("AUTH_PEPPER")
@@ -136,11 +125,10 @@ class TestAuthPepper:
     def test_valid_pepper_is_not_exposed_by_repr(self) -> None:
         settings = Settings(_env_file=None)
 
-        assert VALID_AUTH_PEPPER not in repr(settings)
-        assert settings.auth_pepper.get_secret_value() == VALID_AUTH_PEPPER
+        assert AUTH_PEPPER not in repr(settings)
+        assert settings.auth_pepper.get_secret_value() == AUTH_PEPPER
 
 
-@pytest.mark.usefixtures("valid_secrets")
 class TestUsernamePepper:
     def test_missing_pepper_is_rejected(self, monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.delenv("USERNAME_PEPPER")
@@ -165,11 +153,10 @@ class TestUsernamePepper:
     def test_valid_pepper_is_not_exposed_by_repr(self) -> None:
         settings = Settings(_env_file=None)
 
-        assert VALID_USERNAME_PEPPER not in repr(settings)
-        assert settings.username_pepper.get_secret_value() == VALID_USERNAME_PEPPER
+        assert USERNAME_PEPPER not in repr(settings)
+        assert settings.username_pepper.get_secret_value() == USERNAME_PEPPER
 
 
-@pytest.mark.usefixtures("valid_secrets")
 class TestSecretIndependence:
     """Server secrets must be independent: a reused value is rejected."""
 
@@ -188,23 +175,23 @@ class TestSecretIndependence:
     def test_a_reused_secret_is_rejected_naming_the_variables_but_not_the_value(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        monkeypatch.setenv("AUTH_PEPPER", VALID_KEY)
+        monkeypatch.setenv("AUTH_PEPPER", FALLBACK_SALT_KEY)
 
         with pytest.raises(ValidationError) as error_info:
             Settings(_env_file=None)
 
         message = str(error_info.value)
         assert "AUTH_PEPPER must differ from FALLBACK_SALT_KEY." in message
-        assert VALID_KEY not in message
+        assert FALLBACK_SALT_KEY not in message
 
     def test_a_reused_username_pepper_is_rejected_naming_the_variables(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
-        monkeypatch.setenv("USERNAME_PEPPER", VALID_AUTH_PEPPER)
+        monkeypatch.setenv("USERNAME_PEPPER", AUTH_PEPPER)
 
         with pytest.raises(ValidationError) as error_info:
             Settings(_env_file=None)
 
         message = str(error_info.value)
         assert "USERNAME_PEPPER must differ from AUTH_PEPPER." in message
-        assert VALID_AUTH_PEPPER not in message
+        assert AUTH_PEPPER not in message

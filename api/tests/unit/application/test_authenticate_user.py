@@ -1,6 +1,4 @@
-import base64
-import hashlib
-from datetime import datetime, timedelta
+from datetime import timedelta
 
 import pytest
 
@@ -9,7 +7,7 @@ from babylon.auth.application.authenticate import (
     AuthenticateUserCommandDTO,
     AuthenticateUserResponseDTO,
 )
-from babylon.auth.domain.entities import SESSION_IDLE_TIMEOUT, Session
+from babylon.auth.domain.entities import SESSION_IDLE_TIMEOUT, User
 from babylon.auth.domain.exceptions import (
     AuthenticationKeyValidationError,
     InvalidCredentialsError,
@@ -18,39 +16,29 @@ from babylon.auth.domain.exceptions import (
 from babylon.auth.domain.value_objects import (
     AuthenticationKey,
     SessionToken,
-    SessionTokenHash,
-    UserId,
     UsernameHash,
 )
+from tests.fake_clock import FakeClock
 
-from .fakes import FakeUnitOfWork
+from .conftest import USERNAME_HASH, StoreSession
+from .fakes import (
+    FakeAuthenticationVerifierDeriver,
+    FakeSessionTokenService,
+    FakeUnitOfWork,
+    FakeUsernameIndexer,
+)
 
-EXISTING_USERNAME_HASH = "MpY6dddb+ipakoYR7mxT69OdERLt+aocCgrztICn9X8="
 UNKNOWN_USERNAME_HASH = "ziciPa56GT7tKXHt5xua255MCsQAAjsFQEQFfWcZyUU="
 
 
 @pytest.fixture
-async def existing_user(uow, user_factory):
-    user = user_factory(EXISTING_USERNAME_HASH)
-    await uow.users.add(user)
-    return user
-
-
-async def _store_session(
+def use_case(
     uow: FakeUnitOfWork,
-    label: str,
-    user_id: UserId,
-    issued_at: datetime,
-    last_used_at: datetime,
-) -> SessionTokenHash:
-    digest = hashlib.sha256(label.encode()).digest()
-    token_hash = SessionTokenHash(base64.b64encode(digest).decode())
-    await uow.sessions.add(Session(token_hash, user_id, issued_at, last_used_at))
-    return token_hash
-
-
-@pytest.fixture
-def use_case(uow, verifier_deriver, username_indexer, session_token_service, clock):
+    verifier_deriver: FakeAuthenticationVerifierDeriver,
+    username_indexer: FakeUsernameIndexer,
+    session_token_service: FakeSessionTokenService,
+    clock: FakeClock,
+) -> AuthenticateUser:
     return AuthenticateUser(
         uow, verifier_deriver, username_indexer, session_token_service, clock
     )
@@ -60,34 +48,34 @@ class TestAuthenticateUser:
     @pytest.mark.usefixtures("existing_user")
     async def test_the_users_authentication_key_authenticates_them(
         self,
-        use_case,
-        uow,
-        username_indexer,
-        session_token_service,
-        authentication_key,
-    ):
+        use_case: AuthenticateUser,
+        uow: FakeUnitOfWork,
+        username_indexer: FakeUsernameIndexer,
+        session_token_service: FakeSessionTokenService,
+        authentication_key: str,
+    ) -> None:
         dto = AuthenticateUserCommandDTO(
-            username_hash=EXISTING_USERNAME_HASH, authentication_key=authentication_key
+            username_hash=USERNAME_HASH, authentication_key=authentication_key
         )
 
         response = await use_case(dto)
 
         assert isinstance(response, AuthenticateUserResponseDTO)
         assert response.session_token == session_token_service.issued[0].value
-        assert username_indexer.calls == [UsernameHash(EXISTING_USERNAME_HASH)]
+        assert username_indexer.calls == [UsernameHash(USERNAME_HASH)]
         assert uow.committed
 
     async def test_authenticating_opens_a_session_for_the_user(
         self,
-        use_case,
-        uow,
-        clock,
-        session_token_service,
-        existing_user,
-        authentication_key,
-    ):
+        use_case: AuthenticateUser,
+        uow: FakeUnitOfWork,
+        clock: FakeClock,
+        session_token_service: FakeSessionTokenService,
+        existing_user: User,
+        authentication_key: str,
+    ) -> None:
         dto = AuthenticateUserCommandDTO(
-            username_hash=EXISTING_USERNAME_HASH, authentication_key=authentication_key
+            username_hash=USERNAME_HASH, authentication_key=authentication_key
         )
 
         await use_case(dto)
@@ -103,14 +91,14 @@ class TestAuthenticateUser:
 
     async def test_a_second_login_keeps_the_session_of_the_first(
         self,
-        use_case,
-        uow,
-        session_token_service,
-        existing_user,
-        authentication_key,
-    ):
+        use_case: AuthenticateUser,
+        uow: FakeUnitOfWork,
+        session_token_service: FakeSessionTokenService,
+        existing_user: User,
+        authentication_key: str,
+    ) -> None:
         dto = AuthenticateUserCommandDTO(
-            username_hash=EXISTING_USERNAME_HASH, authentication_key=authentication_key
+            username_hash=USERNAME_HASH, authentication_key=authentication_key
         )
 
         first = await use_case(dto)
@@ -124,12 +112,12 @@ class TestAuthenticateUser:
 
     async def test_an_unknown_user_is_rejected_after_deriving_the_verifier(
         self,
-        use_case,
-        uow,
-        verifier_deriver,
-        username_indexer,
-        authentication_key,
-    ):
+        use_case: AuthenticateUser,
+        uow: FakeUnitOfWork,
+        verifier_deriver: FakeAuthenticationVerifierDeriver,
+        username_indexer: FakeUsernameIndexer,
+        authentication_key: str,
+    ) -> None:
         # Skipping the derivation for unknown users would make their
         # rejection measurably faster than a wrong key for a real user.
         dto = AuthenticateUserCommandDTO(
@@ -145,10 +133,14 @@ class TestAuthenticateUser:
         assert uow.rolled_back
 
     async def test_a_wrong_key_is_rejected_without_opening_a_session(
-        self, use_case, uow, existing_user, other_authentication_key
-    ):
+        self,
+        use_case: AuthenticateUser,
+        uow: FakeUnitOfWork,
+        existing_user: User,
+        other_authentication_key: str,
+    ) -> None:
         dto = AuthenticateUserCommandDTO(
-            username_hash=EXISTING_USERNAME_HASH,
+            username_hash=USERNAME_HASH,
             authentication_key=other_authentication_key,
         )
 
@@ -160,11 +152,11 @@ class TestAuthenticateUser:
         assert uow.rolled_back
 
     async def test_the_stored_verifier_replayed_as_a_key_is_rejected(
-        self, use_case, existing_user
-    ):
+        self, use_case: AuthenticateUser, existing_user: User
+    ) -> None:
         """Issue #32: what the database holds is not enough to authenticate."""
         dto = AuthenticateUserCommandDTO(
-            username_hash=EXISTING_USERNAME_HASH,
+            username_hash=USERNAME_HASH,
             authentication_key=existing_user.authentication_verifier.value,
         )
 
@@ -172,12 +164,10 @@ class TestAuthenticateUser:
             await use_case(dto)
 
     @pytest.mark.usefixtures("existing_user")
-    @pytest.mark.parametrize(
-        "username_hash", [EXISTING_USERNAME_HASH, UNKNOWN_USERNAME_HASH]
-    )
+    @pytest.mark.parametrize("username_hash", [USERNAME_HASH, UNKNOWN_USERNAME_HASH])
     async def test_a_malformed_key_is_rejected_before_looking_up_the_user(
-        self, use_case, uow, username_hash
-    ):
+        self, use_case: AuthenticateUser, uow: FakeUnitOfWork, username_hash: str
+    ) -> None:
         # A validation error raised after the lookup would reveal who exists.
         dto = AuthenticateUserCommandDTO(
             username_hash=username_hash,
@@ -190,8 +180,12 @@ class TestAuthenticateUser:
         assert not uow.rolled_back
 
     async def test_a_malformed_username_hash_is_rejected_before_computing_the_index(
-        self, use_case, uow, username_indexer, authentication_key
-    ):
+        self,
+        use_case: AuthenticateUser,
+        uow: FakeUnitOfWork,
+        username_indexer: FakeUsernameIndexer,
+        authentication_key: str,
+    ) -> None:
         dto = AuthenticateUserCommandDTO(
             username_hash="a", authentication_key=authentication_key
         )
@@ -205,47 +199,45 @@ class TestAuthenticateUser:
 
 class TestExpiredSessionCleanup:
     @pytest.fixture
-    def dto(self, authentication_key):
+    def dto(self, authentication_key: str) -> AuthenticateUserCommandDTO:
         return AuthenticateUserCommandDTO(
-            username_hash=EXISTING_USERNAME_HASH, authentication_key=authentication_key
+            username_hash=USERNAME_HASH, authentication_key=authentication_key
         )
 
     async def test_a_login_deletes_the_users_idle_expired_sessions(
-        self, use_case, uow, clock, existing_user, dto
-    ):
-        now = clock.now()
-        idle = await _store_session(
-            uow,
-            "idle",
-            existing_user.id,
-            issued_at=now - SESSION_IDLE_TIMEOUT,
-            last_used_at=now - SESSION_IDLE_TIMEOUT,
+        self,
+        use_case: AuthenticateUser,
+        uow: FakeUnitOfWork,
+        store_session: StoreSession,
+        existing_user: User,
+        dto: AuthenticateUserCommandDTO,
+    ) -> None:
+        _, idle = await store_session(
+            user_id=existing_user.id, last_used_ago=SESSION_IDLE_TIMEOUT
         )
 
         await use_case(dto)
 
-        assert await uow.sessions.find_by_token_hash(idle) is None
+        assert await uow.sessions.find_by_token_hash(idle.token_hash) is None
 
     async def test_a_login_keeps_the_users_unexpired_sessions(
-        self, use_case, uow, clock, existing_user, dto
-    ):
-        now = clock.now()
+        self,
+        use_case: AuthenticateUser,
+        uow: FakeUnitOfWork,
+        store_session: StoreSession,
+        existing_user: User,
+        dto: AuthenticateUserCommandDTO,
+    ) -> None:
         # An expired session alongside makes the cleanup actually run.
-        await _store_session(
-            uow,
-            "idle",
-            existing_user.id,
-            issued_at=now - SESSION_IDLE_TIMEOUT,
-            last_used_at=now - SESSION_IDLE_TIMEOUT,
+        await store_session(
+            user_id=existing_user.id, last_used_ago=SESSION_IDLE_TIMEOUT
         )
-        unexpired = await _store_session(
-            uow,
-            "unexpired",
-            existing_user.id,
-            issued_at=now - timedelta(hours=1),
-            last_used_at=now - timedelta(minutes=1),
+        _, unexpired = await store_session(
+            user_id=existing_user.id,
+            issued_ago=timedelta(hours=1),
+            last_used_ago=timedelta(minutes=1),
         )
 
         await use_case(dto)
 
-        assert await uow.sessions.find_by_token_hash(unexpired) is not None
+        assert await uow.sessions.find_by_token_hash(unexpired.token_hash) is not None

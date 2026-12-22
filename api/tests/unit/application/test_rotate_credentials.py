@@ -10,16 +10,16 @@ from babylon.auth.application.rotate_credentials import (
     RotateCredentials,
     RotateCredentialsCommandDTO,
 )
-from babylon.auth.domain.entities import Session
+from babylon.auth.domain.entities import Session, User
 from babylon.auth.domain.exceptions import (
     AuthenticationKeyValidationError,
     InvalidCredentialsError,
 )
 from babylon.auth.domain.value_objects import AuthenticationKey, UserId
 
-from .fakes import FakeUnitOfWork
+from .conftest import StoreSession
+from .fakes import FakeAuthenticationVerifierDeriver, FakeUnitOfWork
 
-USERNAME_HASH = "MpY6dddb+ipakoYR7mxT69OdERLt+aocCgrztICn9X8="
 NEW_AUTHENTICATION_KEY = base64.b64encode(b"N" * 32).decode()
 NEW_SALT = base64.b64encode(b"T" * 32).decode()
 SESSION_TOKEN_HASH = base64.b64encode(b"H" * 32).decode()
@@ -46,29 +46,10 @@ def _command(
 
 
 @pytest.fixture
-async def existing_user(uow, user_factory):
-    user = user_factory(USERNAME_HASH)
-    await uow.users.add(user)
-    return user
-
-
-@pytest.fixture
-def open_session(uow, clock, session_token_service):
-    """Store a session of the given user and return it."""
-
-    async def _open(user_id: UserId) -> Session:
-        session = Session(
-            token_hash=session_token_service.hash_token(
-                session_token_service.generate_token()
-            ),
-            user_id=user_id,
-            issued_at=clock.now(),
-            last_used_at=clock.now(),
-        )
-        await uow.sessions.add(session)
-        return session
-
-    return _open
+def use_case(
+    uow: FakeUnitOfWork, verifier_deriver: FakeAuthenticationVerifierDeriver
+) -> RotateCredentials:
+    return RotateCredentials(uow, verifier_deriver)
 
 
 async def _is_stored(uow: FakeUnitOfWork, session: Session) -> bool:
@@ -77,16 +58,20 @@ async def _is_stored(uow: FakeUnitOfWork, session: Session) -> bool:
 
 class TestRotateCredentials:
     async def test_rotation_stores_the_new_credentials(
-        self, uow, verifier_deriver, existing_user, authentication_key
-    ):
-        use_case = RotateCredentials(uow, verifier_deriver)
-
+        self,
+        use_case: RotateCredentials,
+        uow: FakeUnitOfWork,
+        verifier_deriver: FakeAuthenticationVerifierDeriver,
+        existing_user: User,
+        authentication_key: str,
+    ) -> None:
         await use_case(
             _session_of(existing_user.id.value), _command(authentication_key)
         )
 
         assert uow.committed
         user = await uow.users.find_by_id(existing_user.id)
+        assert user is not None
         assert user.salt.value == NEW_SALT
         assert user.authentication_verifier == verifier_deriver.derive_verifier(
             AuthenticationKey(NEW_AUTHENTICATION_KEY)
@@ -99,11 +84,14 @@ class TestRotateCredentials:
         assert user.username_index == existing_user.username_index
 
     async def test_a_rotated_user_can_rotate_again(
-        self, uow, verifier_deriver, existing_user, authentication_key
-    ):
+        self,
+        use_case: RotateCredentials,
+        uow: FakeUnitOfWork,
+        existing_user: User,
+        authentication_key: str,
+    ) -> None:
         # Reloading a saved user is not a conflict: the stored version is the
         # one the reloaded user was built with.
-        use_case = RotateCredentials(uow, verifier_deriver)
         await use_case(
             _session_of(existing_user.id.value), _command(authentication_key)
         )
@@ -113,23 +101,24 @@ class TestRotateCredentials:
         )
 
         user = await uow.users.find_by_id(existing_user.id)
+        assert user is not None
         assert user.version.value == existing_user.version.value + 2
 
     async def test_an_unknown_user_is_rejected(
-        self, uow, verifier_deriver, authentication_key
-    ):
-        use_case = RotateCredentials(uow, verifier_deriver)
-
+        self, use_case: RotateCredentials, uow: FakeUnitOfWork, authentication_key: str
+    ) -> None:
         with pytest.raises(UserNotFoundError):
             await use_case(_session_of(uuid.uuid7()), _command(authentication_key))
 
         assert not uow.committed
 
     async def test_a_wrong_current_key_is_rejected(
-        self, uow, verifier_deriver, existing_user, other_authentication_key
-    ):
-        use_case = RotateCredentials(uow, verifier_deriver)
-
+        self,
+        use_case: RotateCredentials,
+        uow: FakeUnitOfWork,
+        existing_user: User,
+        other_authentication_key: str,
+    ) -> None:
         with pytest.raises(InvalidCredentialsError):
             await use_case(
                 _session_of(existing_user.id.value), _command(other_authentication_key)
@@ -139,10 +128,9 @@ class TestRotateCredentials:
         assert uow.rolled_back
 
     async def test_the_stored_verifier_replayed_as_current_key_is_rejected(
-        self, uow, verifier_deriver, existing_user
-    ):
+        self, use_case: RotateCredentials, uow: FakeUnitOfWork, existing_user: User
+    ) -> None:
         """Issue #32: a database dump must not allow taking over the account."""
-        use_case = RotateCredentials(uow, verifier_deriver)
         stored_verifier = existing_user.authentication_verifier.value
 
         with pytest.raises(InvalidCredentialsError):
@@ -156,10 +144,14 @@ class TestRotateCredentials:
         "key_field", ["current_authentication_key", "new_authentication_key"]
     )
     async def test_a_malformed_key_is_rejected_before_looking_up_the_user(
-        self, uow, verifier_deriver, existing_user, authentication_key, key_field
-    ):
+        self,
+        use_case: RotateCredentials,
+        uow: FakeUnitOfWork,
+        existing_user: User,
+        authentication_key: str,
+        key_field: str,
+    ) -> None:
         # A validation error raised after the lookup would reveal who exists.
-        use_case = RotateCredentials(uow, verifier_deriver)
         keys = {
             "current_authentication_key": authentication_key,
             key_field: "$argon2id$v=19$m=65536,t=3,p=4$c29tZXNhbHQ$YQ",
@@ -176,26 +168,32 @@ class TestSessionRevocation:
     """Specification section 7: rotating credentials revokes every session."""
 
     async def test_every_session_of_the_user_is_revoked(
-        self, uow, verifier_deriver, existing_user, authentication_key, open_session
-    ):
-        sessions = [
-            await open_session(existing_user.id),
-            await open_session(existing_user.id),
-        ]
-        use_case = RotateCredentials(uow, verifier_deriver)
+        self,
+        use_case: RotateCredentials,
+        uow: FakeUnitOfWork,
+        existing_user: User,
+        authentication_key: str,
+        store_session: StoreSession,
+    ) -> None:
+        _, first = await store_session(user_id=existing_user.id)
+        _, second = await store_session(user_id=existing_user.id)
 
         await use_case(
             _session_of(existing_user.id.value), _command(authentication_key)
         )
 
-        for session in sessions:
-            assert not await _is_stored(uow, session)
+        assert not await _is_stored(uow, first)
+        assert not await _is_stored(uow, second)
 
     async def test_the_sessions_of_other_users_are_kept(
-        self, uow, verifier_deriver, existing_user, authentication_key, open_session
-    ):
-        other_session = await open_session(UserId(uuid.uuid7()))
-        use_case = RotateCredentials(uow, verifier_deriver)
+        self,
+        use_case: RotateCredentials,
+        uow: FakeUnitOfWork,
+        existing_user: User,
+        authentication_key: str,
+        store_session: StoreSession,
+    ) -> None:
+        _, other_session = await store_session(user_id=UserId(uuid.uuid7()))
 
         await use_case(
             _session_of(existing_user.id.value), _command(authentication_key)
@@ -205,14 +203,13 @@ class TestSessionRevocation:
 
     async def test_a_wrong_current_key_revokes_no_session(
         self,
-        uow,
-        verifier_deriver,
-        existing_user,
-        other_authentication_key,
-        open_session,
-    ):
-        session = await open_session(existing_user.id)
-        use_case = RotateCredentials(uow, verifier_deriver)
+        use_case: RotateCredentials,
+        uow: FakeUnitOfWork,
+        existing_user: User,
+        other_authentication_key: str,
+        store_session: StoreSession,
+    ) -> None:
+        _, session = await store_session(user_id=existing_user.id)
 
         with pytest.raises(InvalidCredentialsError):
             await use_case(

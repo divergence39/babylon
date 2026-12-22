@@ -24,10 +24,12 @@ from babylon.auth.presentation.dependencies import (
     get_username_indexer,
 )
 from babylon.shared.infrastructure.config import Settings
+from tests.settings_environment import (
+    AUTH_PEPPER,
+    USERNAME_PEPPER,
+    set_settings_environment,
+)
 
-AUTH_PEPPER = "auth-pepper-" + "p" * 30
-USERNAME_PEPPER = "username-pepper-" + "u" * 30
-FALLBACK_SALT_KEY = "fallback-salt-key-" + "k" * 30
 KEY_BYTES = bytes(range(32))
 _STORED_HASH = base64.b64encode(bytes(range(32, 64))).decode()
 
@@ -41,10 +43,7 @@ def _request_with(settings: Settings) -> Request:
 @pytest.fixture
 def settings(monkeypatch: pytest.MonkeyPatch) -> Settings:
     """Settings whose secrets all differ: wiring the wrong one changes the output."""
-    monkeypatch.setenv("DATABASE_URL", "postgresql+asyncpg://u:p@localhost/db")
-    monkeypatch.setenv("FALLBACK_SALT_KEY", FALLBACK_SALT_KEY)
-    monkeypatch.setenv("AUTH_PEPPER", AUTH_PEPPER)
-    monkeypatch.setenv("USERNAME_PEPPER", USERNAME_PEPPER)
+    set_settings_environment(monkeypatch)
     return Settings(_env_file=None)
 
 
