@@ -62,7 +62,7 @@ def apply_migrations(
     alembic_config: Config,
     test_database_url: str,
 ) -> None:
-    """Apply and rollback migrations for the test database."""
+    """Bring the test database to the latest migration."""
     alembic_config.set_main_option("sqlalchemy.url", test_database_url)
 
     command.upgrade(alembic_config, "head")
