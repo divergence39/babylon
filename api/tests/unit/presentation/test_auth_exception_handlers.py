@@ -121,6 +121,12 @@ class TestAuthExceptionHandlers:
         assert response.status_code == HTTPStatus.UNAUTHORIZED
         assert response.headers["WWW-Authenticate"] == "Bearer"
 
+    async def test_a_user_not_found_error_does_not_reveal_the_user_id(self) -> None:
+        response = await _response_to(UserNotFoundError(user_id="nonexistent_user"))
+
+        assert response.status_code == HTTPStatus.NOT_FOUND
+        assert "nonexistent_user" not in response.text
+
     async def test_a_concurrency_error_does_not_reveal_the_user_id(self) -> None:
         response = await _response_to(UserConcurrencyError(user_id="contended_user"))
 
