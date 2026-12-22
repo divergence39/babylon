@@ -341,7 +341,11 @@ class TestAuthenticationKeyConfidentiality:
     ) -> None:
         with caplog.at_level(logging.DEBUG):
             registration = await client.post("/users", json=valid_register_payload())
-            rejected_login = await post_login(
+            conflict = await client.post("/users", json=valid_register_payload())
+            unknown_user = await post_login(
+                client, UNKNOWN_USERNAME_HASH, OTHER_AUTHENTICATION_KEY
+            )
+            wrong_key = await post_login(
                 client, NEW_USERNAME_HASH, OTHER_AUTHENTICATION_KEY
             )
             login = await post_login(
@@ -353,9 +357,19 @@ class TestAuthenticationKeyConfidentiality:
             )
             rotation = await put_rotation(client, headers)
 
-        responses = [registration, rejected_login, login, rejected_rotation, rotation]
+        responses = [
+            registration,
+            conflict,
+            unknown_user,
+            wrong_key,
+            login,
+            rejected_rotation,
+            rotation,
+        ]
         assert [response.status_code for response in responses] == [
             HTTPStatus.CREATED,
+            HTTPStatus.CONFLICT,
+            HTTPStatus.UNAUTHORIZED,
             HTTPStatus.UNAUTHORIZED,
             HTTPStatus.OK,
             HTTPStatus.UNAUTHORIZED,

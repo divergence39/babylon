@@ -1,4 +1,5 @@
 import base64
+import logging
 from datetime import UTC, datetime, timedelta
 from http import HTTPStatus
 from typing import Any
@@ -374,6 +375,7 @@ class TestConcurrentModification:
         session_factory: async_sessionmaker[AsyncSession],
         authenticated_user: AuthenticatedUser,
         monkeypatch: pytest.MonkeyPatch,
+        caplog: pytest.LogCaptureFixture,
     ) -> None:
         """Covers the defensive mapping, for a future writer that does not reserve.
 
@@ -399,8 +401,11 @@ class TestConcurrentModification:
             SqlAlchemyUserRepository, "find_by_id_for_update", find_then_lose_the_race
         )
 
-        response = await put_rotation(client, authenticated_user.headers)
+        with caplog.at_level(logging.DEBUG):
+            response = await put_rotation(client, authenticated_user.headers)
 
         assert response.status_code == HTTPStatus.CONFLICT
         assert response.json()["code"] == "USER_CONCURRENT_MODIFICATION"
         assert str(existing_user.id.value) not in response.text
+        for key in (DEFAULT_AUTHENTICATION_KEY, NEW_AUTHENTICATION_KEY):
+            assert key not in caplog.text
