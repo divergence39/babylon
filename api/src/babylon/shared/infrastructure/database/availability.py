@@ -20,7 +20,8 @@ OPERATION_LIMIT_SECONDS: float = 5
 CLOSE_LIMIT_SECONDS: float = 1
 # How long after the operation and close limits the cleanup of an interrupted
 # operation is interrupted in its turn. Without a margin the interruption could hit
-# SQLAlchemy while it discards the connection, which would never go back to the pool.
+# SQLAlchemy while it discards the connection, whose place in the pool would then
+# stay taken until the garbage collector runs.
 BACKSTOP_MARGIN_SECONDS: float = 1
 
 
@@ -67,7 +68,8 @@ async def bounded_database_operation() -> AsyncGenerator[None]:
         - ``asyncpg.InternalClientError``, unwrapped: an operation fell between
           the server's last message and the closing of the socket. It can also
           be a defect of the driver: the 503 log still names the type.
-        - SQLAlchemy's ``TimeoutError``: the connection pool is exhausted.
+        - SQLAlchemy's ``TimeoutError``: the connection pool is exhausted, and its
+          own timeout is shorter than the limit of the operation.
         - ``DBAPIError`` with ``connection_invalidated``, or caused by an
           ``asyncpg.PostgresConnectionError``: an open connection was lost.
           SQLAlchemy does not flag the loss while it initialises its dialect.
