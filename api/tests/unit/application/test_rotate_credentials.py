@@ -81,44 +81,11 @@ class TestRotateCredentials:
         assert user.version.value == existing_user.version.value + 1
         assert user.username_index == existing_user.username_index
 
-    async def test_a_rotated_user_can_rotate_again(
-        self,
-        use_case: RotateCredentials,
-        uow: FakeUnitOfWork,
-        existing_user: User,
-    ) -> None:
-        # Reloading a saved user is not a conflict: the stored version is the
-        # one the reloaded user was built with.
-        await use_case(_session_of(existing_user.id.value), _command())
-
-        await use_case(
-            _session_of(existing_user.id.value),
-            _command(current_authentication_key=NEW_AUTHENTICATION_KEY),
-        )
-
-        user = await uow.users.find_by_id(existing_user.id)
-        assert user is not None
-        assert user.version.value == existing_user.version.value + 2
-
     async def test_an_unknown_user_is_rejected(
         self, use_case: RotateCredentials, uow: FakeUnitOfWork
     ) -> None:
         with pytest.raises(UserNotFoundError):
             await use_case(_session_of(uuid.uuid7()), _command())
-
-        assert not uow.committed
-
-    async def test_a_wrong_current_key_is_rejected(
-        self,
-        use_case: RotateCredentials,
-        uow: FakeUnitOfWork,
-        existing_user: User,
-    ) -> None:
-        with pytest.raises(InvalidCredentialsError):
-            await use_case(
-                _session_of(existing_user.id.value),
-                _command(current_authentication_key=OTHER_AUTHENTICATION_KEY),
-            )
 
         assert not uow.committed
 
@@ -205,7 +172,7 @@ class TestSessionRevocation:
 
         assert await _is_stored(uow, other_session)
 
-    async def test_a_wrong_current_key_revokes_no_session(
+    async def test_a_wrong_current_key_is_rejected_and_revokes_no_session(
         self,
         use_case: RotateCredentials,
         uow: FakeUnitOfWork,

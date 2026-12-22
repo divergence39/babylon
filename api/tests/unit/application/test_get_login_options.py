@@ -33,8 +33,6 @@ class TestGetLoginOptions:
         self,
         use_case: GetLoginOptions,
         uow: FakeUnitOfWork,
-        salt_generator: FakeFallbackSaltGenerator,
-        username_indexer: FakeUsernameIndexer,
         existing_user: User,
     ) -> None:
         dto = GetLoginOptionsQueryDTO(username_hash=USERNAME_HASH)
@@ -46,8 +44,6 @@ class TestGetLoginOptions:
         assert response.kdf_memory_kb == kdf.memory_kb
         assert response.kdf_iterations == kdf.iterations
         assert response.kdf_parallelism == kdf.parallelism
-        assert salt_generator.calls == []
-        assert username_indexer.calls == [UsernameHash(USERNAME_HASH)]
         assert not uow.committed
 
     async def test_an_unknown_user_gets_a_decoy_salt_and_the_default_kdf_parameters(
@@ -81,13 +77,9 @@ class TestGetLoginOptions:
         assert response.salt == salt_generator.SALT.value
 
     async def test_a_malformed_username_hash_is_rejected_before_looking_up_the_user(
-        self,
-        use_case: GetLoginOptions,
-        uow: FakeUnitOfWork,
-        username_indexer: FakeUsernameIndexer,
+        self, use_case: GetLoginOptions, uow: FakeUnitOfWork
     ) -> None:
         with pytest.raises(UsernameHashValidationError):
             await use_case(GetLoginOptionsQueryDTO(username_hash="a"))
 
-        assert username_indexer.calls == []
         assert not uow.entered

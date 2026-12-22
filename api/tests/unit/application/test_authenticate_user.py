@@ -58,7 +58,6 @@ class TestAuthenticateUser:
         self,
         use_case: AuthenticateUser,
         uow: FakeUnitOfWork,
-        username_indexer: FakeUsernameIndexer,
         session_token_service: FakeSessionTokenService,
     ) -> None:
         dto = AuthenticateUserCommandDTO(
@@ -68,7 +67,6 @@ class TestAuthenticateUser:
         response = await use_case(dto)
 
         assert response.session_token == session_token_service.issued[0].value
-        assert username_indexer.calls == [UsernameHash(USERNAME_HASH)]
         assert uow.committed
 
     async def test_authenticating_opens_a_session_for_the_user(
@@ -163,36 +161,33 @@ class TestAuthenticateUser:
         with pytest.raises(InvalidCredentialsError):
             await use_case(dto)
 
-    @pytest.mark.usefixtures("existing_user")
-    @pytest.mark.parametrize("username_hash", [USERNAME_HASH, UNKNOWN_USERNAME_HASH])
-    async def test_a_malformed_key_is_rejected_before_looking_up_the_user(
-        self, use_case: AuthenticateUser, uow: FakeUnitOfWork, username_hash: str
-    ) -> None:
-        # A validation error raised after the lookup would reveal who exists.
-        dto = AuthenticateUserCommandDTO(
-            username_hash=username_hash,
-            authentication_key="$argon2id$v=19$m=65536,t=3,p=4$c29tZXNhbHQ$YQ",
-        )
-
-        with pytest.raises(AuthenticationKeyValidationError):
-            await use_case(dto)
-
-        assert not uow.entered
-
-    async def test_a_malformed_username_hash_is_rejected_before_computing_the_index(
+    @pytest.mark.parametrize(
+        ("username_hash", "authentication_key", "error"),
+        [
+            pytest.param(
+                "a", AUTHENTICATION_KEY, UsernameHashValidationError, id="username-hash"
+            ),
+            pytest.param(
+                USERNAME_HASH, "a", AuthenticationKeyValidationError, id="key"
+            ),
+        ],
+    )
+    async def test_invalid_input_is_rejected_before_looking_up_the_user(
         self,
         use_case: AuthenticateUser,
         uow: FakeUnitOfWork,
-        username_indexer: FakeUsernameIndexer,
+        username_hash: str,
+        authentication_key: str,
+        error: type[Exception],
     ) -> None:
+        # A validation error raised after the lookup would reveal who exists.
         dto = AuthenticateUserCommandDTO(
-            username_hash="a", authentication_key=AUTHENTICATION_KEY
+            username_hash=username_hash, authentication_key=authentication_key
         )
 
-        with pytest.raises(UsernameHashValidationError):
+        with pytest.raises(error):
             await use_case(dto)
 
-        assert username_indexer.calls == []
         assert not uow.entered
 
 

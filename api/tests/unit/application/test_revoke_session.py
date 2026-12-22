@@ -31,6 +31,7 @@ class TestRevokeSession:
         await use_case(_authenticated(session))
 
         assert await uow.sessions.find_by_token_hash(session.token_hash) is None
+        assert uow.committed
 
     async def test_the_other_sessions_of_the_same_user_are_kept(
         self, use_case: RevokeSession, uow: FakeUnitOfWork, store_session: StoreSession
@@ -42,15 +43,6 @@ class TestRevokeSession:
         await use_case(_authenticated(revoked))
 
         assert await uow.sessions.find_by_token_hash(kept.token_hash) is not None
-
-    async def test_the_revocation_is_committed(
-        self, use_case: RevokeSession, uow: FakeUnitOfWork, store_session: StoreSession
-    ) -> None:
-        _, session = await store_session()
-
-        await use_case(_authenticated(session))
-
-        assert uow.committed
 
     async def test_revoking_a_session_that_is_already_gone_succeeds(
         self, use_case: RevokeSession, store_session: StoreSession
