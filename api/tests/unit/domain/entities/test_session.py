@@ -188,6 +188,11 @@ class TestSessionRecordingInterval:
 
         assert _session().is_use_recording_due(now)
 
+    def test_recording_is_still_due_one_second_after_a_minute_has_passed(self) -> None:
+        now = ISSUED_AT + timedelta(minutes=1) + ONE_SECOND
+
+        assert _session().is_use_recording_due(now)
+
     def test_recording_is_not_due_one_second_before_a_minute_has_passed(self) -> None:
         last_used_at = ISSUED_AT + timedelta(minutes=5)
         session = _session(last_used_at=last_used_at)
