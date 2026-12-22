@@ -36,7 +36,6 @@ from .factories import (
     OTHER_USER_ID,
     OTHER_USERNAME_INDEX,
     UserFactory,
-    sensitive_values,
 )
 from .persistence import store_user
 
@@ -318,9 +317,11 @@ async def test_an_updated_user_is_stored_with_its_new_credentials(
     assert updated_user.version == user.version
 
 
-async def test_a_corrupted_user_found_by_id_is_reported(
+@pytest.mark.parametrize("find_user", _USER_FINDERS.values(), ids=_USER_FINDERS.keys())
+async def test_every_finder_reports_a_corrupted_user(
     uow: SqlAlchemyUnitOfWork,
     corrupt_user_record: Callable[[UserId], Awaitable[None]],
+    find_user: _FindUser,
 ) -> None:
     user = UserFactory.build()
     await store_user(uow, user)
@@ -328,30 +329,14 @@ async def test_a_corrupted_user_found_by_id_is_reported(
 
     with pytest.raises(CorruptedRecordError) as error_info:
         async with uow:
-            await uow.users.find_by_id(user.id)
+            await find_user(uow, user)
 
     assert isinstance(error_info.value.__cause__, DomainValidationError)
-    assert str(user.id.value) in str(error_info.value)
-    for sensitive_value in sensitive_values(user):
-        assert sensitive_value not in str(error_info.value)
-
-
-async def test_a_corrupted_user_found_by_username_index_is_reported(
-    uow: SqlAlchemyUnitOfWork,
-    corrupt_user_record: Callable[[UserId], Awaitable[None]],
-) -> None:
-    user = UserFactory.build()
-    await store_user(uow, user)
-    await corrupt_user_record(user.id)
-
-    with pytest.raises(CorruptedRecordError) as error_info:
-        async with uow:
-            await uow.users.find_by_username_index(user.username_index)
-
-    assert isinstance(error_info.value.__cause__, DomainValidationError)
-    assert str(user.id.value) in str(error_info.value)
-    for sensitive_value in sensitive_values(user):
-        assert sensitive_value not in str(error_info.value)
+    # Compared as a whole, so that no stored value can be added to it.
+    assert (
+        str(error_info.value)
+        == f"Persisted User '{user.id.value}' violates domain rules."
+    )
 
 
 @pytest.mark.parametrize(
@@ -378,7 +363,10 @@ async def test_a_stored_kdf_parameter_of_the_wrong_type_is_reported_and_not_conv
             await uow.users.find_by_id(user.id)
 
     assert isinstance(error_info.value.__cause__, KdfConfigurationValidationError)
-    assert str(user.id.value) in str(error_info.value)
+    assert (
+        str(error_info.value)
+        == f"Persisted User '{user.id.value}' violates domain rules."
+    )
 
 
 @pytest.mark.parametrize(
@@ -404,7 +392,10 @@ async def test_a_stored_kdf_configuration_of_the_wrong_shape_is_reported(
         async with uow:
             await uow.users.find_by_id(user.id)
 
-    assert str(user.id.value) in str(error_info.value)
+    assert (
+        str(error_info.value)
+        == f"Persisted User '{user.id.value}' violates domain rules."
+    )
 
 
 async def test_extra_keys_in_a_stored_kdf_configuration_are_accepted(

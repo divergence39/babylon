@@ -30,6 +30,18 @@ from .persistence import store_sessions, store_user
 ISSUED_AT = SessionFactory.DEFAULT_ISSUED_AT
 
 
+type _FindSession = Callable[[SqlAlchemyUnitOfWork, Session], Awaitable[object]]
+
+_SESSION_FINDERS: dict[str, _FindSession] = {
+    "find_by_token_hash": lambda uow, session: uow.sessions.find_by_token_hash(
+        session.token_hash
+    ),
+    "find_all_of_user": lambda uow, session: uow.sessions.find_all_of_user(
+        session.user_id
+    ),
+}
+
+
 async def _stored_session(
     uow: SqlAlchemyUnitOfWork, session: Session
 ) -> Session | None:
@@ -319,20 +331,31 @@ async def test_session_changes_are_discarded_on_a_normal_exit_without_commit(
     assert await _stored_session(uow, kept) is not None
 
 
-async def test_a_corrupted_session_found_by_token_hash_is_reported(
+@pytest.mark.parametrize(
+    "find_session", _SESSION_FINDERS.values(), ids=_SESSION_FINDERS.keys()
+)
+async def test_every_finder_reports_a_corrupted_session_next_to_a_valid_one(
     uow: SqlAlchemyUnitOfWork,
     corrupt_stored_sessions: Callable[[], Awaitable[None]],
     user: User,
+    find_session: _FindSession,
 ) -> None:
-    session = SessionFactory.build(user_id=user.id)
-    await store_sessions(uow, session)
+    corrupted = SessionFactory.build(user_id=user.id)
+    await store_sessions(uow, corrupted)
     await corrupt_stored_sessions()
+    # Stored afterwards, because the corruption touches every stored session.
+    await store_sessions(uow, SessionFactory.build(user_id=user.id))
 
     with pytest.raises(CorruptedRecordError) as error_info:
         async with uow:
-            await uow.sessions.find_by_token_hash(session.token_hash)
+            await find_session(uow, corrupted)
 
     assert isinstance(error_info.value.__cause__, DomainValidationError)
+    # Compared as a whole, so that no stored value can be added to it.
+    assert (
+        str(error_info.value)
+        == f"Persisted Session 'of user {user.id.value}' violates domain rules."
+    )
 
 
 def test_the_session_repository_is_not_reachable_before_entry(
