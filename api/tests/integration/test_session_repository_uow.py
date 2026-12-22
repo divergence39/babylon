@@ -108,11 +108,15 @@ async def test_record_use_never_moves_the_last_use_time_backwards(
     """A slower request carrying an older time cannot undo a later recorded use."""
     session = SessionFactory.build(user_id=user.id)
     await _store_sessions(uow, session)
-    latest = Session(
-        session.token_hash, user.id, ISSUED_AT, ISSUED_AT + timedelta(minutes=9)
+    latest = SessionFactory.build(
+        user_id=user.id,
+        token_hash=session.token_hash,
+        last_used_at=ISSUED_AT + timedelta(minutes=9),
     )
-    older = Session(
-        session.token_hash, user.id, ISSUED_AT, ISSUED_AT + timedelta(minutes=4)
+    older = SessionFactory.build(
+        user_id=user.id,
+        token_hash=session.token_hash,
+        last_used_at=ISSUED_AT + timedelta(minutes=4),
     )
     async with uow:
         await uow.sessions.record_use(latest)
@@ -194,8 +198,10 @@ async def test_delete_if_unchanged_keeps_a_session_used_since_it_was_loaded(
     async with uow:
         loaded = await uow.sessions.find_by_token_hash(session.token_hash)
     assert loaded is not None
-    used = Session(
-        session.token_hash, user.id, ISSUED_AT, ISSUED_AT + timedelta(minutes=5)
+    used = SessionFactory.build(
+        user_id=user.id,
+        token_hash=session.token_hash,
+        last_used_at=ISSUED_AT + timedelta(minutes=5),
     )
     async with uow:
         await uow.sessions.record_use(used)
