@@ -85,6 +85,19 @@ class TestDatabaseUrl:
         ]
 
 
+def _secret_fields() -> set[str]:
+    return {
+        name
+        for name, field in Settings.model_fields.items()
+        if field.annotation is SecretStr
+    }
+
+
+def test_no_secret_setting_escapes_the_tests_of_the_server_secrets() -> None:
+    """A secret added to the settings must be added to SECRETS, or nothing tests it."""
+    assert set(SECRETS) == _secret_fields()
+
+
 @pytest.mark.parametrize("secret", SECRETS)
 class TestServerSecrets:
     """Every server secret is held to the same rules."""
@@ -146,16 +159,8 @@ class TestServerSecrets:
 class TestSecretIndependence:
     """Server secrets must be independent: a reused value is rejected."""
 
-    def test_every_secret_setting_is_tested_and_checked_for_independence(self) -> None:
-        secret_fields = {
-            name
-            for name, field in Settings.model_fields.items()
-            if field.annotation is SecretStr
-        }
-
-        assert set(_INDEPENDENT_SECRETS) == secret_fields
-        # A secret missing from the tests would escape every rule they check.
-        assert set(SECRETS) == secret_fields
+    def test_every_secret_setting_is_checked_for_independence(self) -> None:
+        assert set(_INDEPENDENT_SECRETS) == _secret_fields()
 
     def test_distinct_secrets_are_accepted(self) -> None:
         settings = Settings(_env_file=None)
