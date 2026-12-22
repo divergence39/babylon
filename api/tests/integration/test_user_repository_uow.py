@@ -34,26 +34,6 @@ from .factories import UserFactory, sensitive_values
 from .persistence import store_user
 
 
-def _rotate_credentials_times(user: User, times: int, seed: int) -> None:
-    """Rotate the credentials several times, bumping the version on each rotation.
-
-    The seed makes the resulting verifiers of two writers differ.
-    """
-    for rotation in range(times):
-        user.rotate_credentials(
-            current_authentication_verifier=user.authentication_verifier,
-            new_salt=MasterPasswordSalt(
-                value=base64.b64encode(bytes([seed + rotation]) * 32).decode()
-            ),
-            new_authentication_verifier=AuthenticationVerifier(
-                value=base64.b64encode(bytes([seed + rotation]) * 32).decode()
-            ),
-            new_kdf_configuration=KdfConfiguration(
-                algorithm="argon2id", memory_kb=65536, iterations=3, parallelism=4
-            ),
-        )
-
-
 async def test_save_and_find_user_returns_pure_domain_entity(
     uow: SqlAlchemyUnitOfWork,
 ) -> None:
@@ -121,7 +101,12 @@ async def test_last_modification_time_updates_on_change(
 
     await asyncio.sleep(0.01)
 
-    _rotate_credentials_times(user, times=1, seed=100)
+    user.rotate_credentials(
+        current_authentication_verifier=user.authentication_verifier,
+        new_salt=user.salt,
+        new_authentication_verifier=AuthenticationVerifier(value="G" * 42 + "A="),
+        new_kdf_configuration=user.kdf_configuration,
+    )
 
     async with uow:
         await uow.users.update(user)
@@ -270,7 +255,12 @@ async def test_update_to_a_taken_username_index_raises_user_already_exists(
     other_with_taken_index = UserFactory.build(
         user_id=other.id, username_index=taken_index
     )
-    _rotate_credentials_times(other_with_taken_index, times=1, seed=100)
+    other_with_taken_index.rotate_credentials(
+        current_authentication_verifier=other_with_taken_index.authentication_verifier,
+        new_salt=other_with_taken_index.salt,
+        new_authentication_verifier=AuthenticationVerifier(value="G" * 42 + "A="),
+        new_kdf_configuration=other_with_taken_index.kdf_configuration,
+    )
 
     with pytest.raises(UserAlreadyExistsError):  # noqa: PT012
         async with uow:
@@ -496,13 +486,23 @@ async def test_concurrent_updates_raise_conflict(
     assert user_a.version == AggregateVersion(1)
     assert user_b.version == AggregateVersion(1)
 
-    _rotate_credentials_times(user_a, times=1, seed=100)
+    user_a.rotate_credentials(
+        current_authentication_verifier=user_a.authentication_verifier,
+        new_salt=user_a.salt,
+        new_authentication_verifier=AuthenticationVerifier(value="G" * 42 + "A="),
+        new_kdf_configuration=user_a.kdf_configuration,
+    )
 
     async with uow_a:
         await uow_a.users.update(user_a)
         await uow_a.commit()
 
-    _rotate_credentials_times(user_b, times=1, seed=200)
+    user_b.rotate_credentials(
+        current_authentication_verifier=user_b.authentication_verifier,
+        new_salt=user_b.salt,
+        new_authentication_verifier=AuthenticationVerifier(value="H" * 42 + "A="),
+        new_kdf_configuration=user_b.kdf_configuration,
+    )
 
     async def _test_update_b() -> None:
         async with uow_b:
@@ -523,7 +523,13 @@ async def test_update_after_several_changes_is_not_a_conflict(
     async with uow:
         loaded_user = await uow.users.find_by_id(user.id)
         assert loaded_user is not None
-        _rotate_credentials_times(loaded_user, times=2, seed=100)
+        for new_verifier in ("G" * 42 + "A=", "H" * 42 + "A="):
+            loaded_user.rotate_credentials(
+                current_authentication_verifier=loaded_user.authentication_verifier,
+                new_salt=loaded_user.salt,
+                new_authentication_verifier=AuthenticationVerifier(value=new_verifier),
+                new_kdf_configuration=loaded_user.kdf_configuration,
+            )
         await uow.users.update(loaded_user)
         await uow.commit()
 
@@ -551,12 +557,23 @@ async def test_stale_update_is_rejected_however_many_times_it_bumped_the_version
     assert winner is not None
     assert stale is not None
 
-    _rotate_credentials_times(winner, times=1, seed=100)
+    winner.rotate_credentials(
+        current_authentication_verifier=winner.authentication_verifier,
+        new_salt=winner.salt,
+        new_authentication_verifier=AuthenticationVerifier(value="G" * 42 + "A="),
+        new_kdf_configuration=winner.kdf_configuration,
+    )
     async with uow_winner:
         await uow_winner.users.update(winner)
         await uow_winner.commit()
 
-    _rotate_credentials_times(stale, times=2, seed=200)
+    for new_verifier in ("H" * 42 + "A=", "I" * 42 + "A="):
+        stale.rotate_credentials(
+            current_authentication_verifier=stale.authentication_verifier,
+            new_salt=stale.salt,
+            new_authentication_verifier=AuthenticationVerifier(value=new_verifier),
+            new_kdf_configuration=stale.kdf_configuration,
+        )
     with pytest.raises(UserConcurrencyError):  # noqa: PT012
         async with uow_stale:
             await uow_stale.users.update(stale)
