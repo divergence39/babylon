@@ -138,9 +138,15 @@ def _table_exists(database_url: str, table_name: str) -> bool:
 
 
 @pytest.fixture
-def restored_to_head(alembic_config: Config) -> Generator[None]:
-    """Let a test move the shared database through revisions, then restore it."""
+def restored_to_head(alembic_config: Config, test_database_url: str) -> Generator[None]:
+    """Let a test move the shared database through revisions, then rebuild it.
+
+    It starts again from an empty schema: a migration with a defect may leave
+    one that cannot be upgraded, and a user left by the test would break others.
+    """
     yield
+    _run_sql(test_database_url, "DROP SCHEMA public CASCADE")
+    _run_sql(test_database_url, "CREATE SCHEMA public")
     command.upgrade(alembic_config, "head")
 
 
