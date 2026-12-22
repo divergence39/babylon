@@ -19,16 +19,27 @@ class TestAggregateVersion:
         assert version.next_version().value == 2
 
     @pytest.mark.parametrize(
-        "invalid_version",
+        "non_integer_version",
         [
-            0,
             None,
             "1",
+            1.0,
+            True,
+            False,
         ],
     )
-    def test_cannot_create_invalid_version(self, invalid_version: object) -> None:
-        with pytest.raises(AggregateVersionValidationError):
-            AggregateVersion(cast(int, invalid_version))
+    def test_cannot_create_non_integer_version(
+        self, non_integer_version: object
+    ) -> None:
+        with pytest.raises(AggregateVersionValidationError, match="must be an integer"):
+            AggregateVersion(cast(int, non_integer_version))
+
+    @pytest.mark.parametrize("non_positive_version", [0, -1])
+    def test_cannot_create_non_positive_version(
+        self, non_positive_version: int
+    ) -> None:
+        with pytest.raises(AggregateVersionValidationError, match="greater than zero"):
+            AggregateVersion(non_positive_version)
 
     def test_versions_must_be_immutable(self) -> None:
         version = AggregateVersion(1)
