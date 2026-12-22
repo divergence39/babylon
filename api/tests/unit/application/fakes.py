@@ -50,6 +50,7 @@ def _rehydrate(user: User) -> User:
 class FakeUserRepository(IUserRepository):
     def __init__(self) -> None:
         self._users: dict[UUID, User] = {}
+        self._committed: dict[UUID, User] = {}
 
     async def add(self, user: User) -> None:
         if user.id.value in self._users:
@@ -96,6 +97,12 @@ class FakeUserRepository(IUserRepository):
         # A fake has no concurrent transactions, hence nothing to reserve.
         return await self.find_by_id(id)
 
+    def commit(self) -> None:
+        self._committed = dict(self._users)
+
+    def rollback(self) -> None:
+        self._users = dict(self._committed)
+
 
 def _copy_session(session: Session) -> Session:
     """Rebuild a session from its state, detached from the original."""
@@ -110,6 +117,7 @@ def _copy_session(session: Session) -> Session:
 class FakeSessionRepository(ISessionRepository):
     def __init__(self) -> None:
         self._sessions: dict[SessionTokenHash, Session] = {}
+        self._committed: dict[SessionTokenHash, Session] = {}
 
     async def add(self, session: Session) -> None:
         self._sessions[session.token_hash] = _copy_session(session)
@@ -145,14 +153,26 @@ class FakeSessionRepository(ISessionRepository):
             if session.user_id != user_id
         }
 
+    def commit(self) -> None:
+        self._committed = dict(self._sessions)
+
+    def rollback(self) -> None:
+        self._sessions = dict(self._committed)
+
 
 class FakeUnitOfWork(IUnitOfWork):
+    """Discards the writes that are not committed, as a database does.
+
+    Unlike the real one, it gives access to the repositories outside its context,
+    so that tests can store data and read the outcome. What they store must be
+    committed too.
+    """
+
     def __init__(self) -> None:
         self._users = FakeUserRepository()
         self._sessions = FakeSessionRepository()
         self.entered = False
         self.committed = False
-        self.rolled_back = False
 
     @property
     def users(self) -> FakeUserRepository:
@@ -165,7 +185,6 @@ class FakeUnitOfWork(IUnitOfWork):
     async def __aenter__(self) -> FakeUnitOfWork:
         self.entered = True
         self.committed = False
-        self.rolled_back = False
         return self
 
     async def __aexit__(
@@ -174,14 +193,17 @@ class FakeUnitOfWork(IUnitOfWork):
         exc_val: BaseException | None,
         exc_tb: types.TracebackType | None,
     ) -> None:
-        if exc_type is not None or not self.committed:
-            await self.rollback()
+        # Even after a commit: closing the real session discards later writes.
+        await self.rollback()
 
     async def commit(self) -> None:
+        self._users.commit()
+        self._sessions.commit()
         self.committed = True
 
     async def rollback(self) -> None:
-        self.rolled_back = True
+        self._users.rollback()
+        self._sessions.rollback()
 
 
 class StubFallbackSaltGenerator(IFallbackSaltGenerator):

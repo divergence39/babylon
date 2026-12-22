@@ -113,6 +113,7 @@ async def existing_user(uow: FakeUnitOfWork, user_factory: BuildUser) -> User:
     """Provide a stored user, found under the index of ``USERNAME_HASH``."""
     user = user_factory(USERNAME_HASH)
     await uow.users.add(user)
+    await uow.commit()
     return user
 
 
@@ -155,6 +156,7 @@ def store_session(
             last_used_at=clock.now() - last_used_ago,
         )
         await uow.sessions.add(session)
+        await uow.commit()
         return token, session
 
     return _store

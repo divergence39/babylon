@@ -53,6 +53,7 @@ class TestGetLoginOptions:
             USERNAME_HASH, salt=valid_base64_salt, kdf_mem=100000
         )
         await uow.users.add(existing_user)
+        await uow.commit()
 
         dto = GetLoginOptionsQueryDTO(username_hash=USERNAME_HASH)
 
@@ -104,6 +105,7 @@ class TestGetLoginOptions:
             kdf_configuration=KdfConfiguration("argon2id", 100000, 3, 4),
         )
         await uow.users.add(user_keyed_by_lookup_value)
+        await uow.commit()
 
         response = await use_case(GetLoginOptionsQueryDTO(username_hash=USERNAME_HASH))
 
