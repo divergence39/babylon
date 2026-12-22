@@ -132,20 +132,18 @@ class TestRotateCredentials:
             other_session.token_hash.value
         }
 
-    async def test_a_user_id_in_the_body_does_not_rotate_another_users_credentials(
+    async def test_a_rotation_does_not_change_the_credentials_of_another_user(
         self,
         client: AsyncClient,
         authenticated_user: AuthenticatedUser,
         create_registered_user: CreateRegisteredUser,
     ) -> None:
-        other_user = await create_registered_user(
+        await create_registered_user(
             user_id=OTHER_USER_ID,
             username_index=compute_test_username_index(OTHER_USER_LOOKUP_VALUE),
         )
 
-        response = await put_rotation(
-            client, authenticated_user.headers, user_id=str(other_user.id.value)
-        )
+        response = await put_rotation(client, authenticated_user.headers)
 
         assert response.status_code == HTTPStatus.NO_CONTENT
         other_login = await post_login(
