@@ -20,7 +20,12 @@ from babylon.auth.domain.value_objects import (
 )
 from tests.fake_clock import FakeClock
 
-from .conftest import USERNAME_HASH, StoreSession
+from .conftest import (
+    AUTHENTICATION_KEY,
+    OTHER_AUTHENTICATION_KEY,
+    USERNAME_HASH,
+    StoreSession,
+)
 from .fakes import (
     FakeAuthenticationVerifierDeriver,
     FakeSessionTokenService,
@@ -52,10 +57,9 @@ class TestAuthenticateUser:
         uow: FakeUnitOfWork,
         username_indexer: FakeUsernameIndexer,
         session_token_service: FakeSessionTokenService,
-        authentication_key: str,
     ) -> None:
         dto = AuthenticateUserCommandDTO(
-            username_hash=USERNAME_HASH, authentication_key=authentication_key
+            username_hash=USERNAME_HASH, authentication_key=AUTHENTICATION_KEY
         )
 
         response = await use_case(dto)
@@ -72,10 +76,9 @@ class TestAuthenticateUser:
         clock: FakeClock,
         session_token_service: FakeSessionTokenService,
         existing_user: User,
-        authentication_key: str,
     ) -> None:
         dto = AuthenticateUserCommandDTO(
-            username_hash=USERNAME_HASH, authentication_key=authentication_key
+            username_hash=USERNAME_HASH, authentication_key=AUTHENTICATION_KEY
         )
 
         await use_case(dto)
@@ -95,10 +98,9 @@ class TestAuthenticateUser:
         uow: FakeUnitOfWork,
         session_token_service: FakeSessionTokenService,
         existing_user: User,
-        authentication_key: str,
     ) -> None:
         dto = AuthenticateUserCommandDTO(
-            username_hash=USERNAME_HASH, authentication_key=authentication_key
+            username_hash=USERNAME_HASH, authentication_key=AUTHENTICATION_KEY
         )
 
         first = await use_case(dto)
@@ -116,18 +118,17 @@ class TestAuthenticateUser:
         uow: FakeUnitOfWork,
         verifier_deriver: FakeAuthenticationVerifierDeriver,
         username_indexer: FakeUsernameIndexer,
-        authentication_key: str,
     ) -> None:
         # Skipping the derivation for unknown users would make their
         # rejection measurably faster than a wrong key for a real user.
         dto = AuthenticateUserCommandDTO(
-            username_hash=UNKNOWN_USERNAME_HASH, authentication_key=authentication_key
+            username_hash=UNKNOWN_USERNAME_HASH, authentication_key=AUTHENTICATION_KEY
         )
 
         with pytest.raises(InvalidCredentialsError):
             await use_case(dto)
 
-        assert verifier_deriver.calls == [AuthenticationKey(authentication_key)]
+        assert verifier_deriver.calls == [AuthenticationKey(AUTHENTICATION_KEY)]
         assert username_indexer.calls == [UsernameHash(UNKNOWN_USERNAME_HASH)]
         assert not uow.committed
 
@@ -136,11 +137,10 @@ class TestAuthenticateUser:
         use_case: AuthenticateUser,
         uow: FakeUnitOfWork,
         existing_user: User,
-        other_authentication_key: str,
     ) -> None:
         dto = AuthenticateUserCommandDTO(
             username_hash=USERNAME_HASH,
-            authentication_key=other_authentication_key,
+            authentication_key=OTHER_AUTHENTICATION_KEY,
         )
 
         with pytest.raises(InvalidCredentialsError):
@@ -182,10 +182,9 @@ class TestAuthenticateUser:
         use_case: AuthenticateUser,
         uow: FakeUnitOfWork,
         username_indexer: FakeUsernameIndexer,
-        authentication_key: str,
     ) -> None:
         dto = AuthenticateUserCommandDTO(
-            username_hash="a", authentication_key=authentication_key
+            username_hash="a", authentication_key=AUTHENTICATION_KEY
         )
 
         with pytest.raises(UsernameHashValidationError):
@@ -197,9 +196,9 @@ class TestAuthenticateUser:
 
 class TestExpiredSessionCleanup:
     @pytest.fixture
-    def dto(self, authentication_key: str) -> AuthenticateUserCommandDTO:
+    def dto(self) -> AuthenticateUserCommandDTO:
         return AuthenticateUserCommandDTO(
-            username_hash=USERNAME_HASH, authentication_key=authentication_key
+            username_hash=USERNAME_HASH, authentication_key=AUTHENTICATION_KEY
         )
 
     async def test_a_login_deletes_the_users_idle_expired_sessions(

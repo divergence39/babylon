@@ -14,7 +14,7 @@ from babylon.auth.domain.exceptions import (
 )
 from babylon.auth.domain.value_objects import AuthenticationKey, UsernameHash
 
-from .conftest import USERNAME_HASH
+from .conftest import AUTHENTICATION_KEY, USERNAME_HASH
 from .fakes import (
     FakeAuthenticationVerifierDeriver,
     FakeUnitOfWork,
@@ -22,10 +22,10 @@ from .fakes import (
 )
 
 
-def _command(authentication_key: str, **overrides: Any) -> RegisterUserCommandDTO:
+def _command(**overrides: Any) -> RegisterUserCommandDTO:
     return RegisterUserCommandDTO(**{
         "username_hash": USERNAME_HASH,
-        "authentication_key": authentication_key,
+        "authentication_key": AUTHENTICATION_KEY,
         "salt": "Y2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2M=",
         "kdf_memory_kb": 65536,
         "kdf_iterations": 3,
@@ -49,9 +49,8 @@ class TestRegisterUser:
         use_case: RegisterUser,
         uow: FakeUnitOfWork,
         username_indexer: FakeUsernameIndexer,
-        authentication_key: str,
     ) -> None:
-        response = await use_case(_command(authentication_key))
+        response = await use_case(_command())
 
         assert isinstance(response, RegisterUserResponseDTO)
         assert uow.committed
@@ -68,26 +67,25 @@ class TestRegisterUser:
         uow: FakeUnitOfWork,
         verifier_deriver: FakeAuthenticationVerifierDeriver,
         username_indexer: FakeUsernameIndexer,
-        authentication_key: str,
     ) -> None:
-        await use_case(_command(authentication_key))
+        await use_case(_command())
 
         user = await uow.users.find_by_username_index(
             username_indexer.compute_index(UsernameHash(USERNAME_HASH))
         )
         expected = verifier_deriver.derive_verifier(
-            AuthenticationKey(authentication_key)
+            AuthenticationKey(AUTHENTICATION_KEY)
         )
         assert user is not None
         assert user.authentication_verifier == expected
-        assert user.authentication_verifier.value != authentication_key
+        assert user.authentication_verifier.value != AUTHENTICATION_KEY
 
     @pytest.mark.usefixtures("existing_user")
     async def test_register_user_username_already_exists(
-        self, use_case: RegisterUser, uow: FakeUnitOfWork, authentication_key: str
+        self, use_case: RegisterUser, uow: FakeUnitOfWork
     ) -> None:
         with pytest.raises(UserAlreadyExistsError):
-            await use_case(_command(authentication_key))
+            await use_case(_command())
 
         assert not uow.committed
 
@@ -96,9 +94,8 @@ class TestRegisterUser:
         use_case: RegisterUser,
         uow: FakeUnitOfWork,
         username_indexer: FakeUsernameIndexer,
-        authentication_key: str,
     ) -> None:
-        command = _command(authentication_key, username_hash="a")
+        command = _command(username_hash="a")
 
         with pytest.raises(UsernameHashValidationError):
             await use_case(command)
@@ -110,6 +107,6 @@ class TestRegisterUser:
         self, use_case: RegisterUser, uow: FakeUnitOfWork
     ) -> None:
         with pytest.raises(AuthenticationKeyValidationError):
-            await use_case(_command("not-a-key"))
+            await use_case(_command(authentication_key="not-a-key"))
 
         assert not uow.entered

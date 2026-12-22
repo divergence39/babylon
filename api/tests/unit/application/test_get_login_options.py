@@ -21,7 +21,7 @@ from babylon.auth.domain.value_objects import (
     UsernameIndex,
 )
 
-from .conftest import USERNAME_HASH, BuildUser
+from .conftest import AUTHENTICATION_KEY, USERNAME_HASH, BuildUser
 from .fakes import (
     FakeAuthenticationVerifierDeriver,
     FakeFallbackSaltGenerator,
@@ -91,7 +91,6 @@ class TestGetLoginOptions:
         uow: FakeUnitOfWork,
         salt_generator: FakeFallbackSaltGenerator,
         verifier_deriver: FakeAuthenticationVerifierDeriver,
-        authentication_key: str,
     ) -> None:
         """The lookup must query the index, never the value sent by the client."""
         user_keyed_by_lookup_value = User(
@@ -100,7 +99,7 @@ class TestGetLoginOptions:
             username_index=UsernameIndex(USERNAME_HASH),
             salt=MasterPasswordSalt(base64.b64encode(b"B" * 32).decode()),
             authentication_verifier=verifier_deriver.derive_verifier(
-                AuthenticationKey(authentication_key)
+                AuthenticationKey(AUTHENTICATION_KEY)
             ),
             kdf_configuration=KdfConfiguration("argon2id", 100000, 3, 4),
         )

@@ -25,22 +25,12 @@ from .fakes import (
     FakeUsernameIndexer,
 )
 
+# What the client of the existing user sends to be found and to authenticate.
 USERNAME_HASH = "MpY6dddb+ipakoYR7mxT69OdERLt+aocCgrztICn9X8="
 AUTHENTICATION_KEY = base64.b64encode(b"K" * 32).decode()
+# A well-formed key that belongs to no user.
 OTHER_AUTHENTICATION_KEY = base64.b64encode(b"O" * 32).decode()
 DEFAULT_SALT = base64.b64encode(b"B" * 32).decode()
-
-
-@pytest.fixture
-def authentication_key() -> str:
-    """The key the users built by ``user_factory`` authenticate with."""
-    return AUTHENTICATION_KEY
-
-
-@pytest.fixture
-def other_authentication_key() -> str:
-    """A well-formed key that belongs to no user built by ``user_factory``."""
-    return OTHER_AUTHENTICATION_KEY
 
 
 @pytest.fixture
@@ -80,14 +70,12 @@ class BuildUser(Protocol):
 
 
 @pytest.fixture
-def user_factory(
-    authentication_key: str, username_indexer: FakeUsernameIndexer
-) -> BuildUser:
+def user_factory(username_indexer: FakeUsernameIndexer) -> BuildUser:
     """Build a user stored under the index of the given lookup value."""
     # A separate deriver, so the one injected in the use case only records the
     # calls made by the use case itself.
     verifier = FakeAuthenticationVerifierDeriver().derive_verifier(
-        AuthenticationKey(authentication_key)
+        AuthenticationKey(AUTHENTICATION_KEY)
     )
 
     def _create_user(
