@@ -7,7 +7,11 @@ from babylon.auth.application.authenticate_session import (
     AuthenticateSession,
     AuthenticateSessionQueryDTO,
 )
-from babylon.auth.domain.entities import SESSION_IDLE_TIMEOUT
+from babylon.auth.domain.entities import (
+    SESSION_ABSOLUTE_LIFETIME,
+    SESSION_IDLE_TIMEOUT,
+    SESSION_USE_RECORDING_INTERVAL,
+)
 from babylon.auth.domain.exceptions import InvalidSessionError
 from tests.fake_clock import FakeClock
 
@@ -107,6 +111,69 @@ class TestAuthenticateSession:
 
         with pytest.raises(InvalidSessionError):
             await use_case(AuthenticateSessionQueryDTO(token.value))
+
+        stored = await uow.sessions.find_by_token_hash(session.token_hash)
+        assert stored is not None
+        assert stored.last_used_at == session.last_used_at
+        assert not uow.committed
+
+    async def test_a_session_open_for_the_absolute_lifetime_is_rejected(
+        self,
+        use_case: AuthenticateSession,
+        uow: FakeUnitOfWork,
+        store_session: StoreSession,
+    ) -> None:
+        # Just used, so neither the idle timeout nor recording the use rejects it.
+        token, _ = await store_session(issued_ago=SESSION_ABSOLUTE_LIFETIME)
+
+        with pytest.raises(InvalidSessionError):
+            await use_case(AuthenticateSessionQueryDTO(token.value))
+
+        assert not uow.committed
+
+    async def test_a_session_open_for_just_under_the_absolute_lifetime_is_valid(
+        self, use_case: AuthenticateSession, store_session: StoreSession
+    ) -> None:
+        token, session = await store_session(
+            issued_ago=SESSION_ABSOLUTE_LIFETIME - timedelta(seconds=1)
+        )
+
+        authenticated = await use_case(AuthenticateSessionQueryDTO(token.value))
+
+        assert authenticated.user_id == session.user_id.value
+
+
+class TestUseRecording:
+    async def test_a_use_is_recorded_once_the_interval_has_passed(
+        self,
+        use_case: AuthenticateSession,
+        uow: FakeUnitOfWork,
+        clock: FakeClock,
+        store_session: StoreSession,
+    ) -> None:
+        token, session = await store_session(
+            last_used_ago=SESSION_USE_RECORDING_INTERVAL
+        )
+
+        await use_case(AuthenticateSessionQueryDTO(token.value))
+
+        stored = await uow.sessions.find_by_token_hash(session.token_hash)
+        assert stored is not None
+        assert stored.last_used_at == clock.now()
+        assert uow.committed
+
+    async def test_a_use_within_the_interval_writes_nothing(
+        self,
+        use_case: AuthenticateSession,
+        uow: FakeUnitOfWork,
+        store_session: StoreSession,
+    ) -> None:
+        # Otherwise every request would write to the database.
+        token, session = await store_session(
+            last_used_ago=SESSION_USE_RECORDING_INTERVAL - timedelta(seconds=1)
+        )
+
+        await use_case(AuthenticateSessionQueryDTO(token.value))
 
         stored = await uow.sessions.find_by_token_hash(session.token_hash)
         assert stored is not None
