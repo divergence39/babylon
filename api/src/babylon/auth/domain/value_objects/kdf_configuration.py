@@ -4,6 +4,7 @@ from dataclasses import dataclass
 from typing import Final
 
 from babylon.auth.domain.exceptions import KdfConfigurationValidationError
+from babylon.auth.domain.value_objects._validation import is_integer
 
 MIN_MEMORY_KB: Final[int] = 65_536
 MAX_MEMORY_KB: Final[int] = 1_048_576
@@ -12,11 +13,6 @@ MAX_ITERATIONS: Final[int] = 10
 MIN_PARALLELISM: Final[int] = 1
 MAX_PARALLELISM: Final[int] = 16
 _SUPPORTED_ALGO: Final[str] = "argon2id"
-
-
-def _is_integer(value: object) -> bool:
-    # bool is a subclass of int, so it must be excluded explicitly.
-    return isinstance(value, int) and not isinstance(value, bool)
 
 
 @dataclass(frozen=True)
@@ -41,7 +37,7 @@ class KdfConfiguration:
                 reason=f"Only '{_SUPPORTED_ALGO}' is supported.",
             )
 
-        if not _is_integer(self.memory_kb):
+        if not is_integer(self.memory_kb):
             raise KdfConfigurationValidationError(
                 reason="KDF memory must be an integer.",
             )
@@ -52,7 +48,7 @@ class KdfConfiguration:
                 f"{MIN_MEMORY_KB} and {MAX_MEMORY_KB} KiB.",
             )
 
-        if not _is_integer(self.iterations):
+        if not is_integer(self.iterations):
             raise KdfConfigurationValidationError(
                 reason="KDF iterations must be an integer.",
             )
@@ -63,7 +59,7 @@ class KdfConfiguration:
                 f"{MIN_ITERATIONS} and {MAX_ITERATIONS}.",
             )
 
-        if not _is_integer(self.parallelism):
+        if not is_integer(self.parallelism):
             raise KdfConfigurationValidationError(
                 reason="KDF parallelism must be an integer.",
             )

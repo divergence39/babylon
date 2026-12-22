@@ -4,6 +4,7 @@ from dataclasses import dataclass
 from typing import Final
 
 from babylon.auth.domain.exceptions import AggregateVersionValidationError
+from babylon.auth.domain.value_objects._validation import is_integer
 
 _MIN_VERSION: Final[int] = 1
 
@@ -19,7 +20,7 @@ class AggregateVersion:
     value: int
 
     def __post_init__(self) -> None:
-        if isinstance(self.value, bool) or not isinstance(self.value, int):
+        if not is_integer(self.value):
             raise AggregateVersionValidationError(reason="must be an integer.")
 
         if self.value < _MIN_VERSION:
