@@ -266,7 +266,8 @@ class TestUserCredentialRotation:
 class TestUserIdentity:
     def test_users_with_the_same_id_are_the_same_entity(self) -> None:
         """A user stays the same one when their credentials change."""
-        first = _user(id=USER_ID)
+        # Equal ids, not the same object: a reloaded user gets a new one.
+        first = _user(id=UserId(USER_ID.value))
         second = _user(
             id=USER_ID,
             version=OTHER_VERSION,
