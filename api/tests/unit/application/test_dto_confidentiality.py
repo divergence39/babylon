@@ -53,7 +53,7 @@ class TestDtoConfidentiality:
 
     Authentication keys and session tokens authenticate whoever holds them, and
     the username hash allows a dictionary check. The hash of a session token is
-    left out as a precaution.
+    kept out of the representation too, as a precaution.
     """
 
     @pytest.mark.parametrize(
