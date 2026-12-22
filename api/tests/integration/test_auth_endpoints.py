@@ -1341,30 +1341,6 @@ class TestAuthenticationKeyConfidentiality:
             assert key not in caplog.text
             assert all(key not in response.text for response in responses)
 
-    async def test_a_login_failing_on_a_corrupted_record_does_not_log_the_key(
-        self,
-        non_raising_client: AsyncClient,
-        create_registered_user: Callable[..., Awaitable[User]],
-        corrupt_user_record: Callable[[UserId], Awaitable[None]],
-        caplog: pytest.LogCaptureFixture,
-    ) -> None:
-        existing_user = await create_registered_user()
-        await corrupt_user_record(existing_user.id)
-
-        with caplog.at_level(logging.ERROR):
-            response = await _post_login(
-                non_raising_client,
-                EXISTING_USER_LOOKUP_VALUE,
-                DEFAULT_AUTHENTICATION_KEY,
-            )
-
-        assert response.status_code == HTTPStatus.INTERNAL_SERVER_ERROR
-        # The log carries the full traceback, including the chained cause.
-        assert caplog.text
-        for secret in (DEFAULT_AUTHENTICATION_KEY, *sensitive_values(existing_user)):
-            assert secret not in caplog.text
-            assert secret not in response.text
-
 
 class TestConcurrentModification:
     """Optimistic-locking conflicts surfaced through the HTTP API."""
@@ -1411,19 +1387,49 @@ class TestConcurrentModification:
 class TestCorruptedRecord:
     """A stored row that violates domain rules is a server fault, not a client one."""
 
-    async def test_login_options_returns_500_and_logs_when_stored_user_is_corrupted(
+    @pytest.mark.parametrize(
+        ("method", "path", "payload"),
+        [
+            pytest.param(
+                "POST",
+                "/auth/login-options",
+                {"username_hash": EXISTING_USER_LOOKUP_VALUE},
+                id="login-options",
+            ),
+            pytest.param(
+                "POST",
+                "/auth/login",
+                {
+                    "username_hash": EXISTING_USER_LOOKUP_VALUE,
+                    "authentication_key": DEFAULT_AUTHENTICATION_KEY,
+                },
+                id="login",
+            ),
+            pytest.param(
+                "PUT", "/users/me/credentials", _valid_rotate_payload(), id="rotation"
+            ),
+        ],
+    )
+    async def test_a_corrupted_user_is_a_server_error_that_leaks_nothing(
         self,
         non_raising_client: AsyncClient,
+        uow: SqlAlchemyUnitOfWork,
         create_registered_user: Callable[..., Awaitable[User]],
         corrupt_user_record: Callable[[UserId], Awaitable[None]],
         caplog: pytest.LogCaptureFixture,
+        method: str,
+        path: str,
+        payload: dict[str, Any],
     ) -> None:
         existing_user = await create_registered_user()
+        token, _ = await store_session_with_token(
+            uow, existing_user, issued_at=datetime.now(UTC)
+        )
         await corrupt_user_record(existing_user.id)
 
-        with caplog.at_level(logging.ERROR):
-            response = await _post_login_options(
-                non_raising_client, EXISTING_USER_LOOKUP_VALUE
+        with caplog.at_level(logging.DEBUG):
+            response = await non_raising_client.request(
+                method, path, json=payload, headers=_bearer(token.value)
             )
 
         assert response.status_code == HTTPStatus.INTERNAL_SERVER_ERROR
@@ -1432,11 +1438,42 @@ class TestCorruptedRecord:
         error_records = [r for r in caplog.records if r.levelno == logging.ERROR]
         assert len(error_records) == 1
         # The log carries the full traceback, including the chained cause.
-        for sensitive_value in (
+        assert "CorruptedRecordError" in caplog.text
+        for secret in (
             *sensitive_values(existing_user),
             EXISTING_USER_LOOKUP_VALUE,
+            DEFAULT_AUTHENTICATION_KEY,
+            NEW_AUTHENTICATION_KEY,
+            token.value,
         ):
-            assert sensitive_value not in caplog.text
+            assert secret not in caplog.text
+            assert secret not in response.text
+
+    @pytest.mark.parametrize("send_request", _SESSION_ENDPOINTS)
+    async def test_a_corrupted_session_is_a_server_error_and_not_a_rejection(
+        self,
+        non_raising_client: AsyncClient,
+        uow: SqlAlchemyUnitOfWork,
+        create_registered_user: Callable[..., Awaitable[User]],
+        corrupt_stored_sessions: Callable[[], Awaitable[None]],
+        caplog: pytest.LogCaptureFixture,
+        send_request: _SessionEndpoint,
+    ) -> None:
+        """A 401 would pass the corruption off as a session that ended."""
+        existing_user = await create_registered_user()
+        token, _ = await store_session_with_token(
+            uow, existing_user, issued_at=datetime.now(UTC)
+        )
+        await corrupt_stored_sessions()
+
+        with caplog.at_level(logging.DEBUG):
+            response = await send_request(non_raising_client, _bearer(token.value))
+
+        assert response.status_code == HTTPStatus.INTERNAL_SERVER_ERROR
+        assert response.json()["code"] == "INTERNAL_SERVER_ERROR"
+        assert "CorruptedRecordError" in caplog.text
+        assert token.value not in caplog.text
+        assert token.value not in response.text
 
 
 class TestUnparsableBody:
