@@ -122,17 +122,23 @@ class TestSharedExceptionHandlers:
         # Driver messages embed SQL parameters, which may contain credential hashes.
         assert _DATABASE_DRIVER_DIAGNOSTIC not in caplog.text
 
-    @pytest.mark.parametrize(
-        "route",
-        [
-            pytest.param("/test/unexpected-error", id="unexpected-error"),
-            pytest.param("/test/rootless-domain-error", id="rootless-domain-error"),
-        ],
-    )
-    async def test_an_unmapped_error_answers_a_generic_500_without_details(
-        self, client: AsyncClient, route: str
+    async def test_an_unexpected_error_answers_a_generic_500_without_details(
+        self, client: AsyncClient
     ) -> None:
-        response = await client.get(route)
+        response = await client.get("/test/unexpected-error")
+
+        assert response.status_code == HTTPStatus.INTERNAL_SERVER_ERROR
+        assert response.json() == {
+            "code": "INTERNAL_SERVER_ERROR",
+            "detail": "An unexpected error occurred.",
+        }
+        assert _SENSITIVE_DIAGNOSTIC not in response.text
+
+    async def test_a_rootless_domain_error_answers_a_generic_500_without_details(
+        self, client: AsyncClient
+    ) -> None:
+        """Without a root it has no status of its own: it is a bug, not an answer."""
+        response = await client.get("/test/rootless-domain-error")
 
         assert response.status_code == HTTPStatus.INTERNAL_SERVER_ERROR
         assert response.json() == {
