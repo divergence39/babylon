@@ -25,7 +25,6 @@ LOOKUP_VALUE = "MpY6dddb+ipakoYR7mxT69OdERLt+aocCgrztICn9X8="
 
 
 class TestGetLoginOptions:
-    @pytest.mark.asyncio
     async def test_get_login_options_user_exists(
         self, uow, salt_generator, username_indexer, user_factory
     ):
@@ -48,7 +47,6 @@ class TestGetLoginOptions:
         assert username_indexer.calls == [UsernameHash(LOOKUP_VALUE)]
         assert not uow.committed
 
-    @pytest.mark.asyncio
     async def test_get_login_options_user_does_not_exist(
         self, uow, salt_generator, username_indexer
     ):
@@ -67,7 +65,6 @@ class TestGetLoginOptions:
         assert not uow.committed
         assert uow.rolled_back
 
-    @pytest.mark.asyncio
     async def test_user_stored_under_the_raw_lookup_value_is_not_found(
         self,
         uow,
@@ -95,7 +92,6 @@ class TestGetLoginOptions:
 
         assert response.salt == salt_generator.SALT.value
 
-    @pytest.mark.asyncio
     async def test_invalid_lookup_value_is_rejected_before_indexing(
         self, uow, salt_generator, username_indexer
     ):

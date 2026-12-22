@@ -54,7 +54,6 @@ async def user(uow: SqlAlchemyUnitOfWork) -> User:
     return stored_user
 
 
-@pytest.mark.asyncio
 async def test_added_session_is_found_with_all_its_state(
     uow: SqlAlchemyUnitOfWork, user: User
 ) -> None:
@@ -77,7 +76,6 @@ async def test_added_session_is_found_with_all_its_state(
     assert stored.last_used_at.utcoffset() is not None
 
 
-@pytest.mark.asyncio
 async def test_unknown_session_is_not_found(
     uow: SqlAlchemyUnitOfWork, user: User
 ) -> None:
@@ -87,7 +85,6 @@ async def test_unknown_session_is_not_found(
     assert await _stored_session(uow, unknown) is None
 
 
-@pytest.mark.asyncio
 async def test_record_use_persists_the_new_last_use_time(
     uow: SqlAlchemyUnitOfWork, user: User
 ) -> None:
@@ -106,7 +103,6 @@ async def test_record_use_persists_the_new_last_use_time(
     assert stored.issued_at == ISSUED_AT
 
 
-@pytest.mark.asyncio
 async def test_record_use_never_moves_the_last_use_time_backwards(
     uow: SqlAlchemyUnitOfWork, user: User
 ) -> None:
@@ -130,7 +126,6 @@ async def test_record_use_never_moves_the_last_use_time_backwards(
     assert stored.last_used_at == ISSUED_AT + timedelta(minutes=9)
 
 
-@pytest.mark.asyncio
 async def test_record_use_of_a_deleted_session_is_ignored(
     uow: SqlAlchemyUnitOfWork, user: User
 ) -> None:
@@ -145,7 +140,6 @@ async def test_record_use_of_a_deleted_session_is_ignored(
     assert await _stored_session(uow, session) is None
 
 
-@pytest.mark.asyncio
 async def test_delete_removes_only_the_given_session(
     uow: SqlAlchemyUnitOfWork, user: User
 ) -> None:
@@ -162,7 +156,6 @@ async def test_delete_removes_only_the_given_session(
     assert await _stored_session(uow, kept) is not None
 
 
-@pytest.mark.asyncio
 async def test_delete_of_an_unknown_session_is_not_an_error(
     uow: SqlAlchemyUnitOfWork, user: User
 ) -> None:
@@ -174,7 +167,6 @@ async def test_delete_of_an_unknown_session_is_not_an_error(
         await uow.commit()
 
 
-@pytest.mark.asyncio
 async def test_delete_if_unchanged_deletes_a_session_stored_as_given(
     uow: SqlAlchemyUnitOfWork, user: User
 ) -> None:
@@ -194,7 +186,6 @@ async def test_delete_if_unchanged_deletes_a_session_stored_as_given(
     assert await _stored_session(uow, kept) is not None
 
 
-@pytest.mark.asyncio
 async def test_delete_if_unchanged_keeps_a_session_used_since_it_was_loaded(
     uow: SqlAlchemyUnitOfWork, user: User
 ) -> None:
@@ -220,7 +211,6 @@ async def test_delete_if_unchanged_keeps_a_session_used_since_it_was_loaded(
     assert stored.last_used_at == used.last_used_at
 
 
-@pytest.mark.asyncio
 async def test_delete_if_unchanged_of_an_unknown_session_is_not_an_error(
     uow: SqlAlchemyUnitOfWork, user: User
 ) -> None:
@@ -234,7 +224,6 @@ async def test_delete_if_unchanged_of_an_unknown_session_is_not_an_error(
     assert await _stored_session(uow, unknown) is None
 
 
-@pytest.mark.asyncio
 async def test_delete_all_of_user_keeps_the_sessions_of_other_users(
     uow: SqlAlchemyUnitOfWork, user: User
 ) -> None:
@@ -257,7 +246,6 @@ async def test_delete_all_of_user_keeps_the_sessions_of_other_users(
     assert await _stored_session(uow, others) is not None
 
 
-@pytest.mark.asyncio
 async def test_find_all_of_user_returns_every_session_of_the_user_expired_ones_too(
     uow: SqlAlchemyUnitOfWork, user: User
 ) -> None:
@@ -279,7 +267,6 @@ async def test_find_all_of_user_returns_every_session_of_the_user_expired_ones_t
     }
 
 
-@pytest.mark.asyncio
 async def test_find_all_of_user_does_not_return_the_sessions_of_other_users(
     uow: SqlAlchemyUnitOfWork, user: User
 ) -> None:
@@ -297,7 +284,6 @@ async def test_find_all_of_user_does_not_return_the_sessions_of_other_users(
     assert [session.token_hash for session in found] == [own.token_hash]
 
 
-@pytest.mark.asyncio
 async def test_find_all_of_user_returns_an_empty_list_for_a_user_without_sessions(
     uow: SqlAlchemyUnitOfWork, user: User
 ) -> None:
@@ -307,7 +293,6 @@ async def test_find_all_of_user_returns_an_empty_list_for_a_user_without_session
     assert found == []
 
 
-@pytest.mark.asyncio
 async def test_deleting_a_user_deletes_their_sessions(
     uow: SqlAlchemyUnitOfWork,
     session_factory: async_sessionmaker[AsyncSession],
@@ -326,7 +311,6 @@ async def test_deleting_a_user_deletes_their_sessions(
     assert await _stored_session(uow, session) is None
 
 
-@pytest.mark.asyncio
 async def test_changes_without_commit_are_rolled_back(
     uow: SqlAlchemyUnitOfWork, user: User
 ) -> None:
@@ -343,7 +327,6 @@ async def test_changes_without_commit_are_rolled_back(
     assert await _stored_session(uow, kept) is not None
 
 
-@pytest.mark.asyncio
 async def test_find_reports_a_row_breaking_domain_rules_as_corrupted(
     uow: SqlAlchemyUnitOfWork,
     corrupt_stored_sessions: Callable[[], Awaitable[None]],

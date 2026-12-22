@@ -33,7 +33,6 @@ from babylon.shared.infrastructure.database.exceptions import CorruptedRecordErr
 from .factories import UserFactory, sensitive_values
 
 
-@pytest.mark.asyncio
 async def test_save_and_find_user_returns_pure_domain_entity(
     uow: SqlAlchemyUnitOfWork,
     user_factory: type[UserFactory],
@@ -57,7 +56,6 @@ async def test_save_and_find_user_returns_pure_domain_entity(
     assert retrieved_user.version == user.version
 
 
-@pytest.mark.asyncio
 async def test_last_modification_time_set_on_insert(
     uow: SqlAlchemyUnitOfWork,
     user_factory: type[UserFactory],
@@ -85,7 +83,6 @@ async def test_last_modification_time_set_on_insert(
     )
 
 
-@pytest.mark.asyncio
 async def test_last_modification_time_updates_on_change(
     uow: SqlAlchemyUnitOfWork,
     user_factory: type[UserFactory],
@@ -131,7 +128,6 @@ async def test_last_modification_time_updates_on_change(
     assert updated_model.last_modification_time > initial_time
 
 
-@pytest.mark.asyncio
 async def test_save_without_commit_does_not_persist(
     uow: SqlAlchemyUnitOfWork,
     user_factory: type[UserFactory],
@@ -150,7 +146,6 @@ async def test_save_without_commit_does_not_persist(
     assert retrieved_user is None
 
 
-@pytest.mark.asyncio
 async def test_unique_violation_rolls_back_and_allows_retry(
     uow: SqlAlchemyUnitOfWork,
     user_factory: type[UserFactory],
@@ -194,7 +189,6 @@ async def test_unique_violation_rolls_back_and_allows_retry(
     assert retrieved.id == retry_user.id
 
 
-@pytest.mark.asyncio
 async def test_find_by_username_index_returns_pure_domain_entity(
     uow: SqlAlchemyUnitOfWork,
     user_factory: type[UserFactory],
@@ -215,7 +209,6 @@ async def test_find_by_username_index_returns_pure_domain_entity(
     assert retrieved_user.version == user.version
 
 
-@pytest.mark.asyncio
 async def test_find_by_id_returns_none_if_not_found(
     uow: SqlAlchemyUnitOfWork,
     user_factory: type[UserFactory],
@@ -229,7 +222,6 @@ async def test_find_by_id_returns_none_if_not_found(
     assert retrieved_user is None
 
 
-@pytest.mark.asyncio
 async def test_prevent_duplicate_canonical_usernames(
     uow: SqlAlchemyUnitOfWork,
     user_factory: type[UserFactory],
@@ -261,7 +253,6 @@ async def test_prevent_duplicate_canonical_usernames(
     assert username_index not in full_traceback
 
 
-@pytest.mark.asyncio
 async def test_update_to_a_taken_username_index_raises_user_already_exists(
     uow: SqlAlchemyUnitOfWork,
     user_factory: type[UserFactory],
@@ -292,7 +283,6 @@ async def test_update_to_a_taken_username_index_raises_user_already_exists(
             await uow.commit()
 
 
-@pytest.mark.asyncio
 async def test_other_integrity_errors_are_not_reported_as_an_existing_username(
     uow: SqlAlchemyUnitOfWork,
     user_factory: type[UserFactory],
@@ -316,7 +306,6 @@ async def test_other_integrity_errors_are_not_reported_as_an_existing_username(
             await uow.commit()
 
 
-@pytest.mark.asyncio
 async def test_uow_rollback_prevents_persistence(
     uow: SqlAlchemyUnitOfWork,
     user_factory: type[UserFactory],
@@ -335,7 +324,6 @@ async def test_uow_rollback_prevents_persistence(
     assert retrieved_user is None
 
 
-@pytest.mark.asyncio
 async def test_update_existing_user(
     uow: SqlAlchemyUnitOfWork,
     user_factory: type[UserFactory],
@@ -377,7 +365,6 @@ async def test_update_existing_user(
     assert updated_user.version == user.version
 
 
-@pytest.mark.asyncio
 async def test_find_by_id_reports_invalid_stored_row_as_corrupted(
     uow: SqlAlchemyUnitOfWork,
     user_factory: type[UserFactory],
@@ -400,7 +387,6 @@ async def test_find_by_id_reports_invalid_stored_row_as_corrupted(
         assert sensitive_value not in str(error_info.value)
 
 
-@pytest.mark.asyncio
 async def test_find_by_username_index_reports_invalid_stored_row_as_corrupted(
     uow: SqlAlchemyUnitOfWork,
     user_factory: type[UserFactory],
@@ -423,7 +409,6 @@ async def test_find_by_username_index_reports_invalid_stored_row_as_corrupted(
         assert sensitive_value not in str(error_info.value)
 
 
-@pytest.mark.asyncio
 @pytest.mark.parametrize(
     ("parameter", "json_value"),
     [
@@ -458,7 +443,6 @@ async def test_find_by_id_reports_wrongly_typed_stored_kdf_parameter_as_corrupte
     assert str(user.id.value) in str(error_info.value)
 
 
-@pytest.mark.asyncio
 @pytest.mark.parametrize(
     "json_value",
     [
@@ -489,7 +473,6 @@ async def test_find_by_id_reports_malformed_stored_kdf_configuration_as_corrupte
     assert str(user.id.value) in str(error_info.value)
 
 
-@pytest.mark.asyncio
 async def test_find_by_id_accepts_extra_keys_in_stored_kdf_configuration(
     uow: SqlAlchemyUnitOfWork,
     user_factory: type[UserFactory],
@@ -519,7 +502,6 @@ async def test_find_by_id_accepts_extra_keys_in_stored_kdf_configuration(
     assert loaded.kdf_configuration == user.kdf_configuration
 
 
-@pytest.mark.asyncio
 async def test_concurrent_updates_raise_conflict(
     session_factory: async_sessionmaker[AsyncSession],
     user_factory: type[UserFactory],
@@ -596,7 +578,6 @@ def _rotate_credentials_times(user: User, times: int, seed: int) -> None:
         )
 
 
-@pytest.mark.asyncio
 async def test_update_after_several_changes_is_not_a_conflict(
     uow: SqlAlchemyUnitOfWork,
     user_factory: type[UserFactory],
@@ -622,7 +603,6 @@ async def test_update_after_several_changes_is_not_a_conflict(
     assert stored_user.authentication_verifier == loaded_user.authentication_verifier
 
 
-@pytest.mark.asyncio
 async def test_stale_update_is_rejected_however_many_times_it_bumped_the_version(
     session_factory: async_sessionmaker[AsyncSession],
     user_factory: type[UserFactory],
@@ -660,7 +640,6 @@ async def test_stale_update_is_rejected_however_many_times_it_bumped_the_version
     assert stored_user.authentication_verifier == winner.authentication_verifier
 
 
-@pytest.mark.asyncio
 async def test_find_by_id_for_update_returns_none_if_not_found(
     uow: SqlAlchemyUnitOfWork,
     user_factory: type[UserFactory],
@@ -674,7 +653,6 @@ async def test_find_by_id_for_update_returns_none_if_not_found(
     assert retrieved_user is None
 
 
-@pytest.mark.asyncio
 async def test_find_by_username_index_for_update_returns_none_if_not_found(
     uow: SqlAlchemyUnitOfWork,
     user_factory: type[UserFactory],
@@ -690,7 +668,6 @@ async def test_find_by_username_index_for_update_returns_none_if_not_found(
     assert retrieved_user is None
 
 
-@pytest.mark.asyncio
 async def test_a_reservation_ends_with_a_rollback(
     committing_session_factory: async_sessionmaker[AsyncSession],
     user_factory: type[UserFactory],

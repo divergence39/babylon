@@ -400,7 +400,6 @@ async def _store_session_due_for_use_recording(
     return token
 
 
-@pytest.mark.asyncio
 async def test_a_rotation_waits_for_a_login_in_flight_and_revokes_its_session(
     committing_session_factory: async_sessionmaker[AsyncSession],
     committed_user: User,
@@ -431,7 +430,6 @@ async def test_a_rotation_waits_for_a_login_in_flight_and_revokes_its_session(
     )
 
 
-@pytest.mark.asyncio
 async def test_a_login_waits_for_a_rotation_in_flight_and_then_fails_with_the_old_key(
     committing_session_factory: async_sessionmaker[AsyncSession],
     committed_user: User,
@@ -462,7 +460,6 @@ async def test_a_login_waits_for_a_rotation_in_flight_and_then_fails_with_the_ol
     assert await _count_sessions_of(committing_session_factory, committed_user) == 0
 
 
-@pytest.mark.asyncio
 async def test_two_rotations_reserving_at_once_are_serialized(
     committing_session_factory: async_sessionmaker[AsyncSession],
     committed_user: User,
@@ -503,7 +500,6 @@ async def test_two_rotations_reserving_at_once_are_serialized(
     )
 
 
-@pytest.mark.asyncio
 async def test_a_rotation_during_a_login_cleaning_expired_sessions_does_not_deadlock(
     committing_session_factory: async_sessionmaker[AsyncSession],
     committed_user: User,
@@ -544,7 +540,6 @@ async def test_a_rotation_during_a_login_cleaning_expired_sessions_does_not_dead
     assert await _count_sessions_of(committing_session_factory, committed_user) == 0
 
 
-@pytest.mark.asyncio
 async def test_a_rotation_waits_for_a_request_recording_a_use_and_revokes_its_session(
     committing_session_factory: async_sessionmaker[AsyncSession],
     committed_user: User,
@@ -578,7 +573,6 @@ async def test_a_rotation_waits_for_a_request_recording_a_use_and_revokes_its_se
     assert await _count_sessions_of(committing_session_factory, committed_user) == 0
 
 
-@pytest.mark.asyncio
 async def test_a_login_does_not_delete_a_session_whose_use_is_being_recorded(
     committing_session_factory: async_sessionmaker[AsyncSession],
     committed_user: User,
