@@ -1,11 +1,11 @@
 import base64
 import hashlib
+import traceback
 
 import pytest
 
 from babylon.auth.domain.exceptions import UsernameHashValidationError
 from babylon.auth.domain.value_objects import UsernameHash
-from tests.unit.base64_cases import VALID_BASE64
 
 
 class TestUsernameHash:
@@ -18,15 +18,11 @@ class TestUsernameHash:
         with pytest.raises(UsernameHashValidationError):
             UsernameHash("Spike_Spiegel")
 
+    def test_the_error_for_a_plain_username_does_not_show_it(self) -> None:
+        username = "Spike_Spiegel"
 
-class TestUsernameHashConfidentiality:
-    """The lookup value is a dictionary-checkable digest: it must not be logged."""
+        with pytest.raises(UsernameHashValidationError) as error_info:
+            UsernameHash(username)
 
-    def test_repr_and_str_do_not_reveal_the_lookup_value(self) -> None:
-        username_hash = UsernameHash(VALID_BASE64)
-
-        assert VALID_BASE64 not in repr(username_hash)
-        assert VALID_BASE64 not in str(username_hash)
-
-    def test_a_container_repr_does_not_reveal_the_lookup_value(self) -> None:
-        assert VALID_BASE64 not in repr([UsernameHash(VALID_BASE64)])
+        formatted = "".join(traceback.format_exception(error_info.value))
+        assert username not in formatted

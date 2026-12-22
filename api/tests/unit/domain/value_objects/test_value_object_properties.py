@@ -4,6 +4,7 @@ What is specific to one of them is tested in its own file.
 """
 
 import base64
+import traceback
 from dataclasses import FrozenInstanceError
 from typing import cast
 from uuid import UUID
@@ -82,6 +83,25 @@ EACH_BASE64_VALUE_OBJECT_AND_ITS_ERROR = pytest.mark.parametrize(
     ],
 )
 
+EACH_CONFIDENTIAL_VALUE_OBJECT = pytest.mark.parametrize(
+    "value_object",
+    [
+        # Whoever holds the key or the token can act as the user.
+        pytest.param(AuthenticationKey(VALID_BASE64), id="authentication-key"),
+        pytest.param(SessionToken(VALID_BASE64), id="session-token"),
+        # With the pepper, it lets an attacker test master passwords offline.
+        pytest.param(
+            AuthenticationVerifier(VALID_BASE64), id="authentication-verifier"
+        ),
+        # It can be checked against a dictionary of usernames.
+        pytest.param(UsernameHash(VALID_BASE64), id="username-hash"),
+        # It identifies a user in storage.
+        pytest.param(UsernameIndex(VALID_BASE64), id="username-index"),
+        # ADR-011 does not require it to stay secret: hiding it is a precaution.
+        pytest.param(SessionTokenHash(VALID_BASE64), id="session-token-hash"),
+    ],
+)
+
 
 class TestCanonicalBase64:
     @pytest.mark.parametrize("canonical_value", CANONICAL_BASE64_CASES)
@@ -129,6 +149,72 @@ class TestCanonicalBase64:
     ) -> None:
         with pytest.raises(error_class, match="must be a string"):
             value_object_class(cast(str, not_a_string))
+
+
+class TestConfidentiality:
+    """Representations and errors may end up in logs.
+
+    The salt is not confidential, since the server sends it to anyone who asks for
+    the login options, but a rejected value may be anything, so its error is
+    checked as well.
+    """
+
+    # Part of a value is a leak too, such as its first characters or the last ones
+    # after a mask: each test looks for both ends, not for the whole value.
+
+    @EACH_CONFIDENTIAL_VALUE_OBJECT
+    def test_the_repr_does_not_show_the_value(self, value_object: object) -> None:
+        shown = repr(value_object)
+
+        assert VALID_BASE64[:4] not in shown
+        assert VALID_BASE64[-4:] not in shown
+
+    @EACH_CONFIDENTIAL_VALUE_OBJECT
+    def test_the_text_form_does_not_show_the_value(self, value_object: object) -> None:
+        shown = str(value_object)
+
+        assert VALID_BASE64[:4] not in shown
+        assert VALID_BASE64[-4:] not in shown
+
+    @EACH_CONFIDENTIAL_VALUE_OBJECT
+    def test_the_repr_of_a_container_does_not_show_the_value(
+        self, value_object: object
+    ) -> None:
+        shown = repr([value_object])
+
+        assert VALID_BASE64[:4] not in shown
+        assert VALID_BASE64[-4:] not in shown
+
+    @EACH_BASE64_VALUE_OBJECT_AND_ITS_ERROR
+    def test_the_error_for_a_malformed_value_does_not_show_it(
+        self,
+        value_object_class: type[Base64ValueObject],
+        error_class: type[DomainValidationError],
+    ) -> None:
+        # Almost a valid value: a client bug would send something this close to a
+        # real credential.
+        malformed_value = VALID_BASE64[:-2] + "9="
+
+        with pytest.raises(error_class, match="canonical Base64") as error_info:
+            value_object_class(malformed_value)
+
+        formatted = "".join(traceback.format_exception(error_info.value))
+        assert malformed_value[:4] not in formatted
+        assert malformed_value[-4:] not in formatted
+
+    @EACH_BASE64_VALUE_OBJECT_AND_ITS_ERROR
+    def test_the_error_for_a_value_of_the_wrong_type_does_not_show_it(
+        self,
+        value_object_class: type[Base64ValueObject],
+        error_class: type[DomainValidationError],
+    ) -> None:
+        with pytest.raises(error_class) as error_info:
+            value_object_class(cast(str, VALID_BASE64.encode()))
+
+        # The bytes form, b'...', contains the text, so this finds both.
+        formatted = "".join(traceback.format_exception(error_info.value))
+        assert VALID_BASE64[:4] not in formatted
+        assert VALID_BASE64[-4:] not in formatted
 
 
 class TestEquality:
