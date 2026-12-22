@@ -114,6 +114,25 @@ async def test_a_recorded_use_is_stored_as_the_last_use_time(
     assert stored.issued_at == ISSUED_AT
 
 
+async def test_a_recorded_use_leaves_the_other_sessions_unchanged(
+    uow: SqlAlchemyUnitOfWork, user: User, other_user: User
+) -> None:
+    used = SessionFactory.build(user_id=user.id)
+    same_user = SessionFactory.build(user_id=user.id)
+    another_user = SessionFactory.build(user_id=other_user.id)
+    await store_sessions(uow, used, same_user, another_user)
+    used.record_use(ISSUED_AT + timedelta(minutes=5))
+
+    async with uow:
+        await uow.sessions.record_use(used)
+        await uow.commit()
+
+    for unused in (same_user, another_user):
+        stored = await _stored_session(uow, unused)
+        assert stored is not None
+        assert stored.last_used_at == ISSUED_AT
+
+
 async def test_an_older_use_never_moves_the_last_use_time_backwards(
     uow: SqlAlchemyUnitOfWork, user: User
 ) -> None:
@@ -255,6 +274,14 @@ async def test_deleting_every_session_of_a_user_keeps_those_of_other_users(
     assert await _stored_session(uow, first) is None
     assert await _stored_session(uow, second) is None
     assert await _stored_session(uow, others) is not None
+
+
+async def test_deleting_every_session_of_a_user_without_sessions_is_not_an_error(
+    uow: SqlAlchemyUnitOfWork, user: User
+) -> None:
+    async with uow:
+        await uow.sessions.delete_all_of_user(user.id)
+        await uow.commit()
 
 
 async def test_every_session_of_a_user_is_found_expired_ones_too(
