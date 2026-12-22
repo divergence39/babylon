@@ -40,26 +40,58 @@ from .factories import (
 )
 from .persistence import store_user
 
+type _FindUser = Callable[[SqlAlchemyUnitOfWork, User], Awaitable[User | None]]
 
-async def test_a_stored_user_is_found_by_id_with_every_field(
-    uow: SqlAlchemyUnitOfWork,
+_USER_FINDERS: dict[str, _FindUser] = {
+    "find_by_id": lambda uow, user: uow.users.find_by_id(user.id),
+    "find_by_id_for_update": lambda uow, user: uow.users.find_by_id_for_update(user.id),
+    "find_by_username_index": lambda uow, user: uow.users.find_by_username_index(
+        user.username_index
+    ),
+    "find_by_username_index_for_update": lambda uow, user: (
+        uow.users.find_by_username_index_for_update(user.username_index)
+    ),
+}
+
+
+@pytest.mark.parametrize("find_user", _USER_FINDERS.values(), ids=_USER_FINDERS.keys())
+async def test_a_stored_user_is_found_with_every_field(
+    uow: SqlAlchemyUnitOfWork, find_user: _FindUser
 ) -> None:
-    user = UserFactory.build()
+    user = UserFactory.build(
+        version=2,
+        kdf_configuration=KdfConfiguration(
+            algorithm="argon2id", memory_kb=128000, iterations=5, parallelism=2
+        ),
+    )
+    await store_user(uow, user)
 
     async with uow:
-        await uow.users.add(user)
-        await uow.commit()
+        found = await find_user(uow, user)
+
+    assert found is not None
+    assert found.id == user.id
+    assert found.username_index == user.username_index
+    assert found.salt == user.salt
+    assert found.authentication_verifier == user.authentication_verifier
+    assert found.kdf_configuration == user.kdf_configuration
+    assert found.version == user.version
+
+
+@pytest.mark.parametrize("find_user", _USER_FINDERS.values(), ids=_USER_FINDERS.keys())
+async def test_an_unknown_user_is_not_found_among_others(
+    uow: SqlAlchemyUnitOfWork, find_user: _FindUser
+) -> None:
+    await store_user(
+        uow,
+        UserFactory.build(user_id=OTHER_USER_ID, username_index=OTHER_USERNAME_INDEX),
+    )
+    unknown = UserFactory.build()
 
     async with uow:
-        retrieved_user = await uow.users.find_by_id(user.id)
+        found = await find_user(uow, unknown)
 
-    assert retrieved_user is not None
-    assert retrieved_user.id == user.id
-    assert retrieved_user.username_index == user.username_index
-    assert retrieved_user.salt == user.salt
-    assert retrieved_user.authentication_verifier == user.authentication_verifier
-    assert retrieved_user.kdf_configuration == user.kdf_configuration
-    assert retrieved_user.version == user.version
+    assert found is None
 
 
 async def test_a_new_user_gets_a_timezone_aware_modification_time(
@@ -167,32 +199,6 @@ async def test_a_unit_of_work_can_be_used_again_after_a_taken_username(
 
     assert retrieved is not None
     assert retrieved.id == retry_user.id
-
-
-async def test_a_stored_user_is_found_by_username_index(
-    uow: SqlAlchemyUnitOfWork,
-) -> None:
-    user = UserFactory.build()
-
-    await store_user(uow, user)
-
-    async with uow:
-        retrieved_user = await uow.users.find_by_username_index(user.username_index)
-
-    assert retrieved_user is not None
-    assert retrieved_user.id == user.id
-    assert retrieved_user.version == user.version
-
-
-async def test_an_unknown_user_is_not_found_by_id(
-    uow: SqlAlchemyUnitOfWork,
-) -> None:
-    user = UserFactory.build()
-
-    async with uow:
-        retrieved_user = await uow.users.find_by_id(user.id)
-
-    assert retrieved_user is None
 
 
 async def test_adding_a_user_with_a_taken_username_is_rejected(
@@ -539,30 +545,6 @@ async def test_a_stale_update_is_a_conflict_however_many_times_it_bumped_the_ver
     assert stored_user is not None
     assert stored_user.version == AggregateVersion(2)
     assert stored_user.authentication_verifier == winner.authentication_verifier
-
-
-async def test_an_unknown_user_is_not_found_by_id_for_update(
-    uow: SqlAlchemyUnitOfWork,
-) -> None:
-    user = UserFactory.build()
-
-    async with uow:
-        retrieved_user = await uow.users.find_by_id_for_update(user.id)
-
-    assert retrieved_user is None
-
-
-async def test_an_unknown_user_is_not_found_by_username_index_for_update(
-    uow: SqlAlchemyUnitOfWork,
-) -> None:
-    user = UserFactory.build()
-
-    async with uow:
-        retrieved_user = await uow.users.find_by_username_index_for_update(
-            user.username_index
-        )
-
-    assert retrieved_user is None
 
 
 async def test_a_reservation_ends_with_a_rollback(
