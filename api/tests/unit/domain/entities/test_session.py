@@ -60,21 +60,51 @@ class TestSessionCreation:
         assert session.last_used_at == last_used_at
 
     @pytest.mark.parametrize(
+        ("argument", "reason"),
+        [
+            pytest.param(
+                "token_hash", "token_hash must be a SessionTokenHash", id="token_hash"
+            ),
+            pytest.param("user_id", "user_id must be a UserId", id="user_id"),
+            pytest.param("issued_at", "issued_at must be a datetime", id="issued_at"),
+            pytest.param(
+                "last_used_at", "last_used_at must be a datetime", id="last_used_at"
+            ),
+        ],
+    )
+    def test_an_argument_of_the_wrong_type_is_rejected(
+        self, argument: str, reason: str
+    ) -> None:
+        with pytest.raises(
+            SessionValidationError, match=f"^Validation failed for Session: {reason}$"
+        ):
+            _session(**{argument: WRONG_TYPE_VALUE})
+
+    @pytest.mark.parametrize(
         "argument", ["token_hash", "user_id", "issued_at", "last_used_at"]
     )
-    def test_an_argument_of_the_wrong_type_is_rejected(self, argument: str) -> None:
-        with pytest.raises(SessionValidationError):
+    def test_a_type_error_does_not_contain_the_rejected_value(
+        self, argument: str
+    ) -> None:
+        """The message is returned to the client."""
+        with pytest.raises(SessionValidationError) as error:
             _session(**{argument: WRONG_TYPE_VALUE})
+
+        assert WRONG_TYPE_VALUE not in str(error.value)
 
     @pytest.mark.parametrize("argument", ["issued_at", "last_used_at"])
     def test_a_naive_datetime_is_rejected(self, argument: str) -> None:
         naive_datetime: Any = ISSUED_AT.replace(tzinfo=None)
 
-        with pytest.raises(SessionValidationError):
+        with pytest.raises(
+            SessionValidationError, match=f"{argument} must be timezone-aware"
+        ):
             _session(**{argument: naive_datetime})
 
     def test_a_last_use_before_the_issue_time_is_rejected(self) -> None:
-        with pytest.raises(SessionValidationError):
+        with pytest.raises(
+            SessionValidationError, match="last_used_at must not precede issued_at"
+        ):
             _session(last_used_at=ISSUED_AT - ONE_SECOND)
 
 
@@ -133,7 +163,7 @@ class TestSessionExpiry:
         assert _session().is_expired(now)
 
     def test_a_naive_now_is_rejected(self) -> None:
-        with pytest.raises(SessionValidationError):
+        with pytest.raises(SessionValidationError, match="now must be timezone-aware"):
             _session().is_expired(ISSUED_AT.replace(tzinfo=None))
 
 
@@ -145,7 +175,7 @@ class TestSessionRecordingInterval:
         assert _session().is_use_recording_due(now)
 
     def test_a_naive_now_is_rejected(self) -> None:
-        with pytest.raises(SessionValidationError):
+        with pytest.raises(SessionValidationError, match="now must be timezone-aware"):
             _session().is_use_recording_due(ISSUED_AT.replace(tzinfo=None))
 
 
@@ -170,7 +200,9 @@ class TestSessionRecordUse:
         last_used_at = ISSUED_AT + timedelta(minutes=5)
         session = _session(last_used_at=last_used_at)
 
-        with pytest.raises(SessionValidationError):
+        with pytest.raises(
+            SessionValidationError, match="now must not precede the last use"
+        ):
             session.record_use(last_used_at - ONE_SECOND)
 
         assert session.last_used_at == last_used_at
@@ -178,7 +210,7 @@ class TestSessionRecordUse:
     def test_a_naive_now_is_rejected_and_keeps_the_state(self) -> None:
         session = _session()
 
-        with pytest.raises(SessionValidationError):
+        with pytest.raises(SessionValidationError, match="now must be timezone-aware"):
             session.record_use(ISSUED_AT.replace(tzinfo=None))
 
         assert session.last_used_at == ISSUED_AT
@@ -186,7 +218,7 @@ class TestSessionRecordUse:
     def test_a_now_that_is_not_a_datetime_is_rejected(self) -> None:
         text: Any = "2026-01-01T12:05:00Z"
 
-        with pytest.raises(SessionValidationError):
+        with pytest.raises(SessionValidationError, match="now must be a datetime"):
             _session().record_use(text)
 
     def test_a_session_expired_by_the_idle_timeout_cannot_be_revived(self) -> None:
