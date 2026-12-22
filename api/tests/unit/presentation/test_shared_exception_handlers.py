@@ -7,7 +7,7 @@ from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
 from pydantic import BaseModel
 
-from babylon.shared.domain.exceptions import DomainError
+from babylon.shared.domain.exceptions import DomainError, DomainValidationError
 from babylon.shared.infrastructure.database.exceptions import DatabaseUnavailableError
 from babylon.shared.presentation.exception_handlers import register_exception_handlers
 
@@ -39,6 +39,10 @@ def dummy_app() -> FastAPI:
     @app.get("/test/unexpected-error")
     def raise_unexpected_error() -> None:
         raise _UnexpectedError(_SENSITIVE_DIAGNOSTIC)
+
+    @app.get("/test/domain-validation-error")
+    def raise_domain_validation_error() -> None:
+        raise DomainValidationError("Widget", "must be shiny.")
 
     @app.get("/test/rootless-domain-error")
     def raise_rootless_domain_error() -> None:
@@ -78,6 +82,17 @@ class TestSharedExceptionHandlers:
                 "body.value: Input should be a valid integer, "
                 "unable to parse string as an integer"
             ),
+        }
+
+    async def test_a_domain_validation_error_answers_422_with_its_reason(
+        self, client: AsyncClient
+    ) -> None:
+        response = await client.get("/test/domain-validation-error")
+
+        assert response.status_code == HTTPStatus.UNPROCESSABLE_CONTENT
+        assert response.json() == {
+            "code": "VALIDATION_ERROR",
+            "detail": "Validation failed for Widget: must be shiny.",
         }
 
     async def test_an_unavailable_database_answers_503_without_internals(
