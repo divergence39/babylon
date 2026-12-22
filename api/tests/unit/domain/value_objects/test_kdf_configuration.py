@@ -87,6 +87,20 @@ class TestKdfConfiguration:
             (65_536, 3, 4.0, "KDF parallelism must be an integer"),
             (65_536, 3, "4", "KDF parallelism must be an integer"),
         ],
+        ids=[
+            "memory-bool",
+            "memory-fractional-float",
+            "memory-whole-float",
+            "memory-str",
+            "iterations-bool",
+            "iterations-fractional-float",
+            "iterations-whole-float",
+            "iterations-str",
+            "parallelism-bool",
+            "parallelism-fractional-float",
+            "parallelism-whole-float",
+            "parallelism-str",
+        ],
     )
     def test_cannot_create_non_integer_configuration(
         self,
