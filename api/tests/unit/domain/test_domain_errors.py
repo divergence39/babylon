@@ -3,6 +3,7 @@ import pytest
 from babylon.auth.application.exceptions import UserNotFoundError
 from babylon.auth.domain.exceptions import (
     InvalidCredentialsError,
+    InvalidSessionError,
     UserAlreadyExistsError,
     UserConcurrencyError,
     UserValidationError,
@@ -50,12 +51,16 @@ class TestSemanticRoots:
     def test_invalid_credentials_are_not_a_validation_failure(self) -> None:
         assert not issubclass(InvalidCredentialsError, DomainValidationError)
 
+    def test_an_invalid_session_is_an_authentication_failure(self) -> None:
+        assert issubclass(InvalidSessionError, AuthenticationError)
+
 
 class TestErrorCodes:
     @pytest.mark.parametrize(
         ("error", "expected_code"),
         [
             (InvalidCredentialsError, "INVALID_CREDENTIALS"),
+            (InvalidSessionError, "INVALID_SESSION"),
             (UserNotFoundError, "USER_NOT_FOUND"),
             (UserAlreadyExistsError, "USER_ALREADY_EXISTS"),
             (UserConcurrencyError, "USER_CONCURRENT_MODIFICATION"),
