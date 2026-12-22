@@ -1290,20 +1290,56 @@ class TestAuthenticationKeyConfidentiality:
         ],
         ids=["login", "register", "rotate", "rotate-new"],
     )
-    async def test_a_rejected_key_is_not_echoed_in_the_response(
+    async def test_a_malformed_key_is_neither_logged_nor_echoed(
         self,
         client: AsyncClient,
         authenticated_user: AuthenticatedUser,
+        caplog: pytest.LogCaptureFixture,
         method: str,
         path: str,
         payload: dict[str, Any],
     ) -> None:
-        response = await client.request(
-            method, path, json=payload, headers=authenticated_user.headers
-        )
+        with caplog.at_level(logging.DEBUG):
+            response = await client.request(
+                method, path, json=payload, headers=authenticated_user.headers
+            )
 
         assert response.status_code == HTTPStatus.UNPROCESSABLE_CONTENT
         assert NON_CANONICAL_AUTHENTICATION_KEY not in response.text
+        assert NON_CANONICAL_AUTHENTICATION_KEY not in caplog.text
+
+    async def test_a_well_formed_key_is_neither_logged_nor_echoed(
+        self, client: AsyncClient, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        with caplog.at_level(logging.DEBUG):
+            registration = await client.post("/users", json=_valid_register_payload())
+            rejected_login = await _post_login(
+                client, NEW_USERNAME_HASH, OTHER_AUTHENTICATION_KEY
+            )
+            login = await _post_login(
+                client, NEW_USERNAME_HASH, DEFAULT_AUTHENTICATION_KEY
+            )
+            headers = _bearer(login.json()["session_token"])
+            rejected_rotation = await _put_rotation(
+                client, headers, current_authentication_key=OTHER_AUTHENTICATION_KEY
+            )
+            rotation = await _put_rotation(client, headers)
+
+        responses = [registration, rejected_login, login, rejected_rotation, rotation]
+        assert [response.status_code for response in responses] == [
+            HTTPStatus.CREATED,
+            HTTPStatus.UNAUTHORIZED,
+            HTTPStatus.OK,
+            HTTPStatus.UNAUTHORIZED,
+            HTTPStatus.NO_CONTENT,
+        ]
+        for key in (
+            DEFAULT_AUTHENTICATION_KEY,
+            OTHER_AUTHENTICATION_KEY,
+            NEW_AUTHENTICATION_KEY,
+        ):
+            assert key not in caplog.text
+            assert all(key not in response.text for response in responses)
 
     async def test_a_login_failing_on_a_corrupted_record_does_not_log_the_key(
         self,
