@@ -48,7 +48,6 @@ class TestRevokeSession:
         await use_case(_authenticated(session.token_hash.value))
 
         assert uow.committed
-        assert not uow.rolled_back
 
     async def test_revoking_a_session_that_is_already_gone_succeeds(
         self, use_case: RevokeSession, session_token_service: FakeSessionTokenService

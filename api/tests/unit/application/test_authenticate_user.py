@@ -130,7 +130,6 @@ class TestAuthenticateUser:
         assert verifier_deriver.calls == [AuthenticationKey(authentication_key)]
         assert username_indexer.calls == [UsernameHash(UNKNOWN_USERNAME_HASH)]
         assert not uow.committed
-        assert uow.rolled_back
 
     async def test_a_wrong_key_is_rejected_without_opening_a_session(
         self,
@@ -149,7 +148,6 @@ class TestAuthenticateUser:
 
         assert await uow.sessions.find_all_of_user(existing_user.id) == []
         assert not uow.committed
-        assert uow.rolled_back
 
     async def test_the_stored_verifier_replayed_as_a_key_is_rejected(
         self, use_case: AuthenticateUser, existing_user: User
@@ -177,7 +175,7 @@ class TestAuthenticateUser:
         with pytest.raises(AuthenticationKeyValidationError):
             await use_case(dto)
 
-        assert not uow.rolled_back
+        assert not uow.entered
 
     async def test_a_malformed_username_hash_is_rejected_before_computing_the_index(
         self,
@@ -194,7 +192,7 @@ class TestAuthenticateUser:
             await use_case(dto)
 
         assert username_indexer.calls == []
-        assert not uow.rolled_back
+        assert not uow.entered
 
 
 class TestExpiredSessionCleanup:

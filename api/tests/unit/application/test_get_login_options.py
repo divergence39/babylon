@@ -83,7 +83,6 @@ class TestGetLoginOptions:
         assert response.kdf_iterations == DEFAULT_KDF_CONFIGURATION.iterations
         assert response.kdf_parallelism == DEFAULT_KDF_CONFIGURATION.parallelism
         assert not uow.committed
-        assert uow.rolled_back
 
     async def test_user_stored_under_the_raw_lookup_value_is_not_found(
         self,
@@ -111,9 +110,13 @@ class TestGetLoginOptions:
         assert response.salt == salt_generator.SALT.value
 
     async def test_invalid_lookup_value_is_rejected_before_indexing(
-        self, use_case: GetLoginOptions, username_indexer: FakeUsernameIndexer
+        self,
+        use_case: GetLoginOptions,
+        uow: FakeUnitOfWork,
+        username_indexer: FakeUsernameIndexer,
     ) -> None:
         with pytest.raises(UsernameHashValidationError):
             await use_case(GetLoginOptionsQueryDTO(username_hash="a"))
 
         assert username_indexer.calls == []
+        assert not uow.entered

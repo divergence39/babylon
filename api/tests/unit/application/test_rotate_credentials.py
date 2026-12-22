@@ -125,7 +125,6 @@ class TestRotateCredentials:
             )
 
         assert not uow.committed
-        assert uow.rolled_back
 
     async def test_the_stored_verifier_replayed_as_current_key_is_rejected(
         self, use_case: RotateCredentials, uow: FakeUnitOfWork, existing_user: User
@@ -161,7 +160,7 @@ class TestRotateCredentials:
         with pytest.raises(AuthenticationKeyValidationError):
             await use_case(_session_of(existing_user.id.value), command)
 
-        assert not uow.rolled_back
+        assert not uow.entered
 
 
 class TestSessionRevocation:

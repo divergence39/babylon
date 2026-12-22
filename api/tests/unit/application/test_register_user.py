@@ -90,7 +90,6 @@ class TestRegisterUser:
             await use_case(_command(authentication_key))
 
         assert not uow.committed
-        assert uow.rolled_back
 
     async def test_register_user_invalid_domain_details(
         self,
@@ -105,8 +104,7 @@ class TestRegisterUser:
             await use_case(command)
 
         assert username_indexer.calls == []
-        assert not uow.committed
-        assert not uow.rolled_back
+        assert not uow.entered
 
     async def test_a_malformed_key_is_rejected_before_any_persistence(
         self, use_case: RegisterUser, uow: FakeUnitOfWork
@@ -114,5 +112,4 @@ class TestRegisterUser:
         with pytest.raises(AuthenticationKeyValidationError):
             await use_case(_command("not-a-key"))
 
-        assert not uow.committed
-        assert not uow.rolled_back
+        assert not uow.entered

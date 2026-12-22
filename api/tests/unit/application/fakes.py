@@ -150,6 +150,7 @@ class FakeUnitOfWork(IUnitOfWork):
     def __init__(self) -> None:
         self._users = FakeUserRepository()
         self._sessions = FakeSessionRepository()
+        self.entered = False
         self.committed = False
         self.rolled_back = False
 
@@ -162,6 +163,7 @@ class FakeUnitOfWork(IUnitOfWork):
         return self._sessions
 
     async def __aenter__(self) -> FakeUnitOfWork:
+        self.entered = True
         self.committed = False
         self.rolled_back = False
         return self

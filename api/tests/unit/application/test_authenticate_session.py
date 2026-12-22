@@ -55,18 +55,22 @@ class TestAuthenticateSession:
         assert not uow.committed
 
     async def test_a_missing_token_is_rejected(
-        self, use_case: AuthenticateSession
+        self, use_case: AuthenticateSession, uow: FakeUnitOfWork
     ) -> None:
         with pytest.raises(InvalidSessionError):
             await use_case(AuthenticateSessionQueryDTO(None))
 
+        assert not uow.entered
+
     async def test_a_malformed_token_is_rejected_as_an_invalid_session(
-        self, use_case: AuthenticateSession
+        self, use_case: AuthenticateSession, uow: FakeUnitOfWork
     ) -> None:
         # A uniform 401: a validation error would let a caller tell a malformed
         # token from an unknown one (specification section 5.3, Rejection).
         with pytest.raises(InvalidSessionError):
             await use_case(AuthenticateSessionQueryDTO("not-base64"))
+
+        assert not uow.entered
 
     @pytest.mark.parametrize("rejection", ["malformed", "expired"])
     async def test_a_rejection_leaves_no_token_in_the_exception_chain(
