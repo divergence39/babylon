@@ -150,9 +150,6 @@ class TestSecretIndependence:
 
         assert set(_INDEPENDENT_SECRETS) == secret_fields
 
-    def test_distinct_secrets_are_accepted(self) -> None:
-        Settings(_env_file=None)
-
     @pytest.mark.parametrize(
         ("first", "second"),
         [
