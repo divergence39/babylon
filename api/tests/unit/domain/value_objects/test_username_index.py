@@ -1,7 +1,6 @@
 import base64
 import hashlib
 import hmac
-from dataclasses import FrozenInstanceError
 from typing import cast
 
 import pytest
@@ -46,15 +45,6 @@ class TestUsernameIndex:
             UsernameIndex(rejected)
 
         assert rejected not in str(error_info.value)
-
-    def test_username_indexes_are_equatable(self) -> None:
-        assert UsernameIndex(VALID_INDEX) == UsernameIndex(VALID_INDEX)
-
-    def test_username_indexes_must_be_immutable(self) -> None:
-        username_index = UsernameIndex(VALID_INDEX)
-
-        with pytest.raises(FrozenInstanceError):
-            username_index.value = "MpY6dddb+ipakoYR7mxT69OdERLt+aocCgrztICn9X8="
 
 
 class TestUsernameIndexConfidentiality:

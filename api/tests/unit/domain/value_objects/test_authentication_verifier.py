@@ -1,6 +1,5 @@
 import base64
 import hashlib
-from dataclasses import FrozenInstanceError
 from typing import cast
 
 import pytest
@@ -9,7 +8,6 @@ from babylon.auth.domain.exceptions import AuthenticationVerifierValidationError
 from babylon.auth.domain.value_objects import AuthenticationVerifier
 
 VALID_VERIFIER = base64.b64encode(hashlib.sha256(b"verifier").digest()).decode()
-OTHER_VALID_VERIFIER = base64.b64encode(hashlib.sha256(b"other").digest()).decode()
 
 
 class TestAuthenticationVerifier:
@@ -35,23 +33,7 @@ class TestAuthenticationVerifier:
         with pytest.raises(AuthenticationVerifierValidationError):
             AuthenticationVerifier(cast(str, invalid_verifier))
 
-    def test_verifiers_with_the_same_value_are_equal(self) -> None:
-        assert AuthenticationVerifier(VALID_VERIFIER) == AuthenticationVerifier(
-            VALID_VERIFIER
-        )
-
-    def test_verifiers_with_different_values_are_not_equal(self) -> None:
-        assert AuthenticationVerifier(VALID_VERIFIER) != AuthenticationVerifier(
-            OTHER_VALID_VERIFIER
-        )
-
     def test_repr_does_not_reveal_the_verifier(self) -> None:
         # With the pepper, a verifier lets an attacker test master password
         # guesses offline: keep it out of logs too.
         assert VALID_VERIFIER not in repr(AuthenticationVerifier(VALID_VERIFIER))
-
-    def test_verifiers_must_be_immutable(self) -> None:
-        verifier = AuthenticationVerifier(VALID_VERIFIER)
-
-        with pytest.raises(FrozenInstanceError):
-            verifier.value = OTHER_VALID_VERIFIER

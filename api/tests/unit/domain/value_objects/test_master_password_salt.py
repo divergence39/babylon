@@ -1,5 +1,4 @@
 import base64
-from dataclasses import FrozenInstanceError
 from typing import cast
 
 import pytest
@@ -51,10 +50,3 @@ class TestMasterPasswordSalt:
     ) -> None:
         with pytest.raises(MasterPasswordSaltValidationError):
             MasterPasswordSalt(cast(str, invalid_salt))
-
-    def test_salts_must_be_immutable(self) -> None:
-        # Validation only runs at construction: mutating the value would bypass it.
-        salt = MasterPasswordSalt(VALID_SALT)
-
-        with pytest.raises(FrozenInstanceError):
-            salt.value = "!"

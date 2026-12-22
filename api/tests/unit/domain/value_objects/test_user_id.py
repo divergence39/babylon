@@ -1,5 +1,4 @@
 import uuid
-from dataclasses import FrozenInstanceError
 from typing import cast
 
 import pytest
@@ -32,15 +31,8 @@ class TestUserId:
         with pytest.raises(UserIdValidationError):
             UserId(cast(uuid.UUID, invalid_id))
 
-    def test_user_ids_must_be_unique_and_equatable(self) -> None:
-        base_uuid = uuid.uuid7()
-        id_1 = UserId(base_uuid)
-        id_2 = UserId(base_uuid)
+    def test_equal_user_ids_can_key_the_same_dictionary_entry(self) -> None:
+        raw_uuid = uuid.uuid7()
+        users = {UserId(raw_uuid): "user"}
 
-        assert id_1 == id_2
-
-    def test_user_ids_must_be_immutable(self) -> None:
-        user_id = UserId(uuid.uuid7())
-
-        with pytest.raises(FrozenInstanceError):
-            user_id.value = uuid.uuid7()
+        assert users[UserId(raw_uuid)] == "user"

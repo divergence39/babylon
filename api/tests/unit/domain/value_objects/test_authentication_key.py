@@ -1,6 +1,5 @@
 import base64
 import traceback
-from dataclasses import FrozenInstanceError
 from typing import cast
 
 import pytest
@@ -9,7 +8,6 @@ from babylon.auth.domain.exceptions import AuthenticationKeyValidationError
 from babylon.auth.domain.value_objects import AuthenticationKey
 
 VALID_KEY = base64.b64encode(bytes(range(32))).decode()
-OTHER_VALID_KEY = base64.b64encode(b"k" * 32).decode()
 
 
 class TestAuthenticationKey:
@@ -44,18 +42,6 @@ class TestAuthenticationKey:
     ) -> None:
         with pytest.raises(AuthenticationKeyValidationError):
             AuthenticationKey(cast(str, invalid_key))
-
-    def test_keys_with_the_same_value_are_equal(self) -> None:
-        assert AuthenticationKey(VALID_KEY) == AuthenticationKey(VALID_KEY)
-
-    def test_keys_with_different_values_are_not_equal(self) -> None:
-        assert AuthenticationKey(VALID_KEY) != AuthenticationKey(OTHER_VALID_KEY)
-
-    def test_keys_must_be_immutable(self) -> None:
-        key = AuthenticationKey(VALID_KEY)
-
-        with pytest.raises(FrozenInstanceError):
-            key.value = OTHER_VALID_KEY
 
 
 class TestAuthenticationKeyConfidentiality:

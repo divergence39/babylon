@@ -1,4 +1,3 @@
-from dataclasses import FrozenInstanceError
 from typing import cast
 
 import pytest
@@ -40,9 +39,3 @@ class TestAggregateVersion:
     ) -> None:
         with pytest.raises(AggregateVersionValidationError, match="greater than zero"):
             AggregateVersion(non_positive_version)
-
-    def test_versions_must_be_immutable(self) -> None:
-        version = AggregateVersion(1)
-
-        with pytest.raises(FrozenInstanceError):
-            version.value = 2

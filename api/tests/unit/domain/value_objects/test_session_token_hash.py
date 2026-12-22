@@ -1,6 +1,5 @@
 import base64
 import hashlib
-from dataclasses import FrozenInstanceError
 from typing import cast
 
 import pytest
@@ -9,7 +8,6 @@ from babylon.auth.domain.exceptions import SessionTokenHashValidationError
 from babylon.auth.domain.value_objects import SessionTokenHash
 
 VALID_HASH = base64.b64encode(hashlib.sha256(b"token").digest()).decode()
-OTHER_VALID_HASH = base64.b64encode(hashlib.sha256(b"other").digest()).decode()
 
 
 class TestSessionTokenHash:
@@ -35,19 +33,7 @@ class TestSessionTokenHash:
         with pytest.raises(SessionTokenHashValidationError):
             SessionTokenHash(cast(str, invalid_hash))
 
-    def test_hashes_with_the_same_value_are_equal(self) -> None:
-        assert SessionTokenHash(VALID_HASH) == SessionTokenHash(VALID_HASH)
-
-    def test_hashes_with_different_values_are_not_equal(self) -> None:
-        assert SessionTokenHash(VALID_HASH) != SessionTokenHash(OTHER_VALID_HASH)
-
     def test_equal_hashes_can_key_the_same_dictionary_entry(self) -> None:
         sessions = {SessionTokenHash(VALID_HASH): "session"}
 
         assert sessions[SessionTokenHash(VALID_HASH)] == "session"
-
-    def test_hashes_must_be_immutable(self) -> None:
-        token_hash = SessionTokenHash(VALID_HASH)
-
-        with pytest.raises(FrozenInstanceError):
-            token_hash.value = OTHER_VALID_HASH

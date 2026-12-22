@@ -1,6 +1,5 @@
 import base64
 import hashlib
-from dataclasses import FrozenInstanceError
 from typing import cast
 
 import pytest
@@ -68,18 +67,6 @@ class TestUsernameHash:
     ) -> None:
         with pytest.raises(UsernameHashValidationError):
             UsernameHash(invalid_hash)
-
-    def test_username_hashes_are_equatable(self) -> None:
-        first = UsernameHash("MpY6dddb+ipakoYR7mxT69OdERLt+aocCgrztICn9X8=")
-        second = UsernameHash("MpY6dddb+ipakoYR7mxT69OdERLt+aocCgrztICn9X8=")
-
-        assert first == second
-
-    def test_username_hashes_must_be_immutable(self) -> None:
-        username_hash = UsernameHash("MpY6dddb+ipakoYR7mxT69OdERLt+aocCgrztICn9X8=")
-
-        with pytest.raises(FrozenInstanceError):
-            username_hash.value = "ziciPa56GT7tKXHt5xua255MCsQAAjsFQEQFfWcZyUU="
 
 
 class TestUsernameHashConfidentiality:

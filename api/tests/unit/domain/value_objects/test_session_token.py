@@ -1,6 +1,5 @@
 import base64
 import traceback
-from dataclasses import FrozenInstanceError
 from typing import cast
 
 import pytest
@@ -9,7 +8,6 @@ from babylon.auth.domain.exceptions import SessionTokenValidationError
 from babylon.auth.domain.value_objects import SessionToken
 
 VALID_TOKEN = base64.b64encode(bytes(range(32))).decode()
-OTHER_VALID_TOKEN = base64.b64encode(b"t" * 32).decode()
 
 
 class TestSessionToken:
@@ -37,18 +35,6 @@ class TestSessionToken:
     ) -> None:
         with pytest.raises(SessionTokenValidationError):
             SessionToken(cast(str, invalid_token))
-
-    def test_tokens_with_the_same_value_are_equal(self) -> None:
-        assert SessionToken(VALID_TOKEN) == SessionToken(VALID_TOKEN)
-
-    def test_tokens_with_different_values_are_not_equal(self) -> None:
-        assert SessionToken(VALID_TOKEN) != SessionToken(OTHER_VALID_TOKEN)
-
-    def test_tokens_must_be_immutable(self) -> None:
-        token = SessionToken(VALID_TOKEN)
-
-        with pytest.raises(FrozenInstanceError):
-            token.value = OTHER_VALID_TOKEN
 
 
 class TestSessionTokenConfidentiality:

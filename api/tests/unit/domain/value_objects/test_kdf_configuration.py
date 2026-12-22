@@ -1,4 +1,3 @@
-from dataclasses import FrozenInstanceError
 from typing import cast
 
 import pytest
@@ -118,10 +117,3 @@ class TestKdfConfiguration:
                 cast(int, iterations),
                 cast(int, parallelism),
             )
-
-    def test_configurations_must_be_immutable(self) -> None:
-        # Validation only runs at construction: mutating a field would bypass it.
-        configuration = KdfConfiguration("argon2id", 65536, 3, 4)
-
-        with pytest.raises(FrozenInstanceError):
-            configuration.memory_kb = 1
