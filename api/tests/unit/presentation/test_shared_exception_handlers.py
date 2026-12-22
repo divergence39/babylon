@@ -158,3 +158,39 @@ class TestSharedExceptionHandlers:
         )
         assert record.exc_info is not None
         assert isinstance(record.exc_info[1], _UnexpectedError)
+
+    async def test_a_rejected_request_body_is_never_logged(
+        self,
+        async_client: AsyncClient,
+        caplog: pytest.LogCaptureFixture,
+    ) -> None:
+        """A rejected body may hold an authentication key."""
+        with caplog.at_level(logging.DEBUG):
+            response = await async_client.post(
+                "/test/validation-error", json={"value": "confidential-value"}
+            )
+
+        assert response.status_code == HTTPStatus.UNPROCESSABLE_CONTENT
+        assert "confidential-value" not in caplog.text
+
+    async def test_the_headers_and_query_of_a_failed_request_are_never_logged(
+        self,
+        dummy_app: FastAPI,
+        caplog: pytest.LogCaptureFixture,
+    ) -> None:
+        """The Authorization header holds the session token."""
+        async with AsyncClient(
+            base_url="http://testserver",
+            transport=ASGITransport(app=dummy_app, raise_app_exceptions=False),
+        ) as async_client:
+            # Limited to the application: the test client logs the URL it calls.
+            with caplog.at_level(logging.DEBUG, logger="babylon"):
+                await async_client.get(
+                    "/test/unexpected-error",
+                    headers={"Authorization": "Bearer confidential-token"},
+                    params={"filter": "confidential-query"},
+                )
+
+        assert "Unhandled exception occurred" in caplog.text
+        assert "confidential-token" not in caplog.text
+        assert "confidential-query" not in caplog.text
