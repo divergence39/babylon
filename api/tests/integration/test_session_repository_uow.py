@@ -20,22 +20,10 @@ from babylon.shared.domain.exceptions import DomainValidationError
 from babylon.shared.infrastructure.database.exceptions import CorruptedRecordError
 
 from .factories import OTHER_USER_ID, SessionFactory, UserFactory
+from .persistence import store_sessions, store_user
 
 ISSUED_AT = SessionFactory.DEFAULT_ISSUED_AT
 OTHER_USERNAME_INDEX = "T09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT08="
-
-
-async def _store_user(uow: SqlAlchemyUnitOfWork, user: User) -> None:
-    async with uow:
-        await uow.users.add(user)
-        await uow.commit()
-
-
-async def _store_sessions(uow: SqlAlchemyUnitOfWork, *sessions: Session) -> None:
-    async with uow:
-        for session in sessions:
-            await uow.sessions.add(session)
-        await uow.commit()
 
 
 async def _stored_session(
@@ -49,7 +37,17 @@ async def _stored_session(
 async def user(uow: SqlAlchemyUnitOfWork) -> User:
     """Provide a stored user that sessions can belong to."""
     stored_user = UserFactory.build()
-    await _store_user(uow, stored_user)
+    await store_user(uow, stored_user)
+    return stored_user
+
+
+@pytest.fixture
+async def other_user(uow: SqlAlchemyUnitOfWork) -> User:
+    """Provide a second stored user, whose sessions belong to someone else."""
+    stored_user = UserFactory.build(
+        user_id=OTHER_USER_ID, username_index=OTHER_USERNAME_INDEX
+    )
+    await store_user(uow, stored_user)
     return stored_user
 
 
@@ -62,7 +60,7 @@ async def test_added_session_is_found_with_all_its_state(
         issued_at=ISSUED_AT,
         last_used_at=ISSUED_AT + timedelta(minutes=3),
     )
-    await _store_sessions(uow, session)
+    await store_sessions(uow, session)
 
     stored = await _stored_session(uow, session)
 
@@ -89,7 +87,7 @@ async def test_record_use_persists_the_new_last_use_time(
 ) -> None:
     """A recorded use survives a commit and postpones the idle timeout."""
     session = SessionFactory.build(user_id=user.id)
-    await _store_sessions(uow, session)
+    await store_sessions(uow, session)
     session.record_use(ISSUED_AT + timedelta(minutes=5))
 
     async with uow:
@@ -107,7 +105,7 @@ async def test_record_use_never_moves_the_last_use_time_backwards(
 ) -> None:
     """A slower request carrying an older time cannot undo a later recorded use."""
     session = SessionFactory.build(user_id=user.id)
-    await _store_sessions(uow, session)
+    await store_sessions(uow, session)
     latest = SessionFactory.build(
         user_id=user.id,
         token_hash=session.token_hash,
@@ -149,7 +147,7 @@ async def test_delete_removes_only_the_given_session(
     """Revoking one session leaves the others of the same user untouched."""
     revoked = SessionFactory.build(user_id=user.id)
     kept = SessionFactory.build(user_id=user.id)
-    await _store_sessions(uow, revoked, kept)
+    await store_sessions(uow, revoked, kept)
 
     async with uow:
         await uow.sessions.delete(revoked.token_hash)
@@ -176,7 +174,7 @@ async def test_delete_if_unchanged_deletes_a_session_stored_as_given(
     """A session nobody used since it was loaded is deleted, and only that one."""
     deleted = SessionFactory.build(user_id=user.id)
     kept = SessionFactory.build(user_id=user.id)
-    await _store_sessions(uow, deleted, kept)
+    await store_sessions(uow, deleted, kept)
     async with uow:
         loaded = await uow.sessions.find_by_token_hash(deleted.token_hash)
     assert loaded is not None
@@ -194,7 +192,7 @@ async def test_delete_if_unchanged_keeps_a_session_used_since_it_was_loaded(
 ) -> None:
     """A use recorded after the load means the caller decided on stale data."""
     session = SessionFactory.build(user_id=user.id)
-    await _store_sessions(uow, session)
+    await store_sessions(uow, session)
     async with uow:
         loaded = await uow.sessions.find_by_token_hash(session.token_hash)
     assert loaded is not None
@@ -230,17 +228,13 @@ async def test_delete_if_unchanged_of_an_unknown_session_is_not_an_error(
 
 
 async def test_delete_all_of_user_keeps_the_sessions_of_other_users(
-    uow: SqlAlchemyUnitOfWork, user: User
+    uow: SqlAlchemyUnitOfWork, user: User, other_user: User
 ) -> None:
     """Credential rotation revokes every session of that user, and only theirs."""
-    other_user = UserFactory.build(
-        user_id=OTHER_USER_ID, username_index=OTHER_USERNAME_INDEX
-    )
-    await _store_user(uow, other_user)
     first = SessionFactory.build(user_id=user.id)
     second = SessionFactory.build(user_id=user.id)
     others = SessionFactory.build(user_id=other_user.id)
-    await _store_sessions(uow, first, second, others)
+    await store_sessions(uow, first, second, others)
 
     async with uow:
         await uow.sessions.delete_all_of_user(user.id)
@@ -261,7 +255,7 @@ async def test_find_all_of_user_returns_every_session_of_the_user_expired_ones_t
         user_id=user.id, issued_at=ISSUED_AT, last_used_at=ISSUED_AT
     )
     assert expired.is_expired(now)
-    await _store_sessions(uow, valid, expired)
+    await store_sessions(uow, valid, expired)
 
     async with uow:
         found = await uow.sessions.find_all_of_user(user.id)
@@ -273,15 +267,11 @@ async def test_find_all_of_user_returns_every_session_of_the_user_expired_ones_t
 
 
 async def test_find_all_of_user_does_not_return_the_sessions_of_other_users(
-    uow: SqlAlchemyUnitOfWork, user: User
+    uow: SqlAlchemyUnitOfWork, user: User, other_user: User
 ) -> None:
-    other_user = UserFactory.build(
-        user_id=OTHER_USER_ID, username_index=OTHER_USERNAME_INDEX
-    )
-    await _store_user(uow, other_user)
     own = SessionFactory.build(user_id=user.id)
     others = SessionFactory.build(user_id=other_user.id)
-    await _store_sessions(uow, own, others)
+    await store_sessions(uow, own, others)
 
     async with uow:
         found = await uow.sessions.find_all_of_user(user.id)
@@ -305,7 +295,7 @@ async def test_deleting_a_user_deletes_their_sessions(
 ) -> None:
     """The database cascades the removal of a user to their sessions."""
     session = SessionFactory.build(user_id=user.id)
-    await _store_sessions(uow, session)
+    await store_sessions(uow, session)
 
     async with session_factory() as db_session:
         await db_session.execute(
@@ -321,7 +311,7 @@ async def test_changes_without_commit_are_rolled_back(
 ) -> None:
     """Sessions added or deleted in a unit of work that never commits are not kept."""
     kept = SessionFactory.build(user_id=user.id)
-    await _store_sessions(uow, kept)
+    await store_sessions(uow, kept)
     uncommitted = SessionFactory.build(user_id=user.id)
 
     async with uow:
@@ -339,7 +329,7 @@ async def test_find_reports_a_row_breaking_domain_rules_as_corrupted(
 ) -> None:
     """A stored row the domain rejects is reported as corrupted."""
     session = SessionFactory.build(user_id=user.id)
-    await _store_sessions(uow, session)
+    await store_sessions(uow, session)
     await corrupt_stored_sessions()
 
     with pytest.raises(CorruptedRecordError) as error_info:

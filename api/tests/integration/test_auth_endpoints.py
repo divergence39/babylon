@@ -68,11 +68,11 @@ from .factories import (
     OTHER_USER_ID,
     TEST_AUTH_PEPPER,
     TEST_USERNAME_PEPPER,
-    SessionFactory,
     UserFactory,
     compute_test_username_index,
     sensitive_values,
 )
+from .persistence import store_session_with_token, store_user
 
 UNKNOWN_USERNAME_HASH = "a" * 42 + "A="
 OTHER_UNKNOWN_USERNAME_HASH = "b" * 42 + "A="
@@ -263,9 +263,7 @@ def create_registered_user(
             "username_index", compute_test_username_index(EXISTING_USER_LOOKUP_VALUE)
         )
         user = UserFactory.build(**overrides)
-        async with uow:
-            await uow.users.add(user)
-            await uow.commit()
+        await store_user(uow, user)
         return user
 
     return _create
@@ -816,28 +814,6 @@ async def _put_rotation(
     )
 
 
-async def _seed_session(
-    uow: SqlAlchemyUnitOfWork,
-    user: User,
-    *,
-    issued_at: datetime,
-    last_used_at: datetime | None = None,
-) -> str:
-    """Store a session of the user and return the token that opens it."""
-    service = Sha256SessionTokenService()
-    token = service.generate_token()
-    session = SessionFactory.build(
-        user_id=user.id,
-        token_hash=service.hash_token(token),
-        issued_at=issued_at,
-        last_used_at=last_used_at,
-    )
-    async with uow:
-        await uow.sessions.add(session)
-        await uow.commit()
-    return token.value
-
-
 async def _stored_token_hashes(db_session: AsyncSession) -> set[str]:
     result = await db_session.scalars(select(SessionModel.token_hash))
     return set(result)
@@ -884,13 +860,13 @@ def _sends_a_stored_session(
         authenticated_user: AuthenticatedUser,
     ) -> dict[str, str]:
         now = datetime.now(UTC)
-        token = await _seed_session(
+        token, _ = await store_session_with_token(
             uow,
             authenticated_user.user,
             issued_at=now - issued_ago,
             last_used_at=now - last_used_ago,
         )
-        return _bearer(token)
+        return _bearer(token.value)
 
     return setup
 
@@ -1017,14 +993,18 @@ class TestRotateCredentials:
             ).value,
         )
         now = datetime.now(UTC)
-        other_login = await _seed_session(uow, other_user, issued_at=now)
+        _, other_session = await store_session_with_token(
+            uow, other_user, issued_at=now
+        )
         for _ in range(2):
-            await _seed_session(uow, authenticated_user.user, issued_at=now)
+            await store_session_with_token(uow, authenticated_user.user, issued_at=now)
 
         response = await _put_rotation(client, authenticated_user.headers)
 
         assert response.status_code == HTTPStatus.NO_CONTENT
-        assert await _stored_token_hashes(db_session) == {_hash_of(other_login)}
+        assert await _stored_token_hashes(db_session) == {
+            other_session.token_hash.value
+        }
 
     async def test_a_user_id_in_the_body_does_not_rotate_another_users_credentials(
         self,
@@ -1068,7 +1048,7 @@ class TestRotateCredentials:
         db_session: AsyncSession,
         authenticated_user: AuthenticatedUser,
     ) -> None:
-        other_login = await _seed_session(
+        _, other_session = await store_session_with_token(
             uow, authenticated_user.user, issued_at=datetime.now(UTC)
         )
 
@@ -1083,7 +1063,7 @@ class TestRotateCredentials:
         assert response.headers["WWW-Authenticate"] == "Bearer"
         assert await _stored_token_hashes(db_session) == {
             _hash_of(authenticated_user.token),
-            _hash_of(other_login),
+            other_session.token_hash.value,
         }
         retry = await _put_rotation(client, authenticated_user.headers)
         assert retry.status_code == HTTPStatus.NO_CONTENT
@@ -1316,12 +1296,12 @@ class TestSessionUseRecording:
         create_registered_user: Callable[..., Awaitable[User]],
     ) -> None:
         user = await create_registered_user()
-        token = await _seed_session(uow, user, issued_at=clock.now())
+        token, _ = await store_session_with_token(uow, user, issued_at=clock.now())
 
         # Every gap is under the idle timeout, but the total is well over it.
         for _ in range(3):
             clock.advance(timedelta(minutes=10))
-            response = await _probe_session(client, token)
+            response = await _probe_session(client, token.value)
             assert response.json()["code"] == "INVALID_CREDENTIALS"
 
 
