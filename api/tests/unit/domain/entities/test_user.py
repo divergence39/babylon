@@ -250,6 +250,31 @@ class TestUserCredentialRotation:
             "new_kdf_configuration",
         ],
     )
+    def test_a_rotation_with_an_argument_of_the_wrong_type_leaves_the_user_unchanged(
+        self, argument: str
+    ) -> None:
+        user = _user()
+
+        with pytest.raises(UserValidationError):
+            user.rotate_credentials(**{
+                **ROTATION_ARGUMENTS,
+                argument: WRONG_TYPE_VALUE,
+            })
+
+        assert user.salt == SALT
+        assert user.authentication_verifier == VERIFIER
+        assert user.kdf_configuration == KDF_CONFIGURATION
+        assert user.version == VERSION
+
+    @pytest.mark.parametrize(
+        "argument",
+        [
+            "current_authentication_verifier",
+            "new_salt",
+            "new_authentication_verifier",
+            "new_kdf_configuration",
+        ],
+    )
     def test_a_type_error_does_not_contain_the_rejected_value(
         self, argument: str
     ) -> None:
