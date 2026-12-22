@@ -163,6 +163,7 @@ class TestAuthenticateUser:
 
         assert not uow.committed
 
+    @pytest.mark.usefixtures("existing_user")
     @pytest.mark.parametrize(
         ("username_hash", "authentication_key", "error"),
         [
@@ -170,7 +171,16 @@ class TestAuthenticateUser:
                 "a", AUTHENTICATION_KEY, UsernameHashValidationError, id="username-hash"
             ),
             pytest.param(
-                USERNAME_HASH, "a", AuthenticationKeyValidationError, id="key"
+                USERNAME_HASH,
+                "a",
+                AuthenticationKeyValidationError,
+                id="key-for-a-known-user",
+            ),
+            pytest.param(
+                UNKNOWN_USERNAME_HASH,
+                "a",
+                AuthenticationKeyValidationError,
+                id="key-for-an-unknown-user",
             ),
         ],
     )
