@@ -32,8 +32,6 @@ from tests.settings_environment import (
     set_settings_environment,
 )
 
-# Not the input of the test vectors of the adapters: an adapter that ignored its
-# input could not match both.
 _INPUT_BYTES = bytes(range(64, 96))
 _BASE64_INPUT = base64.b64encode(_INPUT_BYTES).decode()
 _STORED_HASH = base64.b64encode(bytes(range(32, 64))).decode()
