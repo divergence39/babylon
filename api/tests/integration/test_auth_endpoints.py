@@ -2,6 +2,7 @@ import base64
 import logging
 import socket
 from collections.abc import AsyncGenerator, Awaitable, Callable
+from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
 from http import HTTPStatus
 from typing import Any, NamedTuple, cast
@@ -93,11 +94,18 @@ WRONG_SCHEME_HEADER = {"Authorization": "Basic dXNlcjpwYXNz"}
 UNSTORED_SESSION_TOKEN = base64.b64encode(b"u" * 32).decode()
 
 
-def _override_dependencies(
-    unit_of_work_factory: Callable[[], SqlAlchemyUnitOfWork],
-) -> None:
-    """Replace the dependencies that need the lifespan, which ASGITransport skips."""
-    app.dependency_overrides[get_uow] = unit_of_work_factory
+@asynccontextmanager
+async def _api_client(
+    session_factory: Callable[[], AsyncSession], *, raise_app_exceptions: bool = True
+) -> AsyncGenerator[AsyncClient]:
+    """Open a client of the application, storing through the given sessions.
+
+    The dependencies that need the lifespan, which ASGITransport skips, are
+    replaced while the client is open.
+    """
+    app.dependency_overrides[get_uow] = lambda: SqlAlchemyUnitOfWork(
+        session_factory=session_factory
+    )
     app.dependency_overrides[get_fallback_salt_generator] = lambda: (
         HmacFallbackSaltGenerator(key=TEST_FALLBACK_SALT_KEY)
     )
@@ -107,6 +115,14 @@ def _override_dependencies(
     app.dependency_overrides[get_username_indexer] = lambda: HmacUsernameIndexer(
         pepper=TEST_USERNAME_PEPPER
     )
+    transport = ASGITransport(app=app, raise_app_exceptions=raise_app_exceptions)
+    try:
+        async with AsyncClient(
+            transport=transport, base_url="http://testserver"
+        ) as api_client:
+            yield api_client
+    finally:
+        app.dependency_overrides.clear()
 
 
 @pytest.fixture
@@ -114,19 +130,8 @@ async def client(
     session_factory: async_sessionmaker[AsyncSession],
 ) -> AsyncGenerator[AsyncClient]:
     """Provide a function-scoped FastAPI TestClient for the test application."""
-
-    def override_get_uow() -> SqlAlchemyUnitOfWork:
-        """Dependency injection for the SqlAlchemyUnitOfWork."""
-        return SqlAlchemyUnitOfWork(session_factory=session_factory)
-
-    _override_dependencies(override_get_uow)
-
-    async with AsyncClient(
-        transport=ASGITransport(app=app), base_url="http://testserver"
-    ) as test_client:
+    async with _api_client(session_factory) as test_client:
         yield test_client
-
-    app.dependency_overrides.clear()
 
 
 @pytest.fixture
@@ -138,19 +143,8 @@ async def non_raising_client(
     Starlette re-raises unhandled exceptions after sending the 500 response, which
     the default ASGITransport would propagate into the test.
     """
-
-    def override_get_uow() -> SqlAlchemyUnitOfWork:
-        return SqlAlchemyUnitOfWork(session_factory=session_factory)
-
-    _override_dependencies(override_get_uow)
-
-    async with AsyncClient(
-        transport=ASGITransport(app=app, raise_app_exceptions=False),
-        base_url="http://testserver",
-    ) as test_client:
+    async with _api_client(session_factory, raise_app_exceptions=False) as test_client:
         yield test_client
-
-    app.dependency_overrides.clear()
 
 
 def _on_a_closed_port(url: URL) -> URL:
@@ -220,20 +214,10 @@ async def _commit_competing_write(
 @pytest.fixture
 async def unreachable_database_client() -> AsyncGenerator[AsyncClient]:
     """Provide a client whose unit of work cannot reach the database."""
-
-    def override_get_uow() -> SqlAlchemyUnitOfWork:
-        return SqlAlchemyUnitOfWork(
-            session_factory=lambda: cast(AsyncSession, _UnreachableDatabaseSession())
-        )
-
-    _override_dependencies(override_get_uow)
-
-    async with AsyncClient(
-        transport=ASGITransport(app=app), base_url="http://testserver"
+    async with _api_client(
+        lambda: cast(AsyncSession, _UnreachableDatabaseSession())
     ) as test_client:
         yield test_client
-
-    app.dependency_overrides.clear()
 
 
 @pytest.fixture
@@ -1613,16 +1597,11 @@ class TestDatabaseUnavailable:
         driver_message: str,
     ) -> None:
         engine = create_async_engine(make_unreachable(make_url(test_database_url)))
-        sessions = async_sessionmaker(bind=engine)
-        _override_dependencies(lambda: SqlAlchemyUnitOfWork(session_factory=sessions))
 
         try:
-            async with AsyncClient(
-                transport=ASGITransport(app=app), base_url="http://testserver"
-            ) as client:
+            async with _api_client(async_sessionmaker(bind=engine)) as client:
                 response = await _post_login_options(client, UNKNOWN_USERNAME_HASH)
         finally:
-            app.dependency_overrides.clear()
             await engine.dispose()
 
         assert response.status_code == HTTPStatus.SERVICE_UNAVAILABLE
