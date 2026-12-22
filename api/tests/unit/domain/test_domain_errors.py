@@ -88,7 +88,7 @@ class TestValidationErrorMessages:
     def test_a_validation_error_names_the_object_it_rejects(
         self, error: Callable[[str], DomainValidationError], rejected_object: str
     ) -> None:
-        """The message is returned to the client."""
+        """The exception handlers send the message of a validation error to clients."""
         assert error("must be valid.").message == (
             f"Validation failed for {rejected_object}: must be valid."
         )

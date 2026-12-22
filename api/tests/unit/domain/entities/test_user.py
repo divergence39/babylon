@@ -128,7 +128,7 @@ class TestUserCreation:
     def test_a_type_error_does_not_contain_the_rejected_value(
         self, argument: str
     ) -> None:
-        """The message is returned to the client."""
+        """The exception handlers send the message of a validation error to clients."""
         with pytest.raises(UserValidationError) as error:
             _user(**{argument: WRONG_TYPE_VALUE})
 
@@ -254,7 +254,7 @@ class TestUserCredentialRotation:
     def test_a_type_error_does_not_contain_the_rejected_value(
         self, argument: str
     ) -> None:
-        """The message is returned to the client."""
+        """The exception handlers send the message of a validation error to clients."""
         with pytest.raises(UserValidationError) as error:
             _user().rotate_credentials(**{
                 **ROTATION_ARGUMENTS,

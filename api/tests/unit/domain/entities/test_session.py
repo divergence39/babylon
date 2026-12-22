@@ -87,7 +87,7 @@ class TestSessionCreation:
     def test_a_type_error_does_not_contain_the_rejected_value(
         self, argument: str
     ) -> None:
-        """The message is returned to the client."""
+        """The exception handlers send the message of a validation error to clients."""
         with pytest.raises(SessionValidationError) as error:
             _session(**{argument: WRONG_TYPE_VALUE})
 
@@ -269,7 +269,7 @@ class TestSessionRecordUse:
         ],
     )
     def test_a_rejected_use_leaves_the_session_unchanged(
-        self, last_used_at: datetime, now: datetime
+        self, last_used_at: datetime, now: Any
     ) -> None:
         session = _session(last_used_at=last_used_at)
 
