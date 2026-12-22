@@ -16,6 +16,7 @@ from sqlalchemy.ext.asyncio import (
 from babylon.auth.domain.entities import Session
 from babylon.auth.domain.value_objects import SessionTokenHash, UserId
 from babylon.auth.infrastructure.database.uow import SqlAlchemyUnitOfWork
+from babylon.shared.infrastructure.database import availability
 from babylon.shared.infrastructure.database.exceptions import DatabaseUnavailableError
 
 from .factories import SessionFactory, UserFactory
@@ -243,3 +244,20 @@ async def test_a_lock_timeout_is_not_reported_as_unavailable(
 
         with pytest.raises(DBAPIError, match="lock timeout"):
             await find_while_the_table_is_locked()
+
+
+async def test_a_wait_for_a_lock_beyond_the_limit_is_reported_as_unavailable(
+    engine: AsyncEngine,
+    session: AsyncSession,
+    lost_uow: SqlAlchemyUnitOfWork,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    async with engine.connect() as blocker:
+        await blocker.execute(text("LOCK TABLE users IN ACCESS EXCLUSIVE MODE"))
+        # Connected first, so that only the wait for the lock meets the limit.
+        await session.execute(text("SELECT 1"))
+        monkeypatch.setattr(availability, "OPERATION_LIMIT_SECONDS", 0.2)
+
+        with pytest.raises(DatabaseUnavailableError):
+            async with lost_uow:
+                await lost_uow.users.find_by_id(_a_user_id())

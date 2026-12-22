@@ -164,7 +164,7 @@ async def test_every_endpoint_reports_a_frozen_database_as_503(
     assert response.json()["code"] == "DATABASE_UNAVAILABLE"
 
 
-async def test_more_requests_than_connections_leave_the_pool_free_and_the_api_recovers(
+async def test_more_requests_than_connections_leave_the_pool_free(
     application: FastAPI, client: AsyncClient, database: _FreezableDatabase
 ) -> None:
     await _open_a_pooled_connection(client)
@@ -183,6 +183,15 @@ async def test_more_requests_than_connections_leave_the_pool_free_and_the_api_re
         HTTPStatus.SERVICE_UNAVAILABLE
     }
     assert _connections_in_use(application) == 0
+
+
+async def test_the_api_recovers_once_the_database_answers_again(
+    client: AsyncClient, database: _FreezableDatabase
+) -> None:
+    await _open_a_pooled_connection(client)
+    database.freeze()
+    response = await _within_deadline(post_login_options(client, UNKNOWN_USERNAME_HASH))
+    assert response.status_code == HTTPStatus.SERVICE_UNAVAILABLE
 
     database.resume()
     response = await _within_deadline(post_login_options(client, UNKNOWN_USERNAME_HASH))

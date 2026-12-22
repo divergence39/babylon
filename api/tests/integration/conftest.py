@@ -30,7 +30,9 @@ from .persistence import store_user
 _TEST_DB_USER = os.getenv("TEST_DB_USER", "zk_admin")
 _TEST_DB_PASSWORD = os.getenv("TEST_DB_PASSWORD", "local_development_password")
 _TEST_DB_NAME = os.getenv("TEST_DB_NAME", "zk_vault_test")
-LOCK_TIMEOUT_MILLISECONDS = "5000"
+# Below the limit of a database operation, which would otherwise expire first and
+# report an unexpected wait for a lock as an unavailable database.
+LOCK_TIMEOUT_MILLISECONDS = "3000"
 ALEMBIC_INI_PATH = Path(__file__).resolve().parents[2] / "alembic.ini"
 
 

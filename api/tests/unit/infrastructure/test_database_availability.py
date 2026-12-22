@@ -50,12 +50,38 @@ async def test_a_wrapped_error_of_a_working_connection_propagates_unchanged() ->
     assert raised.value is error
 
 
+def test_an_operation_ends_within_the_documented_eight_seconds() -> None:
+    assert availability.OPERATION_LIMIT_SECONDS == 5
+    assert availability.CLOSE_LIMIT_SECONDS == 1
+    backstop_seconds = (
+        availability.OPERATION_LIMIT_SECONDS
+        + availability.CLOSE_LIMIT_SECONDS
+        + availability.BACKSTOP_MARGIN_SECONDS
+    )
+    assert backstop_seconds + availability.CLOSE_LIMIT_SECONDS == 8
+
+
+async def test_an_operation_is_interrupted_at_its_own_limit(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(availability, "OPERATION_LIMIT_SECONDS", 0.05)
+    # Out of reach, so that only the limit of the operation can interrupt it.
+    monkeypatch.setattr(availability, "BACKSTOP_MARGIN_SECONDS", 60)
+
+    async with asyncio.timeout(5):
+        with pytest.raises(DatabaseUnavailableError):
+            async with bounded_database_operation():
+                await asyncio.Event().wait()
+
+
 async def test_the_cleanup_of_an_interrupted_operation_has_the_time_to_close(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """A second interruption during the close would leak the connection."""
     monkeypatch.setattr(availability, "OPERATION_LIMIT_SECONDS", 0.01)
-    monkeypatch.setattr(availability, "CLOSE_LIMIT_SECONDS", 0.05)
+    # The close outlasts the margin, so the backstop has to leave room for both.
+    monkeypatch.setattr(availability, "CLOSE_LIMIT_SECONDS", 0.5)
+    monkeypatch.setattr(availability, "BACKSTOP_MARGIN_SECONDS", 0.25)
     is_closed = False
 
     async def wait_then_close() -> None:
