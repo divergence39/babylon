@@ -241,9 +241,12 @@ async def test_updating_a_user_to_a_taken_username_is_rejected(
         new_kdf_configuration=other_with_taken_index.kdf_configuration,
     )
 
-    with pytest.raises(UserAlreadyExistsError):
+    with pytest.raises(UserAlreadyExistsError) as error_info:
         async with uow:
             await uow.users.update(other_with_taken_index)
+
+    full_traceback = "".join(traceback.format_exception(error_info.value))
+    assert owner.username_index.value not in full_traceback
 
 
 async def test_a_duplicate_user_id_is_not_reported_as_a_taken_username(
