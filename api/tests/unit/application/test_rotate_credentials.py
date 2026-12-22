@@ -14,6 +14,9 @@ from babylon.auth.domain.entities import Session, User
 from babylon.auth.domain.exceptions import (
     AuthenticationKeyValidationError,
     InvalidCredentialsError,
+    KdfConfigurationValidationError,
+    MasterPasswordSaltValidationError,
+    UserConcurrencyError,
 )
 from babylon.auth.domain.value_objects import AuthenticationKey, UserId
 
@@ -134,22 +137,39 @@ class TestRotateCredentials:
         assert not uow.committed
 
     @pytest.mark.parametrize(
-        "key_field", ["current_authentication_key", "new_authentication_key"]
+        ("invalid_input", "error"),
+        [
+            pytest.param(
+                {"current_authentication_key": "a"},
+                AuthenticationKeyValidationError,
+                id="current-key",
+            ),
+            pytest.param(
+                {"new_authentication_key": "a"},
+                AuthenticationKeyValidationError,
+                id="new-key",
+            ),
+            pytest.param(
+                {"new_salt": "a"}, MasterPasswordSaltValidationError, id="new-salt"
+            ),
+            pytest.param(
+                {"new_kdf_memory_kb": 1}, KdfConfigurationValidationError, id="new-kdf"
+            ),
+        ],
     )
-    async def test_a_malformed_key_is_rejected_before_looking_up_the_user(
+    async def test_invalid_input_is_rejected_before_looking_up_the_user(
         self,
         use_case: RotateCredentials,
         uow: FakeUnitOfWork,
         existing_user: User,
-        key_field: str,
+        invalid_input: dict[str, Any],
+        error: type[Exception],
     ) -> None:
         # The work done must not depend on what the store holds.
-        command = _command(**{
-            key_field: "$argon2id$v=19$m=65536,t=3,p=4$c29tZXNhbHQ$YQ"
-        })
-
-        with pytest.raises(AuthenticationKeyValidationError):
-            await use_case(_session_of(existing_user.id.value), command)
+        with pytest.raises(error):
+            await use_case(
+                _session_of(existing_user.id.value), _command(**invalid_input)
+            )
 
         assert not uow.entered
 
@@ -199,6 +219,27 @@ class TestSessionRevocation:
                 _session_of(existing_user.id.value),
                 _command(current_authentication_key=OTHER_AUTHENTICATION_KEY),
             )
+
+        assert await _is_stored(uow, session)
+        assert not uow.committed
+
+    async def test_a_version_conflict_revokes_no_session(
+        self,
+        use_case: RotateCredentials,
+        uow: FakeUnitOfWork,
+        existing_user: User,
+        store_session: StoreSession,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        _, session = await store_session(user_id=existing_user.id)
+
+        async def lose_to_a_concurrent_write(user: User) -> None:
+            raise UserConcurrencyError(str(user.id.value))
+
+        monkeypatch.setattr(uow.users, "update", lose_to_a_concurrent_write)
+
+        with pytest.raises(UserConcurrencyError):
+            await use_case(_session_of(existing_user.id.value), _command())
 
         assert await _is_stored(uow, session)
         assert not uow.committed
