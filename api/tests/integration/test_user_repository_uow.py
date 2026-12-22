@@ -5,9 +5,10 @@ import base64
 import json
 import traceback
 from collections.abc import Awaitable, Callable
+from uuid import UUID
 
 import pytest
-from sqlalchemy import select
+from sqlalchemy import select, text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import (
     AsyncSession,
@@ -33,6 +34,7 @@ from babylon.shared.domain.exceptions import DomainValidationError
 from babylon.shared.infrastructure.database.exceptions import CorruptedRecordError
 
 from .factories import (
+    NEWLINE_IN_PLACE_OF_PADDING,
     OTHER_USER_ID,
     OTHER_USERNAME_INDEX,
     UserFactory,
@@ -336,6 +338,76 @@ async def test_every_finder_reports_a_corrupted_user(
     assert (
         str(error_info.value)
         == f"Persisted User '{user.id.value}' violates domain rules."
+    )
+
+
+# Each value is one that a lenient read could repair, by padding it, trimming it or
+# ignoring its case. A malformed index cannot be searched for, and neither can an id
+# of another version, so each case uses a finder that reaches its record.
+@pytest.mark.parametrize(
+    ("corruption", "bad_value", "find_user"),
+    [
+        pytest.param(
+            "UPDATE users SET id = :bad_value WHERE id = :id RETURNING id, id",
+            UUID("018e6c4e-5e13-4fa3-aecd-8c4cc87ed165"),
+            _USER_FINDERS["find_by_username_index"],
+            id="id-not-a-uuid7",
+        ),
+        pytest.param(
+            "UPDATE users SET username_index = :bad_value WHERE id = :id "
+            "RETURNING id, username_index",
+            NEWLINE_IN_PLACE_OF_PADDING,
+            _USER_FINDERS["find_by_id"],
+            id="username-index-with-a-newline",
+        ),
+        pytest.param(
+            "UPDATE users SET salt = :bad_value WHERE id = :id RETURNING id, salt",
+            b"B" * 31,
+            _USER_FINDERS["find_by_id"],
+            id="salt-one-byte-short",
+        ),
+        pytest.param(
+            "UPDATE users SET authentication_verifier = :bad_value WHERE id = :id "
+            "RETURNING id, authentication_verifier",
+            NEWLINE_IN_PLACE_OF_PADDING,
+            _USER_FINDERS["find_by_id"],
+            id="verifier-with-a-newline",
+        ),
+        pytest.param(
+            "UPDATE users SET kdf_configuration = jsonb_set(kdf_configuration, "
+            "'{algorithm}', to_jsonb(CAST(:bad_value AS text))) WHERE id = :id "
+            "RETURNING id, kdf_configuration ->> 'algorithm'",
+            "Argon2id",
+            _USER_FINDERS["find_by_id"],
+            id="kdf-algorithm-in-another-case",
+        ),
+    ],
+)
+async def test_a_corrupted_column_of_a_user_is_reported_and_never_repaired(
+    uow: SqlAlchemyUnitOfWork,
+    session_factory: async_sessionmaker[AsyncSession],
+    corruption: str,
+    bad_value: UUID | str | bytes,
+    find_user: _FindUser,
+) -> None:
+    user = UserFactory.build()
+    await store_user(uow, user)
+    async with session_factory() as db_session:
+        result = await db_session.execute(
+            text(corruption), {"id": user.id.value, "bad_value": bad_value}
+        )
+        record_id, stored_value = result.one()
+        await db_session.commit()
+    # A value the database had already changed would not test how it is read.
+    assert stored_value == bad_value
+
+    with pytest.raises(CorruptedRecordError) as error_info:
+        async with uow:
+            await find_user(uow, user)
+
+    assert isinstance(error_info.value.__cause__, DomainValidationError)
+    assert (
+        str(error_info.value) == f"Persisted User '{record_id}' violates domain rules."
     )
 
 

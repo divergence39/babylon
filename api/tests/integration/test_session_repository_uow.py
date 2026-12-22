@@ -1,7 +1,7 @@
 """Integration tests of session persistence through the Unit of Work."""
 
 from collections.abc import Awaitable, Callable
-from datetime import timedelta
+from datetime import datetime, timedelta
 
 import pytest
 from sqlalchemy import text
@@ -20,6 +20,7 @@ from babylon.shared.domain.exceptions import DomainValidationError
 from babylon.shared.infrastructure.database.exceptions import CorruptedRecordError
 
 from .factories import (
+    NEWLINE_IN_PLACE_OF_PADDING,
     OTHER_USER_ID,
     OTHER_USERNAME_INDEX,
     SessionFactory,
@@ -352,6 +353,56 @@ async def test_every_finder_reports_a_corrupted_session_next_to_a_valid_one(
 
     assert isinstance(error_info.value.__cause__, DomainValidationError)
     # Compared as a whole, so that no stored value can be added to it.
+    assert (
+        str(error_info.value)
+        == f"Persisted Session 'of user {user.id.value}' violates domain rules."
+    )
+
+
+# Each value is one that a lenient read could repair. A malformed token hash cannot be
+# searched for, so the record is reached through its user.
+@pytest.mark.parametrize(
+    ("corruption", "bad_value"),
+    [
+        pytest.param(
+            "UPDATE sessions SET token_hash = :bad_value RETURNING token_hash",
+            NEWLINE_IN_PLACE_OF_PADDING,
+            id="token-hash-with-a-newline",
+        ),
+        pytest.param(
+            "UPDATE sessions SET last_used_at = :bad_value RETURNING last_used_at",
+            ISSUED_AT - timedelta(seconds=1),
+            id="last-use-before-the-issue",
+        ),
+    ],
+)
+async def test_a_corrupted_column_of_a_session_is_reported_and_never_repaired(
+    uow: SqlAlchemyUnitOfWork,
+    session_factory: async_sessionmaker[AsyncSession],
+    user: User,
+    corruption: str,
+    bad_value: str | datetime,
+) -> None:
+    await store_sessions(uow, SessionFactory.build(user_id=user.id))
+    async with session_factory() as db_session:
+        # The constraint keeps out a last use before the issue. It is back once the
+        # transaction of the test is rolled back.
+        await db_session.execute(
+            text(
+                "ALTER TABLE sessions DROP CONSTRAINT ck_sessions_last_use_after_issue"
+            )
+        )
+        result = await db_session.execute(text(corruption), {"bad_value": bad_value})
+        stored_value = result.scalar_one()
+        await db_session.commit()
+    # A value the database had already changed would not test how it is read.
+    assert stored_value == bad_value
+
+    with pytest.raises(CorruptedRecordError) as error_info:
+        async with uow:
+            await uow.sessions.find_all_of_user(user.id)
+
+    assert isinstance(error_info.value.__cause__, DomainValidationError)
     assert (
         str(error_info.value)
         == f"Persisted Session 'of user {user.id.value}' violates domain rules."
