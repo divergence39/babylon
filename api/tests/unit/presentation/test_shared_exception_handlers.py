@@ -151,18 +151,25 @@ class TestSharedExceptionHandlers:
         assert response.status_code == HTTPStatus.UNPROCESSABLE_CONTENT
         assert "confidential-value" not in caplog.text
 
+    @pytest.mark.parametrize(
+        "route",
+        [
+            pytest.param("/test/unexpected-error", id="unexpected-error"),
+            pytest.param("/test/database-unavailable", id="database-unavailable"),
+        ],
+    )
     async def test_the_headers_and_query_of_a_failed_request_are_never_logged(
-        self, client: AsyncClient, caplog: pytest.LogCaptureFixture
+        self, client: AsyncClient, caplog: pytest.LogCaptureFixture, route: str
     ) -> None:
         """The Authorization header holds the session token."""
         # Limited to the application: the test client logs the URL it calls.
         with caplog.at_level(logging.DEBUG, logger="babylon"):
             await client.get(
-                "/test/unexpected-error",
+                route,
                 headers={"Authorization": "Bearer confidential-token"},
                 params={"filter": "confidential-query"},
             )
 
-        assert "Unhandled exception occurred" in caplog.text
+        assert f"GET {route}" in caplog.text
         assert "confidential-token" not in caplog.text
         assert "confidential-query" not in caplog.text
