@@ -86,8 +86,8 @@ OTHER_AUTHENTICATION_KEY = base64.b64encode(b"O" * 32).decode()
 # The same 32 bytes as DEFAULT_AUTHENTICATION_KEY, with the unused bits of the
 # last Base64 character set: well-formed but not canonical.
 NON_CANONICAL_AUTHENTICATION_KEY = DEFAULT_AUTHENTICATION_KEY[:-2] + "t="
-# Well-formed apart from their size: only a length limit can reject them.
 VALID_SALT = base64.b64encode(b"a" * 32).decode()
+# Valid Base64, but of 7,500 bytes instead of 32.
 OVERSIZED_SALT = "a" * 10_000
 OVERSIZED_AUTHENTICATION_KEY = "A" * 10_000
 _DRIVER_MESSAGE = "Connect call failed"
@@ -133,7 +133,7 @@ async def _api_client(
 async def client(
     session_factory: async_sessionmaker[AsyncSession],
 ) -> AsyncGenerator[AsyncClient]:
-    """Provide a function-scoped FastAPI TestClient for the test application."""
+    """Provide a client of the application, storing in the test database."""
     async with _api_client(session_factory) as test_client:
         yield test_client
 
@@ -240,7 +240,7 @@ def clock() -> FakeClock:
 def create_registered_user(
     uow: SqlAlchemyUnitOfWork,
 ) -> Callable[..., Awaitable[User]]:
-    """Provide an async factory to persist customized Users in the test DB.
+    """Provide a helper that stores a user in the test database.
 
     Unless overridden, the user is stored under the index of
     EXISTING_USER_LOOKUP_VALUE, as if it had registered through the API.
@@ -258,7 +258,6 @@ def create_registered_user(
 
 
 def _valid_register_payload(**overrides: Any) -> dict[str, Any]:
-    """Provide a valid payload for registering a user."""
     return {
         "username_hash": NEW_USERNAME_HASH,
         "authentication_key": DEFAULT_AUTHENTICATION_KEY,
@@ -271,7 +270,6 @@ def _valid_register_payload(**overrides: Any) -> dict[str, Any]:
 
 
 def _valid_rotate_payload(**overrides: Any) -> dict[str, Any]:
-    """Provide a valid payload for rotating user credentials."""
     return {
         "current_authentication_key": DEFAULT_AUTHENTICATION_KEY,
         "new_authentication_key": NEW_AUTHENTICATION_KEY,
@@ -312,15 +310,11 @@ async def _read_stored_verifier(db_session: AsyncSession, lookup_value: str) -> 
 
 
 class TestGetLoginOptions:
-    """Integration tests for the /auth/login-options endpoint."""
-
-    async def test_get_login_options(
+    async def test_a_registered_user_gets_their_stored_options(
         self,
         client: AsyncClient,
         create_registered_user: Callable[..., Awaitable[User]],
     ) -> None:
-        """Test the /auth/login-options endpoint."""
-
         existing_user = await create_registered_user()
 
         response = await _post_login_options(client, EXISTING_USER_LOOKUP_VALUE)
@@ -337,12 +331,12 @@ class TestGetLoginOptions:
             ).model_dump()
         )
 
-    async def test_unknown_user_options_are_indistinguishable_from_real_ones(
+    async def test_an_unknown_user_looks_like_a_user_with_the_default_kdf_parameters(
         self,
         client: AsyncClient,
         create_registered_user: Callable[..., Awaitable[User]],
     ) -> None:
-        """An observer must not be able to tell real and decoy responses apart."""
+        """A visible difference would tell an attacker which usernames exist."""
         await create_registered_user()
 
         real = await _post_login_options(client, EXISTING_USER_LOOKUP_VALUE)
@@ -359,7 +353,7 @@ class TestGetLoginOptions:
             decoy_body[field] for field in kdf_fields
         ]
 
-    async def test_unknown_user_gets_the_same_salt_on_every_request(
+    async def test_an_unknown_user_gets_the_same_salt_on_every_request(
         self, client: AsyncClient
     ) -> None:
         first = await _post_login_options(client, UNKNOWN_USERNAME_HASH)
@@ -383,11 +377,9 @@ class TestGetLoginOptions:
             pytest.param({"username_hash": 12345}, id="username-hash-not-a-string"),
         ],
     )
-    async def test_get_login_options_with_invalid_request(
+    async def test_an_invalid_request_is_a_validation_error(
         self, client: AsyncClient, invalid_request_data: dict[str, Any]
     ) -> None:
-        """Test the /auth/login-options endpoint with an invalid request."""
-
         response = await client.post("/auth/login-options", json=invalid_request_data)
 
         assert response.status_code == HTTPStatus.UNPROCESSABLE_CONTENT
@@ -395,15 +387,11 @@ class TestGetLoginOptions:
 
 
 class TestLogin:
-    """Integration tests for the /auth/login endpoint."""
-
-    async def test_login_with_valid_credentials(
+    async def test_valid_credentials_get_a_session_token_that_no_cache_may_store(
         self,
         client: AsyncClient,
         create_registered_user: Callable[..., Awaitable[User]],
     ) -> None:
-        """Test the /auth/login endpoint with valid credentials."""
-
         await create_registered_user()
 
         response = await _post_login(
@@ -489,10 +477,9 @@ class TestLogin:
             ),
         ],
     )
-    async def test_login_with_invalid_request(
+    async def test_an_invalid_request_is_a_validation_error(
         self, client: AsyncClient, invalid_request_data: dict[str, Any]
     ) -> None:
-
         response = await client.post("/auth/login", json=invalid_request_data)
 
         assert response.status_code == HTTPStatus.UNPROCESSABLE_CONTENT
@@ -554,14 +541,9 @@ class TestLoginSession:
 
 
 class TestRegisterUser:
-    """Integration tests for the /users endpoint."""
-
-    async def test_register_user_with_valid_data(
-        self,
-        client: AsyncClient,
+    async def test_a_registered_user_can_log_in_and_gets_back_the_options_they_sent(
+        self, client: AsyncClient
     ) -> None:
-        """Test the /users endpoint with valid data."""
-
         request_data = RegisterUserRequest(**_valid_register_payload())
 
         response = await client.post(
@@ -582,7 +564,7 @@ class TestRegisterUser:
             kdf_parallelism=request_data.kdf_parallelism,
         ).model_dump(mode="json")
 
-    async def test_registration_returns_the_id_of_the_stored_user(
+    async def test_a_registration_returns_the_id_of_the_stored_user(
         self, client: AsyncClient, db_session: AsyncSession
     ) -> None:
         response = await client.post("/users", json=_valid_register_payload())
@@ -591,7 +573,7 @@ class TestRegisterUser:
         stored_id = (await db_session.scalars(select(UserModel.id))).one()
         assert response.json() == {"user_id": str(stored_id)}
 
-    async def test_register_user_accepts_the_maximum_kdf_parameters(
+    async def test_a_registration_with_the_maximum_kdf_parameters_is_accepted(
         self, client: AsyncClient
     ) -> None:
         payload = _valid_register_payload(
@@ -602,7 +584,7 @@ class TestRegisterUser:
 
         assert response.status_code == HTTPStatus.CREATED
 
-    async def test_second_registration_with_the_same_lookup_value_conflicts(
+    async def test_a_second_registration_with_the_same_lookup_value_conflicts(
         self, client: AsyncClient
     ) -> None:
         payload = _valid_register_payload(username_hash=EXISTING_USER_LOOKUP_VALUE)
@@ -614,7 +596,7 @@ class TestRegisterUser:
         assert second.status_code == HTTPStatus.CONFLICT
         assert second.json()["code"] == "USER_ALREADY_EXISTS"
 
-    async def test_stored_value_is_the_peppered_verifier_and_not_the_key(
+    async def test_the_stored_value_is_the_peppered_verifier_and_not_the_key(
         self,
         client: AsyncClient,
         db_session: AsyncSession,
@@ -708,13 +690,9 @@ class TestRegisterUser:
             ),
         ],
     )
-    async def test_register_user_with_invalid_request(
-        self,
-        client: AsyncClient,
-        invalid_request_data: dict[str, Any],
+    async def test_an_invalid_request_is_a_validation_error(
+        self, client: AsyncClient, invalid_request_data: dict[str, Any]
     ) -> None:
-        """Test the /users endpoint with an invalid request."""
-
         response = await client.post("/users", json=invalid_request_data)
 
         assert response.status_code == HTTPStatus.UNPROCESSABLE_CONTENT
@@ -886,9 +864,7 @@ class TestSessionRejection:
 
 
 class TestRotateCredentials:
-    """Integration tests for the /users/me/credentials endpoint."""
-
-    async def test_rotation_with_a_valid_session_stores_the_new_credentials(
+    async def test_a_rotation_replaces_the_credentials_and_the_login_options(
         self, client: AsyncClient, authenticated_user: AuthenticatedUser
     ) -> None:
         payload = _valid_rotate_payload()
@@ -913,7 +889,7 @@ class TestRotateCredentials:
             kdf_parallelism=payload["new_kdf_parallelism"],
         ).model_dump(mode="json")
 
-    async def test_rotation_revokes_every_session_of_the_user_and_only_theirs(
+    async def test_a_rotation_revokes_every_session_of_the_user_and_only_theirs(
         self,
         client: AsyncClient,
         uow: SqlAlchemyUnitOfWork,
@@ -960,7 +936,7 @@ class TestRotateCredentials:
         )
         assert other_login.status_code == HTTPStatus.OK
 
-    async def test_rotation_accepts_the_maximum_kdf_parameters(
+    async def test_a_rotation_to_the_maximum_kdf_parameters_is_accepted(
         self, client: AsyncClient, authenticated_user: AuthenticatedUser
     ) -> None:
         response = await _put_rotation(
@@ -1172,7 +1148,7 @@ class TestRotateCredentials:
             ),
         ],
     )
-    async def test_rotate_credentials_with_invalid_request(
+    async def test_an_invalid_request_is_a_validation_error(
         self,
         client: AsyncClient,
         authenticated_user: AuthenticatedUser,
@@ -1189,9 +1165,7 @@ class TestRotateCredentials:
 
 
 class TestLogout:
-    """Integration tests for the DELETE /auth/session endpoint."""
-
-    async def test_logout_returns_no_content_and_deletes_the_session(
+    async def test_a_logout_deletes_the_session(
         self,
         client: AsyncClient,
         db_session: AsyncSession,
@@ -1203,7 +1177,7 @@ class TestLogout:
         assert response.content == b""
         assert await _stored_token_hashes(db_session) == set()
 
-    async def test_logout_keeps_the_other_sessions_of_the_user(
+    async def test_a_logout_keeps_the_other_sessions_of_the_user(
         self,
         client: AsyncClient,
         db_session: AsyncSession,
@@ -1318,7 +1292,7 @@ class TestSessionTokenConfidentiality:
 class TestUsernameBlindIndex:
     """The server stores and queries only the keyed index of the lookup value."""
 
-    async def test_registration_stores_the_keyed_index_not_the_lookup_value(
+    async def test_a_registration_stores_the_keyed_index_and_not_the_lookup_value(
         self, client: AsyncClient, db_session: AsyncSession
     ) -> None:
         payload = _valid_register_payload(username_hash=EXISTING_USER_LOOKUP_VALUE)
@@ -1334,7 +1308,7 @@ class TestUsernameBlindIndex:
         ]
         assert EXISTING_USER_LOOKUP_VALUE not in stored_indexes
 
-    async def test_user_stored_under_the_raw_lookup_value_is_not_found(
+    async def test_a_user_stored_under_the_raw_lookup_value_is_not_found(
         self,
         client: AsyncClient,
         create_registered_user: Callable[..., Awaitable[User]],
@@ -1348,7 +1322,7 @@ class TestUsernameBlindIndex:
 
         assert response.status_code == HTTPStatus.UNAUTHORIZED
 
-    async def test_lookup_value_and_index_never_reach_logs_or_responses(
+    async def test_the_lookup_value_and_the_index_are_neither_logged_nor_echoed(
         self, client: AsyncClient, caplog: pytest.LogCaptureFixture
     ) -> None:
         payload = _valid_register_payload(username_hash=EXISTING_USER_LOOKUP_VALUE)
@@ -1374,7 +1348,7 @@ class TestUsernameBlindIndex:
 
 
 class TestAuthenticationKeyConfidentiality:
-    """The Authentication Key is a live credential: no response or log carries it."""
+    """The Authentication Key is a live credential: whoever reads it can log in."""
 
     @pytest.mark.parametrize(
         ("method", "path", "payload"),
@@ -1469,18 +1443,17 @@ class TestAuthenticationKeyConfidentiality:
 class TestConcurrentModification:
     """Optimistic-locking conflicts surfaced through the HTTP API."""
 
-    async def test_rotate_credentials_returns_409_when_user_changed_concurrently(
+    async def test_a_rotation_that_loses_a_race_is_reported_as_a_conflict(
         self,
         client: AsyncClient,
         session_factory: async_sessionmaker[AsyncSession],
         authenticated_user: AuthenticatedUser,
         monkeypatch: pytest.MonkeyPatch,
     ) -> None:
-        """Map a version conflict to a 409.
+        """Covers the defensive mapping, for a future writer that does not reserve.
 
-        Both writers of a user reserve it before changing it, so two of them cannot
-        race this way; the test covers the defensive mapping, for any future writer
-        that does not reserve. A competing write is injected between the use case's
+        Both writers of a user reserve it before changing it, so today two of them
+        cannot race this way. A competing write is injected between the use case's
         read and its update, which needs the use case to read through
         ``find_by_id_for_update`` and ``session_factory`` to share one connection
         (savepoint mode): the competing session sees the user created by the
@@ -1646,7 +1619,7 @@ class TestDatabaseUnavailable:
             pytest.param("DELETE", "/auth/session", None, id="logout"),
         ],
     )
-    async def test_endpoint_returns_503_when_database_is_unreachable(
+    async def test_an_unreachable_database_is_reported_as_503(
         self,
         unreachable_database_client: AsyncClient,
         method: str,
