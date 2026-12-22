@@ -120,3 +120,9 @@ class TestAuthExceptionHandlers:
 
         assert response.status_code == HTTPStatus.UNAUTHORIZED
         assert response.headers["WWW-Authenticate"] == "Bearer"
+
+    async def test_a_concurrency_error_does_not_reveal_the_user_id(self) -> None:
+        response = await _response_to(UserConcurrencyError(user_id="contended_user"))
+
+        assert response.status_code == HTTPStatus.CONFLICT
+        assert "contended_user" not in response.text
