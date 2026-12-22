@@ -148,23 +148,40 @@ async def db_session(
 
 @pytest.fixture
 def corrupt_user_record(
-    session_factory: async_sessionmaker[AsyncSession],
+    overwrite_stored_kdf_parameter: Callable[[UserId, str, str], Awaitable[None]],
 ) -> Callable[[UserId], Awaitable[None]]:
     """Provide a helper that makes one stored user violate the domain KDF rules."""
 
     async def _corrupt(user_id: UserId) -> None:
+        await overwrite_stored_kdf_parameter(user_id, "memory_kb", "1024")
+
+    return _corrupt
+
+
+@pytest.fixture
+def overwrite_stored_kdf_parameter(
+    session_factory: async_sessionmaker[AsyncSession],
+) -> Callable[[UserId, str, str], Awaitable[None]]:
+    """Provide a helper that stores a raw JSON value as one KDF parameter of a user."""
+
+    async def _overwrite(user_id: UserId, parameter: str, json_value: str) -> None:
         async with session_factory() as session:
             await session.execute(
                 text(
                     "UPDATE users SET kdf_configuration = "
-                    "jsonb_set(kdf_configuration, '{memory_kb}', '1024') "
+                    "jsonb_set(kdf_configuration, ARRAY[:parameter], "
+                    "CAST(:json_value AS jsonb)) "
                     "WHERE id = :id"
                 ),
-                {"id": user_id.value},
+                {
+                    "id": user_id.value,
+                    "parameter": parameter,
+                    "json_value": json_value,
+                },
             )
             await session.commit()
 
-    return _corrupt
+    return _overwrite
 
 
 @pytest.fixture

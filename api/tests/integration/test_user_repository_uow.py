@@ -13,6 +13,7 @@ from sqlalchemy.ext.asyncio import (
 
 from babylon.auth.domain.entities import User
 from babylon.auth.domain.exceptions import (
+    KdfConfigurationValidationError,
     UserAlreadyExistsError,
     UserConcurrencyError,
 )
@@ -419,6 +420,41 @@ async def test_find_by_username_index_reports_invalid_stored_row_as_corrupted(
     assert str(user.id.value) in str(error_info.value)
     for sensitive_value in sensitive_values(user):
         assert sensitive_value not in str(error_info.value)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("parameter", "json_value"),
+    [
+        ("iterations", "3.5"),
+        ("parallelism", "true"),
+        ("memory_kb", '"x"'),
+    ],
+    ids=["fractional-float", "boolean", "non-numeric-string"],
+)
+async def test_find_by_id_reports_wrongly_typed_stored_kdf_parameter_as_corrupted(
+    uow: SqlAlchemyUnitOfWork,
+    user_factory: type[UserFactory],
+    overwrite_stored_kdf_parameter: Callable[[UserId, str, str], Awaitable[None]],
+    parameter: str,
+    json_value: str,
+) -> None:
+    """Asserts a stored KDF parameter of the wrong type is reported as corrupted.
+
+    The parameter is not coerced to a valid value.
+    """
+    user = user_factory.build()
+    async with uow:
+        await uow.users.add(user)
+        await uow.commit()
+    await overwrite_stored_kdf_parameter(user.id, parameter, json_value)
+
+    with pytest.raises(CorruptedRecordError) as error_info:
+        async with uow:
+            await uow.users.find_by_id(user.id)
+
+    assert isinstance(error_info.value.__cause__, KdfConfigurationValidationError)
+    assert str(user.id.value) in str(error_info.value)
 
 
 @pytest.mark.asyncio

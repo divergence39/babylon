@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import base64
+from typing import cast
 
 from sqlalchemy import Select, delete, select, update
 from sqlalchemy.exc import IntegrityError, OperationalError, TimeoutError
@@ -357,11 +358,13 @@ def _serialize_kdf(config: KdfConfiguration) -> dict[str, int | str]:
 
 def _deserialize_kdf(config: dict[str, int | str]) -> KdfConfiguration:
     """Convert a JSON-compatible dictionary into a KdfConfiguration."""
+    # The casts are for the type checker only: the stored values must reach the
+    # domain unconverted, so that KdfConfiguration rejects a corrupted record.
     return KdfConfiguration(
-        algorithm=str(config["algorithm"]),
-        memory_kb=int(config["memory_kb"]),
-        iterations=int(config["iterations"]),
-        parallelism=int(config["parallelism"]),
+        algorithm=cast(str, config["algorithm"]),
+        memory_kb=cast(int, config["memory_kb"]),
+        iterations=cast(int, config["iterations"]),
+        parallelism=cast(int, config["parallelism"]),
     )
 
 
