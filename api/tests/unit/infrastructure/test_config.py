@@ -13,7 +13,13 @@ from tests.settings_environment import (
     set_settings_environment,
 )
 
-TOO_SHORT_KEY = "short-secret-key"
+# Settings field of every server secret, with its value in the environment.
+SECRETS = {
+    "fallback_salt_key": FALLBACK_SALT_KEY,
+    "auth_pepper": AUTH_PEPPER,
+    "username_pepper": USERNAME_PEPPER,
+}
+TOO_SHORT_VALUE = "short-secret-key"
 
 
 @pytest.fixture(autouse=True)
@@ -77,84 +83,40 @@ class TestDatabaseUrl:
         ]
 
 
-class TestFallbackSaltKey:
-    def test_missing_key_is_rejected(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        monkeypatch.delenv("FALLBACK_SALT_KEY")
+@pytest.mark.parametrize("secret", SECRETS)
+class TestServerSecrets:
+    """Every server secret is held to the same rules."""
 
-        with pytest.raises(ValidationError):
-            Settings(_env_file=None)
-
-    def test_too_short_key_is_rejected_without_echoing_its_value(
-        self, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        monkeypatch.setenv("FALLBACK_SALT_KEY", TOO_SHORT_KEY)
-
-        with pytest.raises(ValidationError) as error_info:
-            Settings(_env_file=None)
-
-        assert TOO_SHORT_KEY not in str(error_info.value)
-
-    def test_valid_key_is_not_exposed_by_repr(self) -> None:
+    def test_a_secret_is_read_from_the_environment(self, secret: str) -> None:
         settings = Settings(_env_file=None)
 
-        assert FALLBACK_SALT_KEY not in repr(settings)
-        assert settings.fallback_salt_key.get_secret_value() == FALLBACK_SALT_KEY
+        assert getattr(settings, secret).get_secret_value() == SECRETS[secret]
 
-
-class TestAuthPepper:
-    def test_missing_pepper_is_rejected(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        monkeypatch.delenv("AUTH_PEPPER")
-
-        with pytest.raises(ValidationError) as error_info:
-            Settings(_env_file=None)
-
-        assert [error["loc"] for error in error_info.value.errors()] == [
-            ("auth_pepper",)
-        ]
-
-    def test_too_short_pepper_is_rejected_without_echoing_its_value(
-        self, monkeypatch: pytest.MonkeyPatch
+    def test_a_missing_secret_is_rejected(
+        self, monkeypatch: pytest.MonkeyPatch, secret: str
     ) -> None:
-        monkeypatch.setenv("AUTH_PEPPER", TOO_SHORT_KEY)
+        monkeypatch.delenv(secret.upper())
 
         with pytest.raises(ValidationError) as error_info:
             Settings(_env_file=None)
 
-        assert TOO_SHORT_KEY not in str(error_info.value)
+        assert [error["loc"] for error in error_info.value.errors()] == [(secret,)]
 
-    def test_valid_pepper_is_not_exposed_by_repr(self) -> None:
+    def test_a_too_short_secret_is_rejected_without_echoing_it(
+        self, monkeypatch: pytest.MonkeyPatch, secret: str
+    ) -> None:
+        monkeypatch.setenv(secret.upper(), TOO_SHORT_VALUE)
+
+        with pytest.raises(ValidationError) as error_info:
+            Settings(_env_file=None)
+
+        assert [error["loc"] for error in error_info.value.errors()] == [(secret,)]
+        assert TOO_SHORT_VALUE not in str(error_info.value)
+
+    def test_a_secret_is_not_exposed_by_a_representation(self, secret: str) -> None:
         settings = Settings(_env_file=None)
 
-        assert AUTH_PEPPER not in repr(settings)
-        assert settings.auth_pepper.get_secret_value() == AUTH_PEPPER
-
-
-class TestUsernamePepper:
-    def test_missing_pepper_is_rejected(self, monkeypatch: pytest.MonkeyPatch) -> None:
-        monkeypatch.delenv("USERNAME_PEPPER")
-
-        with pytest.raises(ValidationError) as error_info:
-            Settings(_env_file=None)
-
-        assert [error["loc"] for error in error_info.value.errors()] == [
-            ("username_pepper",)
-        ]
-
-    def test_too_short_pepper_is_rejected_without_echoing_its_value(
-        self, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        monkeypatch.setenv("USERNAME_PEPPER", TOO_SHORT_KEY)
-
-        with pytest.raises(ValidationError) as error_info:
-            Settings(_env_file=None)
-
-        assert TOO_SHORT_KEY not in str(error_info.value)
-
-    def test_valid_pepper_is_not_exposed_by_repr(self) -> None:
-        settings = Settings(_env_file=None)
-
-        assert USERNAME_PEPPER not in repr(settings)
-        assert settings.username_pepper.get_secret_value() == USERNAME_PEPPER
+        assert SECRETS[secret] not in repr(settings)
 
 
 class TestSecretIndependence:
