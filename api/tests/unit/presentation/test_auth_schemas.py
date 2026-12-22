@@ -72,6 +72,37 @@ SALT_FIELDS = [
 ]
 BASE64_FIELDS = [*USERNAME_HASH_FIELDS, *AUTHENTICATION_KEY_FIELDS, *SALT_FIELDS]
 
+# Written out from section 4.2 of docs/cryptographic-specification.md: importing
+# the constants the schemas use would compare them with themselves.
+KDF_MINIMUMS = [
+    pytest.param(RegisterUserRequest, "kdf_memory_kb", 65_536, id="register-memory"),
+    pytest.param(RegisterUserRequest, "kdf_iterations", 3, id="register-iterations"),
+    pytest.param(RegisterUserRequest, "kdf_parallelism", 1, id="register-parallelism"),
+    pytest.param(
+        RotateCredentialsRequest, "new_kdf_memory_kb", 65_536, id="rotation-memory"
+    ),
+    pytest.param(
+        RotateCredentialsRequest, "new_kdf_iterations", 3, id="rotation-iterations"
+    ),
+    pytest.param(
+        RotateCredentialsRequest, "new_kdf_parallelism", 1, id="rotation-parallelism"
+    ),
+]
+KDF_MAXIMUMS = [
+    pytest.param(RegisterUserRequest, "kdf_memory_kb", 1_048_576, id="register-memory"),
+    pytest.param(RegisterUserRequest, "kdf_iterations", 10, id="register-iterations"),
+    pytest.param(RegisterUserRequest, "kdf_parallelism", 16, id="register-parallelism"),
+    pytest.param(
+        RotateCredentialsRequest, "new_kdf_memory_kb", 1_048_576, id="rotation-memory"
+    ),
+    pytest.param(
+        RotateCredentialsRequest, "new_kdf_iterations", 10, id="rotation-iterations"
+    ),
+    pytest.param(
+        RotateCredentialsRequest, "new_kdf_parallelism", 16, id="rotation-parallelism"
+    ),
+]
+
 
 class TestBase64Fields:
     @pytest.mark.parametrize("canonical_value", CANONICAL_BASE64_CASES)
@@ -114,6 +145,46 @@ class TestBase64Fields:
         self, model: type[BaseModel], field: str
     ) -> None:
         payload = {**VALID_PAYLOADS[model], field: ARGON2ID_PHC_STRING}
+
+        with pytest.raises(ValidationError) as error_info:
+            model.model_validate(payload)
+
+        assert [error["loc"] for error in error_info.value.errors()] == [(field,)]
+
+
+class TestKdfFields:
+    @pytest.mark.parametrize(("model", "field", "minimum"), KDF_MINIMUMS)
+    def test_a_parameter_at_its_minimum_is_accepted(
+        self, model: type[BaseModel], field: str, minimum: int
+    ) -> None:
+        payload = {**VALID_PAYLOADS[model], field: minimum}
+
+        assert getattr(model.model_validate(payload), field) == minimum
+
+    @pytest.mark.parametrize(("model", "field", "minimum"), KDF_MINIMUMS)
+    def test_a_parameter_below_its_minimum_is_an_error_on_its_field(
+        self, model: type[BaseModel], field: str, minimum: int
+    ) -> None:
+        payload = {**VALID_PAYLOADS[model], field: minimum - 1}
+
+        with pytest.raises(ValidationError) as error_info:
+            model.model_validate(payload)
+
+        assert [error["loc"] for error in error_info.value.errors()] == [(field,)]
+
+    @pytest.mark.parametrize(("model", "field", "maximum"), KDF_MAXIMUMS)
+    def test_a_parameter_at_its_maximum_is_accepted(
+        self, model: type[BaseModel], field: str, maximum: int
+    ) -> None:
+        payload = {**VALID_PAYLOADS[model], field: maximum}
+
+        assert getattr(model.model_validate(payload), field) == maximum
+
+    @pytest.mark.parametrize(("model", "field", "maximum"), KDF_MAXIMUMS)
+    def test_a_parameter_above_its_maximum_is_an_error_on_its_field(
+        self, model: type[BaseModel], field: str, maximum: int
+    ) -> None:
+        payload = {**VALID_PAYLOADS[model], field: maximum + 1}
 
         with pytest.raises(ValidationError) as error_info:
             model.model_validate(payload)
