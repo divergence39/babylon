@@ -5,7 +5,7 @@ from collections.abc import AsyncGenerator, Awaitable, Callable
 from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
 from http import HTTPStatus
-from typing import Any, NamedTuple, cast
+from typing import Any, NamedTuple, Protocol, cast
 from uuid import UUID
 
 import pytest
@@ -18,7 +18,7 @@ from sqlalchemy.ext.asyncio import (
 )
 
 from babylon.auth.domain.entities import User
-from babylon.auth.domain.value_objects import SessionToken, UserId
+from babylon.auth.domain.value_objects import SessionToken, UserId, UsernameIndex
 from babylon.auth.infrastructure.crypto.hmac_authentication_verifier_deriver import (
     HmacAuthenticationVerifierDeriver,
 )
@@ -225,21 +225,25 @@ def clock() -> FakeClock:
     return fake_clock
 
 
+_EXISTING_USER_INDEX = compute_test_username_index(EXISTING_USER_LOOKUP_VALUE)
+
+
+class CreateRegisteredUser(Protocol):
+    """Stores a user, by default one that logs in with EXISTING_USER_LOOKUP_VALUE."""
+
+    async def __call__(
+        self, *, user_id: str = ..., username_index: str | UsernameIndex = ...
+    ) -> User: ...
+
+
 @pytest.fixture
-def create_registered_user(
-    uow: SqlAlchemyUnitOfWork,
-) -> Callable[..., Awaitable[User]]:
-    """Provide a helper that stores a user in the test database.
-
-    Unless overridden, the user is stored under the index of
-    EXISTING_USER_LOOKUP_VALUE, as if it had registered through the API.
-    """
-
-    async def _create(**overrides: Any) -> User:
-        overrides.setdefault(
-            "username_index", compute_test_username_index(EXISTING_USER_LOOKUP_VALUE)
-        )
-        user = UserFactory.build(**overrides)
+def create_registered_user(uow: SqlAlchemyUnitOfWork) -> CreateRegisteredUser:
+    async def _create(
+        *,
+        user_id: str | None = None,
+        username_index: str | UsernameIndex = _EXISTING_USER_INDEX,
+    ) -> User:
+        user = UserFactory.build(user_id=user_id, username_index=username_index)
         await store_user(uow, user)
         return user
 
@@ -302,7 +306,7 @@ class TestGetLoginOptions:
     async def test_a_registered_user_gets_their_stored_options(
         self,
         client: AsyncClient,
-        create_registered_user: Callable[..., Awaitable[User]],
+        create_registered_user: CreateRegisteredUser,
     ) -> None:
         existing_user = await create_registered_user()
 
@@ -319,7 +323,7 @@ class TestGetLoginOptions:
     async def test_an_unknown_user_looks_like_a_user_with_the_default_kdf_parameters(
         self,
         client: AsyncClient,
-        create_registered_user: Callable[..., Awaitable[User]],
+        create_registered_user: CreateRegisteredUser,
     ) -> None:
         """A visible difference would tell an attacker which usernames exist."""
         await create_registered_user()
@@ -375,7 +379,7 @@ class TestLogin:
     async def test_valid_credentials_get_a_session_token_that_no_cache_may_store(
         self,
         client: AsyncClient,
-        create_registered_user: Callable[..., Awaitable[User]],
+        create_registered_user: CreateRegisteredUser,
     ) -> None:
         await create_registered_user()
 
@@ -394,7 +398,7 @@ class TestLogin:
     async def test_an_unknown_user_and_a_wrong_key_get_the_same_rejection(
         self,
         client: AsyncClient,
-        create_registered_user: Callable[..., Awaitable[User]],
+        create_registered_user: CreateRegisteredUser,
     ) -> None:
         """Any difference would tell an attacker which usernames exist."""
         await create_registered_user()
@@ -483,7 +487,7 @@ class TestLoginSession:
         self,
         client: AsyncClient,
         db_session: AsyncSession,
-        create_registered_user: Callable[..., Awaitable[User]],
+        create_registered_user: CreateRegisteredUser,
     ) -> None:
         existing_user = await create_registered_user()
 
@@ -513,7 +517,7 @@ class TestLoginSession:
         self,
         client: AsyncClient,
         db_session: AsyncSession,
-        create_registered_user: Callable[..., Awaitable[User]],
+        create_registered_user: CreateRegisteredUser,
         lookup_value: str,
         authentication_key: str,
     ) -> None:
@@ -701,7 +705,7 @@ def _hash_of(token: str) -> str:
 @pytest.fixture
 async def authenticated_user(
     client: AsyncClient,
-    create_registered_user: Callable[..., Awaitable[User]],
+    create_registered_user: CreateRegisteredUser,
     clock: FakeClock,  # noqa: ARG001
 ) -> AuthenticatedUser:
     """Provide a registered user who logged in through the real endpoint.
@@ -878,11 +882,11 @@ class TestRotateCredentials:
         uow: SqlAlchemyUnitOfWork,
         db_session: AsyncSession,
         authenticated_user: AuthenticatedUser,
-        create_registered_user: Callable[..., Awaitable[User]],
+        create_registered_user: CreateRegisteredUser,
     ) -> None:
         other_user = await create_registered_user(
             user_id=OTHER_USER_ID,
-            username_index=compute_test_username_index(OTHER_USER_LOOKUP_VALUE).value,
+            username_index=compute_test_username_index(OTHER_USER_LOOKUP_VALUE),
         )
         now = datetime.now(UTC)
         _, other_session = await store_session_with_token(
@@ -902,11 +906,11 @@ class TestRotateCredentials:
         self,
         client: AsyncClient,
         authenticated_user: AuthenticatedUser,
-        create_registered_user: Callable[..., Awaitable[User]],
+        create_registered_user: CreateRegisteredUser,
     ) -> None:
         other_user = await create_registered_user(
             user_id=OTHER_USER_ID,
-            username_index=compute_test_username_index(OTHER_USER_LOOKUP_VALUE).value,
+            username_index=compute_test_username_index(OTHER_USER_LOOKUP_VALUE),
         )
 
         response = await _put_rotation(
@@ -1227,7 +1231,7 @@ class TestSessionUseRecording:
         client: AsyncClient,
         uow: SqlAlchemyUnitOfWork,
         clock: FakeClock,
-        create_registered_user: Callable[..., Awaitable[User]],
+        create_registered_user: CreateRegisteredUser,
     ) -> None:
         user = await create_registered_user()
         token, _ = await store_session_with_token(uow, user, issued_at=clock.now())
@@ -1246,7 +1250,7 @@ class TestSessionTokenConfidentiality:
     async def test_the_token_is_neither_logged_nor_echoed(
         self,
         client: AsyncClient,
-        create_registered_user: Callable[..., Awaitable[User]],
+        create_registered_user: CreateRegisteredUser,
         caplog: pytest.LogCaptureFixture,
         send_request: _SessionEndpoint,
     ) -> None:
@@ -1294,7 +1298,7 @@ class TestUsernameBlindIndex:
     async def test_a_user_stored_under_the_raw_lookup_value_is_not_found(
         self,
         client: AsyncClient,
-        create_registered_user: Callable[..., Awaitable[User]],
+        create_registered_user: CreateRegisteredUser,
     ) -> None:
         """A row keyed by the client value, as before ADR-009, must not match."""
         await create_registered_user(username_index=EXISTING_USER_LOOKUP_VALUE)
@@ -1494,7 +1498,7 @@ class TestCorruptedRecord:
         self,
         non_raising_client: AsyncClient,
         uow: SqlAlchemyUnitOfWork,
-        create_registered_user: Callable[..., Awaitable[User]],
+        create_registered_user: CreateRegisteredUser,
         corrupt_user_record: Callable[[UserId], Awaitable[None]],
         caplog: pytest.LogCaptureFixture,
         method: str,
@@ -1534,7 +1538,7 @@ class TestCorruptedRecord:
         self,
         non_raising_client: AsyncClient,
         uow: SqlAlchemyUnitOfWork,
-        create_registered_user: Callable[..., Awaitable[User]],
+        create_registered_user: CreateRegisteredUser,
         corrupt_stored_sessions: Callable[[], Awaitable[None]],
         caplog: pytest.LogCaptureFixture,
         send_request: _SessionEndpoint,
