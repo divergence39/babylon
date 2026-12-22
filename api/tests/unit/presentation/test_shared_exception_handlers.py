@@ -36,7 +36,7 @@ def dummy_app() -> FastAPI:
     def raise_validation_error(payload: _DummyPayload) -> dict[str, int]:
         return {"value": payload.value}
 
-    @app.get("/test/unexpected-error")
+    @app.api_route("/test/unexpected-error", methods=["GET", "POST"])
     def raise_unexpected_error() -> None:
         raise _UnexpectedError(_SENSITIVE_DIAGNOSTIC)
 
@@ -48,7 +48,7 @@ def dummy_app() -> FastAPI:
     def raise_rootless_domain_error() -> None:
         raise DomainError(_SENSITIVE_DIAGNOSTIC)
 
-    @app.get("/test/database-unavailable")
+    @app.api_route("/test/database-unavailable", methods=["GET", "POST"])
     def raise_database_unavailable() -> None:
         raise DatabaseUnavailableError() from _DriverError(_DATABASE_DRIVER_DIAGNOSTIC)
 
@@ -194,3 +194,20 @@ class TestSharedExceptionHandlers:
         assert f"GET {route}" in caplog.text
         assert "confidential-token" not in caplog.text
         assert "confidential-query" not in caplog.text
+
+    @pytest.mark.parametrize(
+        "route",
+        [
+            pytest.param("/test/unexpected-error", id="unexpected-error"),
+            pytest.param("/test/database-unavailable", id="database-unavailable"),
+        ],
+    )
+    async def test_the_body_of_a_failed_request_is_never_logged(
+        self, client: AsyncClient, caplog: pytest.LogCaptureFixture, route: str
+    ) -> None:
+        """The body of a login or of a registration holds an authentication key."""
+        with caplog.at_level(logging.DEBUG):
+            await client.post(route, json={"value": "confidential-value"})
+
+        assert f"POST {route}" in caplog.text
+        assert "confidential-value" not in caplog.text
