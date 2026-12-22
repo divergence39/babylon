@@ -22,7 +22,7 @@ by the paused transaction, rather than guessing with a delay.
 
 import asyncio
 import base64
-from collections.abc import AsyncGenerator, Coroutine
+from collections.abc import Coroutine
 from datetime import UTC, datetime, timedelta
 from enum import Enum, auto
 from types import TracebackType
@@ -73,11 +73,9 @@ from .factories import (
     TEST_AUTH_PEPPER,
     TEST_USERNAME_PEPPER,
     SessionFactory,
-    UserFactory,
-    compute_test_username_index,
     derive_test_verifier,
 )
-from .persistence import store_session_with_token, store_sessions, store_user
+from .persistence import store_session_with_token, store_sessions
 
 # The rotation only uses the user of its session, so the hash need not be stored.
 SESSION_TOKEN_HASH = base64.b64encode(b"H" * 32).decode()
@@ -94,27 +92,6 @@ def _build_unit_of_work(
     session_factory: async_sessionmaker[AsyncSession],
 ) -> SqlAlchemyUnitOfWork:
     return SqlAlchemyUnitOfWork(session_factory=session_factory)
-
-
-@pytest.fixture
-async def committed_user(
-    committing_session_factory: async_sessionmaker[AsyncSession],
-) -> AsyncGenerator[User]:
-    """Provide a stored user that logs in with the default Authentication Key."""
-    user = UserFactory.build(
-        username_index=compute_test_username_index(EXISTING_USER_LOOKUP_VALUE),
-        authentication_key=DEFAULT_AUTHENTICATION_KEY,
-    )
-    await store_user(_build_unit_of_work(committing_session_factory), user)
-
-    yield user
-
-    # The user's sessions go with it: the database cascades the deletion.
-    async with committing_session_factory() as db_session:
-        await db_session.execute(
-            text("DELETE FROM users WHERE id = :id"), {"id": user.id.value}
-        )
-        await db_session.commit()
 
 
 class PausePoint(Enum):

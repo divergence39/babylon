@@ -15,8 +15,17 @@ from sqlalchemy.ext.asyncio import (
 )
 from testcontainers.postgres import PostgresContainer
 
+from babylon.auth.domain.entities import User
 from babylon.auth.domain.value_objects import UserId
 from babylon.auth.infrastructure.database.uow import SqlAlchemyUnitOfWork
+
+from .factories import (
+    DEFAULT_AUTHENTICATION_KEY,
+    EXISTING_USER_LOOKUP_VALUE,
+    UserFactory,
+    compute_test_username_index,
+)
+from .persistence import store_user
 
 _TEST_DB_USER = os.getenv("TEST_DB_USER", "zk_admin")
 _TEST_DB_PASSWORD = os.getenv("TEST_DB_PASSWORD", "local_development_password")
@@ -100,6 +109,33 @@ def committing_session_factory(
     removed by the test itself.
     """
     return async_sessionmaker(bind=committing_engine, expire_on_commit=False)
+
+
+@pytest.fixture
+async def committed_user(
+    committing_session_factory: async_sessionmaker[AsyncSession],
+) -> AsyncGenerator[User]:
+    """Provide a user committed for real, and remove it once the test is over.
+
+    The user logs in with EXISTING_USER_LOOKUP_VALUE and the default
+    Authentication Key.
+    """
+    user = UserFactory.build(
+        username_index=compute_test_username_index(EXISTING_USER_LOOKUP_VALUE),
+        authentication_key=DEFAULT_AUTHENTICATION_KEY,
+    )
+    await store_user(
+        SqlAlchemyUnitOfWork(session_factory=committing_session_factory), user
+    )
+
+    yield user
+
+    # The user's sessions go with it: the database cascades the deletion.
+    async with committing_session_factory() as db_session:
+        await db_session.execute(
+            text("DELETE FROM users WHERE id = :id"), {"id": user.id.value}
+        )
+        await db_session.commit()
 
 
 @pytest.fixture

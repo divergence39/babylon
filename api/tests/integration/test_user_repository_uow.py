@@ -5,7 +5,7 @@ import traceback
 from collections.abc import Awaitable, Callable
 
 import pytest
-from sqlalchemy import delete, select
+from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import (
     AsyncSession,
@@ -597,6 +597,7 @@ async def test_find_by_username_index_for_update_returns_none_if_not_found(
 
 async def test_a_reservation_ends_with_a_rollback(
     committing_session_factory: async_sessionmaker[AsyncSession],
+    committed_user: User,
 ) -> None:
     """A unit of work that ends without committing leaves the user free to reserve.
 
@@ -604,26 +605,14 @@ async def test_a_reservation_ends_with_a_rollback(
     The engine's lock timeout turns a reservation that outlives its unit of work
     into an error instead of a hang.
     """
-    user = UserFactory.build()
-    await store_user(
-        SqlAlchemyUnitOfWork(session_factory=committing_session_factory), user
-    )
+    async with SqlAlchemyUnitOfWork(
+        session_factory=committing_session_factory
+    ) as abandoning_uow:
+        await abandoning_uow.users.find_by_id_for_update(committed_user.id)
 
-    try:
-        async with SqlAlchemyUnitOfWork(
-            session_factory=committing_session_factory
-        ) as abandoning_uow:
-            await abandoning_uow.users.find_by_id_for_update(user.id)
+    async with SqlAlchemyUnitOfWork(
+        session_factory=committing_session_factory
+    ) as next_uow:
+        reserved = await next_uow.users.find_by_id_for_update(committed_user.id)
 
-        async with SqlAlchemyUnitOfWork(
-            session_factory=committing_session_factory
-        ) as next_uow:
-            reserved = await next_uow.users.find_by_id_for_update(user.id)
-
-        assert reserved is not None
-    finally:
-        async with committing_session_factory() as db_session:
-            await db_session.execute(
-                delete(UserModel).where(UserModel.id == user.id.value)
-            )
-            await db_session.commit()
+    assert reserved is not None
