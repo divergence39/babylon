@@ -84,6 +84,8 @@ class TestRegisterUser:
             client, first_payload["username_hash"], first_payload["authentication_key"]
         )
         assert owner_login.status_code == HTTPStatus.OK
+        options = await post_login_options(client, first_payload["username_hash"])
+        assert options.json()["salt"] == first_payload["salt"]
 
     async def test_the_stored_value_is_the_peppered_verifier_and_not_the_key(
         self,
