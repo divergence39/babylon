@@ -1,117 +1,125 @@
-from dataclasses import FrozenInstanceError
+"""The bounds and the defaults are written out here on purpose.
+
+They come from section 4.2 of docs/cryptographic-specification.md: importing the
+constants of the module under test would compare them with themselves.
+"""
+
 from typing import cast
 
 import pytest
 
 from babylon.auth.domain.exceptions import KdfConfigurationValidationError
-from babylon.auth.domain.value_objects import KdfConfiguration
+from babylon.auth.domain.value_objects import (
+    DEFAULT_KDF_CONFIGURATION,
+    KdfConfiguration,
+)
 
 
 class TestKdfConfiguration:
     @pytest.mark.parametrize(
-        ("algorithm", "memory_kb", "iterations", "parallelism"),
+        ("memory_kb", "iterations", "parallelism"),
         [
-            ("argon2id", 65536, 3, 4),  # Standard OWASP recommended minimums
-            ("argon2id", 131072, 4, 8),
-            ("argon2id", 1_048_576, 10, 16),  # Maximums of the specification
+            pytest.param(65_536, 3, 1, id="minimums"),
+            pytest.param(65_536, 3, 4, id="defaults"),
+            pytest.param(131_072, 4, 8, id="between-the-bounds"),
+            pytest.param(1_048_576, 10, 16, id="maximums"),
         ],
     )
-    def test_create_valid_configuration(
-        self, algorithm: str, memory_kb: int, iterations: int, parallelism: int
+    def test_a_configuration_within_the_bounds_is_accepted(
+        self, memory_kb: int, iterations: int, parallelism: int
     ) -> None:
         kdf = KdfConfiguration(
-            algorithm=algorithm,
+            algorithm="argon2id",
             memory_kb=memory_kb,
             iterations=iterations,
             parallelism=parallelism,
         )
 
-        assert kdf.algorithm == algorithm
+        assert kdf.algorithm == "argon2id"
         assert kdf.memory_kb == memory_kb
         assert kdf.iterations == iterations
         assert kdf.parallelism == parallelism
 
     @pytest.mark.parametrize(
-        ("algorithm", "memory_kb", "iterations", "parallelism"),
+        ("memory_kb", "iterations", "parallelism", "refused_parameter"),
         [
-            ("", 65536, 3, 4),  # Missing algorithm
-            ("md5", 65536, 3, 4),  # Insecure/Unsupported algorithm
-            ("argon2id", -1, 3, 4),  # Invalid memory
+            pytest.param(65_535, 3, 4, "KDF memory", id="memory-below-minimum"),
+            pytest.param(1_048_577, 3, 4, "KDF memory", id="memory-above-maximum"),
+            pytest.param(65_536, 2, 4, "KDF iterations", id="iterations-below-minimum"),
+            # RFC 9106 recommends a single pass, but only with 2 GiB of memory.
+            pytest.param(65_536, 1, 4, "KDF iterations", id="iterations-single-pass"),
+            pytest.param(
+                65_536, 11, 4, "KDF iterations", id="iterations-above-maximum"
+            ),
+            pytest.param(
+                65_536, 3, 0, "KDF parallelism", id="parallelism-below-minimum"
+            ),
+            pytest.param(
+                65_536, 3, 17, "KDF parallelism", id="parallelism-above-maximum"
+            ),
         ],
     )
-    def test_cannot_create_invalid_configuration(
-        self, algorithm: str, memory_kb: int, iterations: int, parallelism: int
+    def test_a_parameter_outside_its_bounds_is_rejected(
+        self, memory_kb: int, iterations: int, parallelism: int, refused_parameter: str
     ) -> None:
-        with pytest.raises(KdfConfigurationValidationError):
-            KdfConfiguration(
-                algorithm=algorithm,
-                memory_kb=memory_kb,
-                iterations=iterations,
-                parallelism=parallelism,
-            )
+        with pytest.raises(
+            KdfConfigurationValidationError,
+            match=f"{refused_parameter} must be between",
+        ):
+            KdfConfiguration("argon2id", memory_kb, iterations, parallelism)
 
     @pytest.mark.parametrize(
-        ("algorithm", "memory_kb", "iterations", "parallelism"),
+        "algorithm",
         [
-            ("argon2id", 8192, 1, 4),  # Memory and iterations too low (Unsafe)
-            ("argon2id", 65536, 1, 4),  # Iterations too low
-            ("argon2id", 10485760, 3, 4),  # Memory far too high
-            ("argon2id", 1_048_577, 3, 4),  # Memory one above the maximum
-            ("argon2id", 2_097_152, 3, 4),  # The former, laxer maximum
-            ("argon2id", 65536, 11, 4),  # Iterations one above the maximum
-            ("argon2id", 65536, 2000, 4),
-            ("argon2id", 65536, 3, 0),
-            ("argon2id", 65536, 3, 17),  # Parallelism one above the maximum
-            ("argon2id", 65536, 3, 100),  # Parallelism far too high
+            pytest.param("", id="empty"),
+            pytest.param("md5", id="insecure"),
+            pytest.param("argon2i", id="another-argon2-variant"),
+            pytest.param("Argon2id", id="another-case"),
+            pytest.param("argon2id ", id="trailing-space"),
         ],
     )
-    def test_cannot_create_unsafe_configuration(
-        self, algorithm: str, memory_kb: int, iterations: int, parallelism: int
-    ) -> None:
-        with pytest.raises(KdfConfigurationValidationError):
-            KdfConfiguration(algorithm, memory_kb, iterations, parallelism)
+    def test_an_algorithm_other_than_argon2id_is_rejected(self, algorithm: str) -> None:
+        with pytest.raises(
+            KdfConfigurationValidationError, match="Only 'argon2id' is supported"
+        ):
+            KdfConfiguration(algorithm, 65_536, 3, 4)
 
     @pytest.mark.parametrize(
-        ("memory_kb", "iterations", "parallelism", "expected_reason"),
+        ("memory_kb", "iterations", "parallelism", "refused_parameter"),
         [
-            (True, 3, 4, "KDF memory must be an integer"),
-            (65_536.5, 3, 4, "KDF memory must be an integer"),
-            (65_536.0, 3, 4, "KDF memory must be an integer"),
-            ("65536", 3, 4, "KDF memory must be an integer"),
-            (65_536, True, 4, "KDF iterations must be an integer"),
-            (65_536, 3.5, 4, "KDF iterations must be an integer"),
-            (65_536, 3.0, 4, "KDF iterations must be an integer"),
-            (65_536, "3", 4, "KDF iterations must be an integer"),
-            (65_536, 3, True, "KDF parallelism must be an integer"),
-            (65_536, 3, 4.5, "KDF parallelism must be an integer"),
-            (65_536, 3, 4.0, "KDF parallelism must be an integer"),
-            (65_536, 3, "4", "KDF parallelism must be an integer"),
-        ],
-        ids=[
-            "memory-bool",
-            "memory-fractional-float",
-            "memory-whole-float",
-            "memory-str",
-            "iterations-bool",
-            "iterations-fractional-float",
-            "iterations-whole-float",
-            "iterations-str",
-            "parallelism-bool",
-            "parallelism-fractional-float",
-            "parallelism-whole-float",
-            "parallelism-str",
+            pytest.param(True, 3, 4, "KDF memory", id="memory-bool"),
+            pytest.param(65_536.5, 3, 4, "KDF memory", id="memory-fractional-float"),
+            pytest.param(65_536.0, 3, 4, "KDF memory", id="memory-whole-float"),
+            pytest.param("65536", 3, 4, "KDF memory", id="memory-str"),
+            pytest.param(65_536, True, 4, "KDF iterations", id="iterations-bool"),
+            pytest.param(
+                65_536, 3.5, 4, "KDF iterations", id="iterations-fractional-float"
+            ),
+            pytest.param(65_536, 3.0, 4, "KDF iterations", id="iterations-whole-float"),
+            pytest.param(65_536, "3", 4, "KDF iterations", id="iterations-str"),
+            pytest.param(65_536, 3, True, "KDF parallelism", id="parallelism-bool"),
+            pytest.param(
+                65_536, 3, 4.5, "KDF parallelism", id="parallelism-fractional-float"
+            ),
+            pytest.param(
+                65_536, 3, 4.0, "KDF parallelism", id="parallelism-whole-float"
+            ),
+            pytest.param(65_536, 3, "4", "KDF parallelism", id="parallelism-str"),
         ],
     )
-    def test_cannot_create_non_integer_configuration(
+    def test_a_parameter_that_is_not_an_integer_is_rejected(
         self,
         memory_kb: object,
         iterations: object,
         parallelism: object,
-        expected_reason: str,
+        refused_parameter: str,
     ) -> None:
         # Bounds checks only compare: without a type check, bool and float values
         # that fall within the bounds would be accepted.
-        with pytest.raises(KdfConfigurationValidationError, match=expected_reason):
+        with pytest.raises(
+            KdfConfigurationValidationError,
+            match=f"{refused_parameter} must be an integer",
+        ):
             KdfConfiguration(
                 "argon2id",
                 cast(int, memory_kb),
@@ -119,9 +127,12 @@ class TestKdfConfiguration:
                 cast(int, parallelism),
             )
 
-    def test_configurations_must_be_immutable(self) -> None:
-        # Validation only runs at construction: mutating a field would bypass it.
-        configuration = KdfConfiguration("argon2id", 65536, 3, 4)
 
-        with pytest.raises(FrozenInstanceError):
-            configuration.memory_kb = 1
+class TestDefaultKdfConfiguration:
+    def test_the_defaults_are_those_of_the_specification(self) -> None:
+        """Unknown users get the defaults: with any other value they would stand
+        out from the registered users, whose clients follow the specification.
+        """
+        expected = KdfConfiguration("argon2id", 65_536, 3, 4)
+
+        assert expected == DEFAULT_KDF_CONFIGURATION

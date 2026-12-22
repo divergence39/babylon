@@ -1,5 +1,4 @@
 import base64
-from collections.abc import Callable
 from typing import Any
 
 import pytest
@@ -12,198 +11,224 @@ from babylon.auth.presentation.schemas import (
     RegisterUserRequest,
     RotateCredentialsRequest,
 )
-
-_VALID_USERNAME_HASH = "MpY6dddb+ipakoYR7mxT69OdERLt+aocCgrztICn9X8="
-_VALID_AUTHENTICATION_KEY = base64.b64encode(bytes(range(32))).decode()
-_VALID_SALT = base64.b64encode(bytes(range(32, 64))).decode()
-_VALID_SESSION_TOKEN = base64.b64encode(bytes(range(64, 96))).decode()
-
-_RequestBuilder = Callable[[str], BaseModel]
-
-
-def _login_options_request(username_hash: str) -> BaseModel:
-    return LoginOptionsRequest(username_hash=username_hash)
-
-
-def _login_request(username_hash: str) -> BaseModel:
-    return LoginRequest(
-        username_hash=username_hash, authentication_key=_VALID_AUTHENTICATION_KEY
-    )
-
-
-def _register_request(username_hash: str) -> BaseModel:
-    payload: dict[str, Any] = {
-        "username_hash": username_hash,
-        "authentication_key": _VALID_AUTHENTICATION_KEY,
-        "salt": _VALID_SALT,
-        "kdf_memory_kb": 65536,
-        "kdf_iterations": 3,
-        "kdf_parallelism": 4,
-    }
-    return RegisterUserRequest(**payload)
-
-
-_REQUEST_BUILDERS = pytest.mark.parametrize(
-    "build_request",
-    [_login_options_request, _login_request, _register_request],
-    ids=["login-options", "login", "register"],
+from tests.unit.base64_cases import (
+    ARGON2ID_PHC_STRING,
+    SAMPLE_MALFORMED_BASE64,
+    VALID_BASE64,
 )
 
+USERNAME_HASH = "MpY6dddb+ipakoYR7mxT69OdERLt+aocCgrztICn9X8="
+AUTHENTICATION_KEY = base64.b64encode(bytes(range(32))).decode()
+NEW_AUTHENTICATION_KEY = base64.b64encode(bytes(range(96, 128))).decode()
+SALT = base64.b64encode(bytes(range(32, 64))).decode()
+SESSION_TOKEN = base64.b64encode(bytes(range(64, 96))).decode()
 
-class TestUsernameHashField:
-    """Every request carrying a username hash documents and enforces its format."""
-
-    @_REQUEST_BUILDERS
-    def test_accepts_a_base64_sha256_digest(
-        self, build_request: _RequestBuilder
-    ) -> None:
-        request = build_request(_VALID_USERNAME_HASH)
-
-        assert request.model_dump()["username_hash"] == _VALID_USERNAME_HASH
-
-    @_REQUEST_BUILDERS
-    @pytest.mark.parametrize(
-        "invalid_hash",
-        [
-            "!" * 44,  # right length, not Base64
-            "a" * 44,  # Base64 alphabet but no padding
-            "MpY6dddb+ipakoYR7mxT69OdERLt+aocCgrztICn9X9=",  # non-canonical Base64
-        ],
-    )
-    def test_rejects_a_value_that_is_not_a_base64_sha256_digest(
-        self, build_request: _RequestBuilder, invalid_hash: str
-    ) -> None:
-        with pytest.raises(ValidationError):
-            build_request(invalid_hash)
-
-    @_REQUEST_BUILDERS
-    def test_request_repr_does_not_reveal_the_username_hash(
-        self, build_request: _RequestBuilder
-    ) -> None:
-        assert _VALID_USERNAME_HASH not in repr(build_request(_VALID_USERNAME_HASH))
-
-
-_VALID_PAYLOADS: dict[type[BaseModel], dict[str, Any]] = {
+# The Base64 fields of a request have different values, so one found where it should
+# not be tells which field it comes from.
+VALID_PAYLOADS: dict[type[BaseModel], dict[str, Any]] = {
+    LoginOptionsRequest: {"username_hash": USERNAME_HASH},
     LoginRequest: {
-        "username_hash": _VALID_USERNAME_HASH,
-        "authentication_key": _VALID_AUTHENTICATION_KEY,
+        "username_hash": USERNAME_HASH,
+        "authentication_key": AUTHENTICATION_KEY,
     },
     RegisterUserRequest: {
-        "username_hash": _VALID_USERNAME_HASH,
-        "authentication_key": _VALID_AUTHENTICATION_KEY,
-        "salt": _VALID_SALT,
-        "kdf_memory_kb": 65536,
+        "username_hash": USERNAME_HASH,
+        "authentication_key": AUTHENTICATION_KEY,
+        "salt": SALT,
+        "kdf_memory_kb": 65_536,
         "kdf_iterations": 3,
         "kdf_parallelism": 4,
     },
     RotateCredentialsRequest: {
-        "current_authentication_key": _VALID_AUTHENTICATION_KEY,
-        "new_authentication_key": _VALID_AUTHENTICATION_KEY,
-        "new_salt": _VALID_SALT,
-        "new_kdf_memory_kb": 65536,
+        "current_authentication_key": AUTHENTICATION_KEY,
+        "new_authentication_key": NEW_AUTHENTICATION_KEY,
+        "new_salt": SALT,
+        "new_kdf_memory_kb": 65_536,
         "new_kdf_iterations": 3,
         "new_kdf_parallelism": 4,
     },
 }
 
-_SALT_FIELDS = pytest.mark.parametrize(
-    ("model", "field"),
-    [
-        (RegisterUserRequest, "salt"),
-        (RotateCredentialsRequest, "new_salt"),
-    ],
-)
+USERNAME_HASH_FIELDS = [
+    pytest.param(LoginOptionsRequest, "username_hash", id="login-options-username"),
+    pytest.param(LoginRequest, "username_hash", id="login-username"),
+    pytest.param(RegisterUserRequest, "username_hash", id="register-username"),
+]
+AUTHENTICATION_KEY_FIELDS = [
+    pytest.param(LoginRequest, "authentication_key", id="login-key"),
+    pytest.param(RegisterUserRequest, "authentication_key", id="register-key"),
+    pytest.param(
+        RotateCredentialsRequest,
+        "current_authentication_key",
+        id="rotation-current-key",
+    ),
+    pytest.param(
+        RotateCredentialsRequest, "new_authentication_key", id="rotation-new-key"
+    ),
+]
+SALT_FIELDS = [
+    pytest.param(RegisterUserRequest, "salt", id="register-salt"),
+    pytest.param(RotateCredentialsRequest, "new_salt", id="rotation-salt"),
+]
+BASE64_FIELDS = [*USERNAME_HASH_FIELDS, *AUTHENTICATION_KEY_FIELDS, *SALT_FIELDS]
+
+# Written out from section 4.2 of docs/cryptographic-specification.md: importing
+# the constants the schemas use would compare them with themselves.
+KDF_MINIMUMS = [
+    pytest.param(RegisterUserRequest, "kdf_memory_kb", 65_536, id="register-memory"),
+    pytest.param(RegisterUserRequest, "kdf_iterations", 3, id="register-iterations"),
+    pytest.param(RegisterUserRequest, "kdf_parallelism", 1, id="register-parallelism"),
+    pytest.param(
+        RotateCredentialsRequest, "new_kdf_memory_kb", 65_536, id="rotation-memory"
+    ),
+    pytest.param(
+        RotateCredentialsRequest, "new_kdf_iterations", 3, id="rotation-iterations"
+    ),
+    pytest.param(
+        RotateCredentialsRequest, "new_kdf_parallelism", 1, id="rotation-parallelism"
+    ),
+]
+KDF_MAXIMUMS = [
+    pytest.param(RegisterUserRequest, "kdf_memory_kb", 1_048_576, id="register-memory"),
+    pytest.param(RegisterUserRequest, "kdf_iterations", 10, id="register-iterations"),
+    pytest.param(RegisterUserRequest, "kdf_parallelism", 16, id="register-parallelism"),
+    pytest.param(
+        RotateCredentialsRequest, "new_kdf_memory_kb", 1_048_576, id="rotation-memory"
+    ),
+    pytest.param(
+        RotateCredentialsRequest, "new_kdf_iterations", 10, id="rotation-iterations"
+    ),
+    pytest.param(
+        RotateCredentialsRequest, "new_kdf_parallelism", 16, id="rotation-parallelism"
+    ),
+]
 
 
-class TestSaltFields:
-    """Registration and rotation accept only the canonical encoding of 32 bytes."""
-
-    @_SALT_FIELDS
-    def test_accepts_the_canonical_base64_encoding_of_32_bytes(
+class TestBase64Fields:
+    @pytest.mark.parametrize(("model", "field"), BASE64_FIELDS)
+    def test_the_canonical_encoding_of_32_bytes_is_accepted(
         self, model: type[BaseModel], field: str
     ) -> None:
-        payload = {**_VALID_PAYLOADS[model], field: _VALID_SALT}
+        payload = {**VALID_PAYLOADS[model], field: VALID_BASE64}
 
-        assert getattr(model.model_validate(payload), field) == _VALID_SALT
+        assert getattr(model.model_validate(payload), field) == VALID_BASE64
 
-    @_SALT_FIELDS
+    @pytest.mark.parametrize("malformed_value", SAMPLE_MALFORMED_BASE64)
+    @pytest.mark.parametrize(("model", "field"), BASE64_FIELDS)
+    def test_any_other_text_is_an_error_on_its_field(
+        self, model: type[BaseModel], field: str, malformed_value: str
+    ) -> None:
+        payload = {**VALID_PAYLOADS[model], field: malformed_value}
+
+        with pytest.raises(ValidationError) as error_info:
+            model.model_validate(payload)
+
+        assert [error["loc"] for error in error_info.value.errors()] == [(field,)]
+
     @pytest.mark.parametrize(
-        "invalid_salt",
+        "not_a_string", [pytest.param(None, id="null"), pytest.param(1, id="number")]
+    )
+    @pytest.mark.parametrize(("model", "field"), BASE64_FIELDS)
+    def test_a_value_that_is_not_a_string_is_an_error_on_its_field(
+        self, model: type[BaseModel], field: str, not_a_string: object
+    ) -> None:
+        payload = {**VALID_PAYLOADS[model], field: not_a_string}
+
+        with pytest.raises(ValidationError) as error_info:
+            model.model_validate(payload)
+
+        assert [error["loc"] for error in error_info.value.errors()] == [(field,)]
+
+    @pytest.mark.parametrize(("model", "field"), AUTHENTICATION_KEY_FIELDS)
+    def test_the_argon2id_string_clients_used_to_send_is_an_error_on_its_field(
+        self, model: type[BaseModel], field: str
+    ) -> None:
+        payload = {**VALID_PAYLOADS[model], field: ARGON2ID_PHC_STRING}
+
+        with pytest.raises(ValidationError) as error_info:
+            model.model_validate(payload)
+
+        assert [error["loc"] for error in error_info.value.errors()] == [(field,)]
+
+
+class TestKdfFields:
+    @pytest.mark.parametrize(("model", "field", "minimum"), KDF_MINIMUMS)
+    def test_a_parameter_at_its_minimum_is_accepted(
+        self, model: type[BaseModel], field: str, minimum: int
+    ) -> None:
+        payload = {**VALID_PAYLOADS[model], field: minimum}
+
+        assert getattr(model.model_validate(payload), field) == minimum
+
+    @pytest.mark.parametrize(("model", "field", "minimum"), KDF_MINIMUMS)
+    def test_a_parameter_below_its_minimum_is_an_error_on_its_field(
+        self, model: type[BaseModel], field: str, minimum: int
+    ) -> None:
+        payload = {**VALID_PAYLOADS[model], field: minimum - 1}
+
+        with pytest.raises(ValidationError) as error_info:
+            model.model_validate(payload)
+
+        assert [error["loc"] for error in error_info.value.errors()] == [(field,)]
+
+    @pytest.mark.parametrize(("model", "field", "maximum"), KDF_MAXIMUMS)
+    def test_a_parameter_at_its_maximum_is_accepted(
+        self, model: type[BaseModel], field: str, maximum: int
+    ) -> None:
+        payload = {**VALID_PAYLOADS[model], field: maximum}
+
+        assert getattr(model.model_validate(payload), field) == maximum
+
+    @pytest.mark.parametrize(("model", "field", "maximum"), KDF_MAXIMUMS)
+    def test_a_parameter_above_its_maximum_is_an_error_on_its_field(
+        self, model: type[BaseModel], field: str, maximum: int
+    ) -> None:
+        payload = {**VALID_PAYLOADS[model], field: maximum + 1}
+
+        with pytest.raises(ValidationError) as error_info:
+            model.model_validate(payload)
+
+        assert [error["loc"] for error in error_info.value.errors()] == [(field,)]
+
+
+class TestRequiredFields:
+    @pytest.mark.parametrize(
+        ("model", "field"),
         [
-            "",
-            _VALID_SALT[:-1],  # 43 characters
-            _VALID_SALT + "A",  # 45 characters
-            "a" * 10_000,  # oversized, well-formed Base64 alphabet
-            base64.b64encode(bytes(31)).decode(),  # valid Base64 of 31 bytes
-            base64.b64encode(bytes(33)).decode(),  # valid Base64 of 33 bytes
-            "!" * 44,  # right length, not Base64
-            chr(0x0660) * 42 + "A=",  # Unicode digits, matched by `\w` and `\d`
-            # The same 32 bytes as the valid salt, in a non-canonical encoding.
-            _VALID_SALT[:-2] + "9=",
+            pytest.param(model, field, id=f"{model.__name__}-{field}")
+            for model, payload in VALID_PAYLOADS.items()
+            for field in payload
         ],
     )
-    def test_rejects_a_value_that_is_not_a_canonical_32_byte_salt(
-        self, model: type[BaseModel], field: str, invalid_salt: str
-    ) -> None:
-        with pytest.raises(ValidationError):
-            model.model_validate({**_VALID_PAYLOADS[model], field: invalid_salt})
-
-
-_AUTHENTICATION_KEY_FIELDS = pytest.mark.parametrize(
-    ("model", "field"),
-    [
-        (LoginRequest, "authentication_key"),
-        (RegisterUserRequest, "authentication_key"),
-        (RotateCredentialsRequest, "current_authentication_key"),
-        (RotateCredentialsRequest, "new_authentication_key"),
-    ],
-)
-
-
-class TestAuthenticationKeyFields:
-    """Every request carrying an Authentication Key documents and enforces it."""
-
-    @_AUTHENTICATION_KEY_FIELDS
-    def test_accepts_the_canonical_base64_encoding_of_32_bytes(
+    def test_a_missing_field_is_an_error_on_that_field(
         self, model: type[BaseModel], field: str
     ) -> None:
-        payload = {**_VALID_PAYLOADS[model], field: _VALID_AUTHENTICATION_KEY}
+        payload = {**VALID_PAYLOADS[model]}
+        del payload[field]
 
-        assert getattr(model.model_validate(payload), field) == (
-            _VALID_AUTHENTICATION_KEY
-        )
+        with pytest.raises(ValidationError) as error_info:
+            model.model_validate(payload)
 
-    @_AUTHENTICATION_KEY_FIELDS
+        errors = [(error["type"], error["loc"]) for error in error_info.value.errors()]
+        assert errors == [("missing", (field,))]
+
+
+class TestConfidentiality:
+    """A schema may end up in a log or in a traceback through its repr."""
+
     @pytest.mark.parametrize(
-        "invalid_key",
-        [
-            "",
-            "$argon2id$v=19$m=65536,t=3,p=4$c29tZXNhbHQ$YQ",  # pre-ADR-010 format
-            _VALID_AUTHENTICATION_KEY + "AAAA",  # Base64, but of 35 bytes
-            chr(0x0660) * 42 + "A=",  # Unicode digits, matched by `\w` and `\d`
-            # The same 32 bytes as the valid key, in a non-canonical encoding.
-            _VALID_AUTHENTICATION_KEY[:-2] + "9=",
-        ],
+        ("model", "field"), [*USERNAME_HASH_FIELDS, *AUTHENTICATION_KEY_FIELDS]
     )
-    def test_rejects_a_value_that_is_not_a_canonical_32_byte_key(
-        self, model: type[BaseModel], field: str, invalid_key: str
-    ) -> None:
-        with pytest.raises(ValidationError):
-            model.model_validate({**_VALID_PAYLOADS[model], field: invalid_key})
-
-    @_AUTHENTICATION_KEY_FIELDS
-    def test_request_repr_does_not_reveal_the_key(
+    def test_the_repr_of_a_request_does_not_show_a_confidential_field(
         self, model: type[BaseModel], field: str
     ) -> None:
-        payload = {**_VALID_PAYLOADS[model], field: _VALID_AUTHENTICATION_KEY}
+        request = model.model_validate(VALID_PAYLOADS[model])
 
-        assert _VALID_AUTHENTICATION_KEY not in repr(model.model_validate(payload))
+        assert VALID_PAYLOADS[model][field] not in repr(request)
 
+    def test_the_repr_of_the_login_response_does_not_show_the_session_token(
+        self,
+    ) -> None:
+        response = LoginResponse(session_token=SESSION_TOKEN)
 
-class TestLoginResponse:
-    """The login response carries only the session token, a bearer credential."""
-
-    def test_response_repr_does_not_reveal_the_session_token(self) -> None:
-        response = LoginResponse(session_token=_VALID_SESSION_TOKEN)
-
-        assert _VALID_SESSION_TOKEN not in repr(response)
+        assert SESSION_TOKEN not in repr(response)

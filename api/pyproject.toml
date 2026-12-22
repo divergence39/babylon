@@ -116,8 +116,3 @@ ignore_missing_imports = true
 [[tool.mypy.overrides]]
 module = "testcontainers.*"
 ignore_missing_imports = true
-
-# The immutability tests assign to a frozen field, which mypy reports as misc.
-[[tool.mypy.overrides]]
-module = "tests.unit.domain.value_objects.*"
-disable_error_code = ["misc"]

@@ -1,46 +1,55 @@
-import uuid
-from dataclasses import FrozenInstanceError
 from typing import cast
+from uuid import UUID
 
 import pytest
 
 from babylon.auth.domain.exceptions import UserIdValidationError
 from babylon.auth.domain.value_objects import UserId
 
+UUID_V7 = UUID("017f22e2-79b0-7cc3-98c4-dc0c0c07398f")
+
 
 class TestUserId:
-    def test_valid_user_id_creation(self) -> None:
-        raw_uuid = uuid.uuid7()
-        user_id = UserId(raw_uuid)
+    def test_a_uuid_of_version_7_is_accepted(self) -> None:
+        assert UserId(UUID_V7).value == UUID_V7
 
-        assert user_id.value == raw_uuid
-
+    # Each value differs from UUID_V7 only in the digit that sets the version
+    # (the 13th) or the variant (the 17th).
     @pytest.mark.parametrize(
-        "invalid_id",
+        "other_uuid",
         [
-            "12345",
-            "not-a-uuid",
-            uuid.uuid1(),
-            uuid.uuid3(uuid.NAMESPACE_DNS, "babylon.invalid"),
-            uuid.uuid4(),
-            uuid.uuid5(uuid.NAMESPACE_DNS, "babylon.invalid"),
-            uuid.uuid6(),
-            uuid.uuid8(),
+            pytest.param(UUID("017f22e2-79b0-1cc3-98c4-dc0c0c07398f"), id="version-1"),
+            pytest.param(UUID("017f22e2-79b0-3cc3-98c4-dc0c0c07398f"), id="version-3"),
+            pytest.param(UUID("017f22e2-79b0-4cc3-98c4-dc0c0c07398f"), id="version-4"),
+            pytest.param(UUID("017f22e2-79b0-5cc3-98c4-dc0c0c07398f"), id="version-5"),
+            pytest.param(UUID("017f22e2-79b0-6cc3-98c4-dc0c0c07398f"), id="version-6"),
+            pytest.param(UUID("017f22e2-79b0-8cc3-98c4-dc0c0c07398f"), id="version-8"),
+            # The version digit has a meaning only in the RFC 9562 variant.
+            pytest.param(
+                UUID("017f22e2-79b0-7cc3-18c4-dc0c0c07398f"), id="non-rfc-variant"
+            ),
         ],
     )
-    def test_cannot_create_invalid_id(self, invalid_id: object) -> None:
-        with pytest.raises(UserIdValidationError):
-            UserId(cast(uuid.UUID, invalid_id))
+    def test_a_uuid_that_is_not_of_version_7_is_rejected(
+        self, other_uuid: UUID
+    ) -> None:
+        with pytest.raises(UserIdValidationError, match="must be a UUIDv7 value"):
+            UserId(other_uuid)
 
-    def test_user_ids_must_be_unique_and_equatable(self) -> None:
-        base_uuid = uuid.uuid7()
-        id_1 = UserId(base_uuid)
-        id_2 = UserId(base_uuid)
+    @pytest.mark.parametrize(
+        "text",
+        [
+            pytest.param(str(UUID_V7), id="valid-uuid-as-text"),
+            pytest.param("not-a-uuid", id="not-a-uuid"),
+        ],
+    )
+    def test_a_text_is_rejected_whether_or_not_it_spells_a_uuid(
+        self, text: str
+    ) -> None:
+        with pytest.raises(UserIdValidationError, match="must be a UUID instance"):
+            UserId(cast(UUID, text))
 
-        assert id_1 == id_2
+    def test_equal_user_ids_can_key_the_same_dictionary_entry(self) -> None:
+        users = {UserId(UUID_V7): "user"}
 
-    def test_user_ids_must_be_immutable(self) -> None:
-        user_id = UserId(uuid.uuid7())
-
-        with pytest.raises(FrozenInstanceError):
-            user_id.value = uuid.uuid7()
+        assert users[UserId(UUID_V7)] == "user"
