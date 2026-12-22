@@ -153,26 +153,23 @@ class TestSecretIndependence:
     def test_distinct_secrets_are_accepted(self) -> None:
         Settings(_env_file=None)
 
+    @pytest.mark.parametrize(
+        ("first", "second"),
+        [
+            ("FALLBACK_SALT_KEY", "AUTH_PEPPER"),
+            ("FALLBACK_SALT_KEY", "USERNAME_PEPPER"),
+            ("AUTH_PEPPER", "USERNAME_PEPPER"),
+        ],
+    )
     def test_a_reused_secret_is_rejected_naming_the_variables_but_not_the_value(
-        self, monkeypatch: pytest.MonkeyPatch
+        self, monkeypatch: pytest.MonkeyPatch, first: str, second: str
     ) -> None:
-        monkeypatch.setenv("AUTH_PEPPER", FALLBACK_SALT_KEY)
+        reused_value = SECRETS[first.lower()]
+        monkeypatch.setenv(second, reused_value)
 
         with pytest.raises(ValidationError) as error_info:
             Settings(_env_file=None)
 
         message = str(error_info.value)
-        assert "AUTH_PEPPER must differ from FALLBACK_SALT_KEY." in message
-        assert FALLBACK_SALT_KEY not in message
-
-    def test_a_reused_username_pepper_is_rejected_naming_the_variables(
-        self, monkeypatch: pytest.MonkeyPatch
-    ) -> None:
-        monkeypatch.setenv("USERNAME_PEPPER", AUTH_PEPPER)
-
-        with pytest.raises(ValidationError) as error_info:
-            Settings(_env_file=None)
-
-        message = str(error_info.value)
-        assert "USERNAME_PEPPER must differ from AUTH_PEPPER." in message
-        assert AUTH_PEPPER not in message
+        assert f"{second} must differ from {first}." in message
+        assert reused_value not in message
