@@ -309,6 +309,7 @@ class TestSessionIdentity:
         first = _session(token_hash=_token_hash(b"same"))
         second = _session(
             token_hash=_token_hash(b"same"),
+            issued_at=ISSUED_AT + timedelta(minutes=1),
             last_used_at=ISSUED_AT + timedelta(minutes=3),
         )
 
