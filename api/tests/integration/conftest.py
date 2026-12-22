@@ -25,15 +25,12 @@ _TEST_DB_PASSWORD = os.getenv("TEST_DB_PASSWORD", "local_development_password")
 _TEST_DB_NAME = os.getenv("TEST_DB_NAME", "zk_vault_test")
 LOCK_TIMEOUT_MILLISECONDS = "5000"
 ALEMBIC_INI_PATH = Path(__file__).resolve().parents[2] / "alembic.ini"
-MIGRATIONS_PATH = Path(__file__).resolve().parents[2] / "migrations"
 
 
 @pytest.fixture(scope="session")
 def alembic_config() -> Config:
     """Provide a preconfigured Alembic Config for test migrations."""
-    config = Config(str(ALEMBIC_INI_PATH))
-    config.set_main_option("script_location", str(MIGRATIONS_PATH))
-    return config
+    return Config(str(ALEMBIC_INI_PATH))
 
 
 @pytest.fixture(scope="session")
@@ -62,7 +59,6 @@ def apply_migrations(
     alembic_config.set_main_option("sqlalchemy.url", test_database_url)
 
     command.upgrade(alembic_config, "head")
-    return
 
 
 @pytest.fixture(scope="session")
