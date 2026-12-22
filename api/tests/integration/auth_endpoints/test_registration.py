@@ -175,6 +175,10 @@ class TestRegisterUser:
             pytest.param(
                 valid_register_payload(kdf_parallelism=0), id="parallelism-zero"
             ),
+            pytest.param(
+                valid_register_payload(kdf_parallelism=17),
+                id="parallelism-above-maximum",
+            ),
         ],
     )
     async def test_an_invalid_request_is_a_validation_error(
