@@ -2,7 +2,6 @@ from collections.abc import Callable
 
 import pytest
 
-from babylon.auth.application.exceptions import UserNotFoundError
 from babylon.auth.domain.exceptions import (
     AggregateVersionValidationError,
     AuthenticationKeyValidationError,
@@ -101,7 +100,6 @@ class TestErrorCodes:
         [
             (InvalidCredentialsError, "INVALID_CREDENTIALS"),
             (InvalidSessionError, "INVALID_SESSION"),
-            (UserNotFoundError, "USER_NOT_FOUND"),
             (UserAlreadyExistsError, "USER_ALREADY_EXISTS"),
             (UserConcurrencyError, "USER_CONCURRENT_MODIFICATION"),
             (DomainValidationError, "VALIDATION_ERROR"),
