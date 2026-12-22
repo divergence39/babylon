@@ -1,3 +1,5 @@
+from collections.abc import Callable
+
 import pytest
 from pydantic import SecretStr, ValidationError
 
@@ -33,7 +35,19 @@ class TestDatabaseUrl:
     def test_database_url_is_read_from_the_environment(self) -> None:
         settings = Settings(_env_file=None)
 
-        assert str(settings.database_url) == DATABASE_URL
+        assert str(settings.database_url.get_secret_value()) == DATABASE_URL
+
+    @pytest.mark.parametrize(
+        "represent",
+        [repr, str, Settings.model_dump_json],
+        ids=["repr", "str", "model_dump_json"],
+    )
+    def test_database_password_is_not_exposed_by_a_representation(
+        self, represent: Callable[[Settings], str]
+    ) -> None:
+        settings = Settings(_env_file=None)
+
+        assert DATABASE_CREDENTIAL not in represent(settings)
 
     # The URLs are short on purpose: pydantic truncates a long input it echoes,
     # which would hide the credential and let a leak pass.
