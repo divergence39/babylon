@@ -149,10 +149,9 @@ async def test_a_unit_of_work_can_be_used_again_after_a_taken_username(
         username_index=user.username_index,
     )
 
-    with pytest.raises(UserAlreadyExistsError):  # noqa: PT012
+    with pytest.raises(UserAlreadyExistsError):
         async with uow:
             await uow.users.add(duplicate)
-            await uow.commit()
 
     retry_user = UserFactory.build(
         user_id="018e6d2a-4f51-7000-8000-000000000012",
@@ -206,10 +205,9 @@ async def test_adding_a_user_with_a_taken_username_is_rejected(
 
     await store_user(uow, owner)
 
-    with pytest.raises(UserAlreadyExistsError) as error_info:  # noqa: PT012
+    with pytest.raises(UserAlreadyExistsError) as error_info:
         async with uow:
             await uow.users.add(duplicate)
-            await uow.commit()
 
     full_traceback = "".join(traceback.format_exception(error_info.value))
     assert owner.username_index.value not in full_traceback
@@ -236,10 +234,9 @@ async def test_updating_a_user_to_a_taken_username_is_rejected(
         new_kdf_configuration=other_with_taken_index.kdf_configuration,
     )
 
-    with pytest.raises(UserAlreadyExistsError):  # noqa: PT012
+    with pytest.raises(UserAlreadyExistsError):
         async with uow:
             await uow.users.update(other_with_taken_index)
-            await uow.commit()
 
 
 async def test_a_duplicate_user_id_is_not_reported_as_a_taken_username(
@@ -254,10 +251,9 @@ async def test_a_duplicate_user_id_is_not_reported_as_a_taken_username(
 
     await store_user(uow, user)
 
-    with pytest.raises(IntegrityError):  # noqa: PT012
+    with pytest.raises(IntegrityError):
         async with uow:
             await uow.users.add(same_id_other_username)
-            await uow.commit()
 
 
 async def test_an_added_user_is_discarded_on_an_exit_by_exception(
@@ -265,10 +261,13 @@ async def test_an_added_user_is_discarded_on_an_exit_by_exception(
 ) -> None:
     user = UserFactory.build()
 
-    with pytest.raises(ValueError, match="fail"):  # noqa: PT012
+    async def add_and_fail() -> None:
         async with uow:
             await uow.users.add(user)
             raise ValueError("fail")
+
+    with pytest.raises(ValueError, match="fail"):
+        await add_and_fail()
 
     async with uow:
         retrieved_user = await uow.users.find_by_id(user.id)
@@ -465,13 +464,9 @@ async def test_an_update_of_a_user_changed_since_it_was_loaded_is_a_conflict(
         new_kdf_configuration=user_b.kdf_configuration,
     )
 
-    async def _test_update_b() -> None:
+    with pytest.raises(UserConcurrencyError):
         async with uow_b:
             await uow_b.users.update(user_b)
-            await uow_b.commit()
-
-    with pytest.raises(UserConcurrencyError):
-        await _test_update_b()
 
 
 async def test_an_update_after_several_changes_is_not_a_conflict(
@@ -535,10 +530,9 @@ async def test_a_stale_update_is_a_conflict_however_many_times_it_bumped_the_ver
             new_authentication_verifier=AuthenticationVerifier(value=new_verifier),
             new_kdf_configuration=stale.kdf_configuration,
         )
-    with pytest.raises(UserConcurrencyError):  # noqa: PT012
+    with pytest.raises(UserConcurrencyError):
         async with uow_stale:
             await uow_stale.users.update(stale)
-            await uow_stale.commit()
 
     async with uow_winner:
         stored_user = await uow_winner.users.find_by_id(user.id)
