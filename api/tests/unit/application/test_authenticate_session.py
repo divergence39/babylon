@@ -93,7 +93,20 @@ class TestAuthenticateSession:
         rendered = "".join(traceback.format_exception(raised.value))
         assert token.value not in rendered
 
-    async def test_an_idle_session_is_rejected_and_not_refreshed(
+    async def test_a_session_idle_for_the_timeout_is_rejected(
+        self,
+        use_case: AuthenticateSession,
+        uow: FakeUnitOfWork,
+        store_session: StoreSession,
+    ) -> None:
+        token, _ = await store_session(last_used_ago=SESSION_IDLE_TIMEOUT)
+
+        with pytest.raises(InvalidSessionError):
+            await use_case(AuthenticateSessionQueryDTO(token.value))
+
+        assert not uow.committed
+
+    async def test_an_expired_session_is_not_refreshed(
         self,
         use_case: AuthenticateSession,
         uow: FakeUnitOfWork,
