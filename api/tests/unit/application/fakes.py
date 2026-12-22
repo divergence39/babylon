@@ -168,6 +168,7 @@ class FakeUnitOfWork(IUnitOfWork):
     def __init__(self) -> None:
         self._users = FakeUserRepository()
         self._sessions = FakeSessionRepository()
+        self._active = False
         self.entered = False
         self.committed = False
 
@@ -180,6 +181,7 @@ class FakeUnitOfWork(IUnitOfWork):
         return self._sessions
 
     async def __aenter__(self) -> FakeUnitOfWork:
+        self._active = True
         self.entered = True
         self.committed = False
         return self
@@ -192,12 +194,13 @@ class FakeUnitOfWork(IUnitOfWork):
     ) -> None:
         # Even after a commit: closing the real session discards later writes.
         await self.rollback()
+        self._active = False
 
     async def commit(self) -> None:
         self._users.commit()
         self._sessions.commit()
         # A commit outside the context is a test storing its data, not the use case.
-        self.committed = self.entered
+        self.committed = self._active
 
     async def rollback(self) -> None:
         self._users.rollback()
