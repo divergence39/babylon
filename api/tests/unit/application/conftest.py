@@ -74,7 +74,7 @@ async def existing_user(uow: FakeUnitOfWork) -> User:
         authentication_verifier=FakeAuthenticationVerifierDeriver().derive_verifier(
             AuthenticationKey(AUTHENTICATION_KEY)
         ),
-        # None is the default an unknown user is given: the two must be told apart.
+        # No parameter has its default value, which is what an unknown user is given.
         kdf_configuration=KdfConfiguration("argon2id", 131_072, 5, 8),
     )
     await uow.users.add(user)
