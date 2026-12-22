@@ -617,6 +617,18 @@ class TestRegisterUser:
 
         assert response.status_code == HTTPStatus.CREATED
 
+    async def test_second_registration_with_the_same_lookup_value_conflicts(
+        self, client: AsyncClient
+    ) -> None:
+        payload = _valid_register_payload(username_hash=EXISTING_USER_LOOKUP_VALUE)
+
+        first = await client.post("/users", json=payload)
+        second = await client.post("/users", json=payload)
+
+        assert first.status_code == HTTPStatus.CREATED
+        assert second.status_code == HTTPStatus.CONFLICT
+        assert second.json()["code"] == "USER_ALREADY_EXISTS"
+
     async def test_stored_value_is_the_peppered_verifier_and_not_the_key(
         self,
         client: AsyncClient,
@@ -633,26 +645,6 @@ class TestRegisterUser:
         assert stored_verifier != payload["authentication_key"]
         expected = derive_test_verifier(payload["authentication_key"])
         assert stored_verifier == expected.value
-
-    async def test_register_user_with_existing_username(
-        self,
-        client: AsyncClient,
-        create_registered_user: Callable[..., Awaitable[User]],
-    ) -> None:
-        """Test the /users endpoint with an existing username."""
-
-        await create_registered_user()
-
-        request_data = RegisterUserRequest(
-            **_valid_register_payload(username_hash=EXISTING_USER_LOOKUP_VALUE)
-        )
-
-        response = await client.post(
-            "/users", json=request_data.model_dump(mode="json")
-        )
-
-        assert response.status_code == HTTPStatus.CONFLICT
-        assert response.json()["code"] == "USER_ALREADY_EXISTS"
 
     @pytest.mark.parametrize(
         "invalid_request_data",
@@ -1277,18 +1269,6 @@ class TestUsernameBlindIndex:
         )
 
         assert response.status_code == HTTPStatus.UNAUTHORIZED
-
-    async def test_second_registration_with_the_same_lookup_value_conflicts(
-        self, client: AsyncClient
-    ) -> None:
-        payload = _valid_register_payload(username_hash=EXISTING_USER_LOOKUP_VALUE)
-
-        first = await client.post("/users", json=payload)
-        second = await client.post("/users", json=payload)
-
-        assert first.status_code == HTTPStatus.CREATED
-        assert second.status_code == HTTPStatus.CONFLICT
-        assert second.json()["code"] == "USER_ALREADY_EXISTS"
 
     async def test_lookup_value_and_index_never_reach_logs_or_responses(
         self, client: AsyncClient, caplog: pytest.LogCaptureFixture
