@@ -6,7 +6,11 @@ from babylon.auth.application.authenticate import (
     AuthenticateUser,
     AuthenticateUserCommandDTO,
 )
-from babylon.auth.domain.entities import SESSION_IDLE_TIMEOUT, User
+from babylon.auth.domain.entities import (
+    SESSION_ABSOLUTE_LIFETIME,
+    SESSION_IDLE_TIMEOUT,
+    User,
+)
 from babylon.auth.domain.exceptions import (
     AuthenticationKeyValidationError,
     InvalidCredentialsError,
@@ -199,21 +203,32 @@ class TestExpiredSessionCleanup:
             username_hash=USERNAME_HASH, authentication_key=AUTHENTICATION_KEY
         )
 
-    async def test_a_login_deletes_the_users_idle_expired_sessions(
+    @pytest.mark.parametrize(
+        ("issued_ago", "last_used_ago"),
+        [
+            pytest.param(SESSION_IDLE_TIMEOUT, SESSION_IDLE_TIMEOUT, id="idle"),
+            pytest.param(SESSION_ABSOLUTE_LIFETIME, timedelta(0), id="too-old"),
+        ],
+    )
+    async def test_a_login_deletes_the_users_expired_sessions(
         self,
         use_case: AuthenticateUser,
         uow: FakeUnitOfWork,
         store_session: StoreSession,
         existing_user: User,
         dto: AuthenticateUserCommandDTO,
+        issued_ago: timedelta,
+        last_used_ago: timedelta,
     ) -> None:
-        _, idle = await store_session(
-            user_id=existing_user.id, last_used_ago=SESSION_IDLE_TIMEOUT
+        _, expired = await store_session(
+            user_id=existing_user.id,
+            issued_ago=issued_ago,
+            last_used_ago=last_used_ago,
         )
 
         await use_case(dto)
 
-        assert await uow.sessions.find_by_token_hash(idle.token_hash) is None
+        assert await uow.sessions.find_by_token_hash(expired.token_hash) is None
 
     async def test_a_login_keeps_the_users_unexpired_sessions(
         self,
