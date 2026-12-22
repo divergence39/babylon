@@ -43,6 +43,7 @@ class TestGetLoginOptions:
         decoy = await post_login_options(client, UNKNOWN_USERNAME_HASH)
 
         assert real.status_code == decoy.status_code == HTTPStatus.OK
+        assert real.headers == decoy.headers
         real_body, decoy_body = real.json(), decoy.json()
         assert real_body.keys() == decoy_body.keys()
         assert len(real_body["salt"]) == len(decoy_body["salt"])
