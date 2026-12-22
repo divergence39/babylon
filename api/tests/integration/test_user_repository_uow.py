@@ -613,6 +613,32 @@ async def test_a_stale_update_is_a_conflict_however_many_times_it_bumped_the_ver
     assert stored_user.authentication_verifier == winner.authentication_verifier
 
 
+async def test_updating_a_user_that_no_longer_exists_is_a_conflict(
+    uow: SqlAlchemyUnitOfWork,
+    session_factory: async_sessionmaker[AsyncSession],
+) -> None:
+    user = UserFactory.build()
+    await store_user(uow, user)
+    async with session_factory() as db_session:
+        await db_session.execute(
+            text("DELETE FROM users WHERE id = :id"), {"id": user.id.value}
+        )
+        await db_session.commit()
+    async with uow:
+        assert await uow.users.find_by_id(user.id) is None
+
+    user.rotate_credentials(
+        current_authentication_verifier=user.authentication_verifier,
+        new_salt=user.salt,
+        new_authentication_verifier=AuthenticationVerifier(value="G" * 42 + "A="),
+        new_kdf_configuration=user.kdf_configuration,
+    )
+
+    with pytest.raises(UserConcurrencyError):
+        async with uow:
+            await uow.users.update(user)
+
+
 async def test_a_reservation_ends_with_a_rollback(
     committing_session_factory: async_sessionmaker[AsyncSession],
     committed_user: User,
