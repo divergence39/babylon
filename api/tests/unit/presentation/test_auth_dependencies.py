@@ -34,7 +34,8 @@ from tests.settings_environment import (
 
 # Not the input of the test vectors of the adapters: an adapter that ignored its
 # input could not match both.
-KEY_BYTES = bytes(range(64, 96))
+_INPUT_BYTES = bytes(range(64, 96))
+_BASE64_INPUT = base64.b64encode(_INPUT_BYTES).decode()
 _STORED_HASH = base64.b64encode(bytes(range(32, 64))).decode()
 
 
@@ -55,12 +56,10 @@ class TestGetAuthenticationVerifierDeriver:
     def test_the_deriver_is_keyed_with_the_auth_pepper(
         self, settings: Settings
     ) -> None:
-        expected = hmac.new(AUTH_PEPPER.encode(), KEY_BYTES, hashlib.sha256).digest()
+        expected = hmac.new(AUTH_PEPPER.encode(), _INPUT_BYTES, hashlib.sha256).digest()
 
         deriver = get_authentication_verifier_deriver(_request_with(settings))
-        verifier = deriver.derive_verifier(
-            AuthenticationKey(base64.b64encode(KEY_BYTES).decode())
-        )
+        verifier = deriver.derive_verifier(AuthenticationKey(_BASE64_INPUT))
 
         assert base64.b64decode(verifier.value) == expected
 
@@ -70,13 +69,11 @@ class TestGetUsernameIndexer:
         self, settings: Settings
     ) -> None:
         expected = hmac.new(
-            USERNAME_PEPPER.encode(), KEY_BYTES, hashlib.sha256
+            USERNAME_PEPPER.encode(), _INPUT_BYTES, hashlib.sha256
         ).digest()
 
         indexer = get_username_indexer(_request_with(settings))
-        index = indexer.compute_index(
-            UsernameHash(base64.b64encode(KEY_BYTES).decode())
-        )
+        index = indexer.compute_index(UsernameHash(_BASE64_INPUT))
 
         assert base64.b64decode(index.value) == expected
 
@@ -85,14 +82,13 @@ class TestGetFallbackSaltGenerator:
     def test_the_generator_is_keyed_with_the_fallback_salt_key(
         self, settings: Settings
     ) -> None:
-        lookup_value = UsernameHash(base64.b64encode(KEY_BYTES).decode())
         # Unlike the other adapters, this one hashes the Base64 text.
         expected = hmac.new(
-            FALLBACK_SALT_KEY.encode(), lookup_value.value.encode(), hashlib.sha256
+            FALLBACK_SALT_KEY.encode(), _BASE64_INPUT.encode(), hashlib.sha256
         ).digest()
 
         generator = get_fallback_salt_generator(_request_with(settings))
-        salt = generator.generate_fallback_salt(lookup_value)
+        salt = generator.generate_fallback_salt(UsernameHash(_BASE64_INPUT))
 
         assert base64.b64decode(salt.value) == expected
 
