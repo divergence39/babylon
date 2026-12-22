@@ -129,7 +129,7 @@ class TestSharedExceptionHandlers:
             pytest.param("/test/rootless-domain-error", id="rootless-domain-error"),
         ],
     )
-    async def test_an_unmapped_error_answers_a_generic_500(
+    async def test_an_unmapped_error_answers_a_generic_500_without_details(
         self, client: AsyncClient, route: str
     ) -> None:
         response = await client.get(route)
