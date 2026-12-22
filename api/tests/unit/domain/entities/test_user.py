@@ -148,11 +148,10 @@ class TestUserCredentialRotation:
     def test_a_rotation_replaces_the_credentials_and_advances_the_version(self) -> None:
         user = _user(version=AggregateVersion(1))
 
+        # By position, as the use case calls it: the two verifiers have the same type,
+        # so only this order tells them apart.
         user.rotate_credentials(
-            current_authentication_verifier=user.authentication_verifier,
-            new_salt=OTHER_SALT,
-            new_authentication_verifier=OTHER_VERIFIER,
-            new_kdf_configuration=OTHER_KDF_CONFIGURATION,
+            VERIFIER, OTHER_SALT, OTHER_VERIFIER, OTHER_KDF_CONFIGURATION
         )
 
         assert user.salt == OTHER_SALT
