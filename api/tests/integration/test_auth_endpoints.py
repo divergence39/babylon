@@ -17,13 +17,8 @@ from sqlalchemy.ext.asyncio import (
     create_async_engine,
 )
 
-from babylon.auth.domain.entities import (
-    User,
-)
-from babylon.auth.domain.value_objects import (
-    SessionToken,
-    UserId,
-)
+from babylon.auth.domain.entities import User
+from babylon.auth.domain.value_objects import SessionToken, UserId
 from babylon.auth.infrastructure.crypto.hmac_authentication_verifier_deriver import (
     HmacAuthenticationVerifierDeriver,
 )
@@ -50,12 +45,6 @@ from babylon.auth.presentation.dependencies import (
     get_username_indexer,
 )
 from babylon.auth.presentation.error_details import AUTH_ERROR_DETAILS
-from babylon.auth.presentation.schemas import (
-    LoginOptionsRequest,
-    LoginOptionsResponse,
-    LoginRequest,
-    RegisterUserRequest,
-)
 from babylon.main import app
 from babylon.shared.infrastructure.database.exceptions import DatabaseUnavailableError
 from tests.fake_clock import FakeClock
@@ -283,8 +272,7 @@ def _valid_rotate_payload(**overrides: Any) -> dict[str, Any]:
 
 async def _post_login_options(client: AsyncClient, username_hash: str) -> Response:
     return await client.post(
-        "/auth/login-options",
-        json=LoginOptionsRequest(username_hash=username_hash).model_dump(mode="json"),
+        "/auth/login-options", json={"username_hash": username_hash}
     )
 
 
@@ -293,9 +281,10 @@ async def _post_login(
 ) -> Response:
     return await client.post(
         "/auth/login",
-        json=LoginRequest(
-            username_hash=username_hash, authentication_key=authentication_key
-        ).model_dump(mode="json"),
+        json={
+            "username_hash": username_hash,
+            "authentication_key": authentication_key,
+        },
     )
 
 
@@ -320,16 +309,12 @@ class TestGetLoginOptions:
         response = await _post_login_options(client, EXISTING_USER_LOOKUP_VALUE)
 
         assert response.status_code == HTTPStatus.OK
-        body = response.json()
-        assert (
-            body
-            == LoginOptionsResponse(
-                salt=existing_user.salt.value,
-                kdf_memory_kb=existing_user.kdf_configuration.memory_kb,
-                kdf_iterations=existing_user.kdf_configuration.iterations,
-                kdf_parallelism=existing_user.kdf_configuration.parallelism,
-            ).model_dump()
-        )
+        assert response.json() == {
+            "salt": existing_user.salt.value,
+            "kdf_memory_kb": existing_user.kdf_configuration.memory_kb,
+            "kdf_iterations": existing_user.kdf_configuration.iterations,
+            "kdf_parallelism": existing_user.kdf_configuration.parallelism,
+        }
 
     async def test_an_unknown_user_looks_like_a_user_with_the_default_kdf_parameters(
         self,
@@ -544,25 +529,23 @@ class TestRegisterUser:
     async def test_a_registered_user_can_log_in_and_gets_back_the_options_they_sent(
         self, client: AsyncClient
     ) -> None:
-        request_data = RegisterUserRequest(**_valid_register_payload())
+        payload = _valid_register_payload()
 
-        response = await client.post(
-            "/users", json=request_data.model_dump(mode="json")
-        )
+        response = await client.post("/users", json=payload)
 
         assert response.status_code == HTTPStatus.CREATED
         login = await _post_login(
-            client, request_data.username_hash, request_data.authentication_key
+            client, payload["username_hash"], payload["authentication_key"]
         )
         assert login.status_code == HTTPStatus.OK
         assert "session_token" in login.json()
-        options = await _post_login_options(client, request_data.username_hash)
-        assert options.json() == LoginOptionsResponse(
-            salt=request_data.salt,
-            kdf_memory_kb=request_data.kdf_memory_kb,
-            kdf_iterations=request_data.kdf_iterations,
-            kdf_parallelism=request_data.kdf_parallelism,
-        ).model_dump(mode="json")
+        options = await _post_login_options(client, payload["username_hash"])
+        assert options.json() == {
+            "salt": payload["salt"],
+            "kdf_memory_kb": payload["kdf_memory_kb"],
+            "kdf_iterations": payload["kdf_iterations"],
+            "kdf_parallelism": payload["kdf_parallelism"],
+        }
 
     async def test_a_registration_returns_the_id_of_the_stored_user(
         self, client: AsyncClient, db_session: AsyncSession
@@ -882,12 +865,12 @@ class TestRotateCredentials:
         assert new_login.status_code == HTTPStatus.OK
         assert "session_token" in new_login.json()
         options = await _post_login_options(client, EXISTING_USER_LOOKUP_VALUE)
-        assert options.json() == LoginOptionsResponse(
-            salt=payload["new_salt"],
-            kdf_memory_kb=payload["new_kdf_memory_kb"],
-            kdf_iterations=payload["new_kdf_iterations"],
-            kdf_parallelism=payload["new_kdf_parallelism"],
-        ).model_dump(mode="json")
+        assert options.json() == {
+            "salt": payload["new_salt"],
+            "kdf_memory_kb": payload["new_kdf_memory_kb"],
+            "kdf_iterations": payload["new_kdf_iterations"],
+            "kdf_parallelism": payload["new_kdf_parallelism"],
+        }
 
     async def test_a_rotation_revokes_every_session_of_the_user_and_only_theirs(
         self,
@@ -986,7 +969,7 @@ class TestRotateCredentials:
         async def fail_to_revoke(
             _repository: SqlAlchemySessionRepository, _user_id: UserId
         ) -> None:
-            raise DatabaseUnavailableError() from _connection_refused()
+            raise DatabaseUnavailableError()
 
         monkeypatch.setattr(
             SqlAlchemySessionRepository, "delete_all_of_user", fail_to_revoke
