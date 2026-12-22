@@ -29,7 +29,11 @@ from babylon.auth.domain.value_objects import (
     UserId,
 )
 from babylon.auth.infrastructure.database.models import UserModel
-from babylon.auth.infrastructure.database.uow import SqlAlchemyUnitOfWork
+from babylon.auth.infrastructure.database.uow import (
+    SqlAlchemyUnitOfWork,
+    UnitOfWorkNotEnteredError,
+    UnitOfWorkSessionNotInitializedError,
+)
 from babylon.shared.domain.exceptions import DomainValidationError
 from babylon.shared.infrastructure.database.exceptions import CorruptedRecordError
 
@@ -660,3 +664,25 @@ async def test_a_reservation_ends_with_a_rollback(
         reserved = await next_uow.users.find_by_id_for_update(committed_user.id)
 
     assert reserved is not None
+
+
+def test_the_user_repository_is_not_reachable_before_entry(
+    uow: SqlAlchemyUnitOfWork,
+) -> None:
+    with pytest.raises(UnitOfWorkNotEnteredError):
+        _ = uow.users
+
+
+async def test_the_user_repository_is_not_reachable_after_exit(
+    uow: SqlAlchemyUnitOfWork,
+) -> None:
+    async with uow:
+        pass
+
+    with pytest.raises(UnitOfWorkNotEnteredError):
+        _ = uow.users
+
+
+async def test_a_commit_before_entry_is_an_error(uow: SqlAlchemyUnitOfWork) -> None:
+    with pytest.raises(UnitOfWorkSessionNotInitializedError):
+        await uow.commit()

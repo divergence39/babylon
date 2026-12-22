@@ -441,3 +441,13 @@ def test_the_session_repository_is_not_reachable_before_entry(
 ) -> None:
     with pytest.raises(UnitOfWorkNotEnteredError):
         _ = uow.sessions
+
+
+async def test_the_session_repository_is_not_reachable_after_exit(
+    uow: SqlAlchemyUnitOfWork,
+) -> None:
+    async with uow:
+        pass
+
+    with pytest.raises(UnitOfWorkNotEnteredError):
+        _ = uow.sessions
