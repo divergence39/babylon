@@ -44,25 +44,6 @@ def _command(
     })
 
 
-@pytest.fixture
-def open_session(uow, clock, session_token_service):
-    """Store a session of the given user and return it."""
-
-    async def _open(user_id: UserId) -> Session:
-        session = Session(
-            token_hash=session_token_service.hash_token(
-                session_token_service.generate_token()
-            ),
-            user_id=user_id,
-            issued_at=clock.now(),
-            last_used_at=clock.now(),
-        )
-        await uow.sessions.add(session)
-        return session
-
-    return _open
-
-
 async def _is_stored(uow: FakeUnitOfWork, session: Session) -> bool:
     return await uow.sessions.find_by_token_hash(session.token_hash) is not None
 
@@ -168,25 +149,23 @@ class TestSessionRevocation:
     """Specification section 7: rotating credentials revokes every session."""
 
     async def test_every_session_of_the_user_is_revoked(
-        self, uow, verifier_deriver, existing_user, authentication_key, open_session
+        self, uow, verifier_deriver, existing_user, authentication_key, store_session
     ):
-        sessions = [
-            await open_session(existing_user.id),
-            await open_session(existing_user.id),
-        ]
+        _, first = await store_session(user_id=existing_user.id)
+        _, second = await store_session(user_id=existing_user.id)
         use_case = RotateCredentials(uow, verifier_deriver)
 
         await use_case(
             _session_of(existing_user.id.value), _command(authentication_key)
         )
 
-        for session in sessions:
-            assert not await _is_stored(uow, session)
+        assert not await _is_stored(uow, first)
+        assert not await _is_stored(uow, second)
 
     async def test_the_sessions_of_other_users_are_kept(
-        self, uow, verifier_deriver, existing_user, authentication_key, open_session
+        self, uow, verifier_deriver, existing_user, authentication_key, store_session
     ):
-        other_session = await open_session(UserId(uuid.uuid7()))
+        _, other_session = await store_session(user_id=UserId(uuid.uuid7()))
         use_case = RotateCredentials(uow, verifier_deriver)
 
         await use_case(
@@ -201,9 +180,9 @@ class TestSessionRevocation:
         verifier_deriver,
         existing_user,
         other_authentication_key,
-        open_session,
+        store_session,
     ):
-        session = await open_session(existing_user.id)
+        _, session = await store_session(user_id=existing_user.id)
         use_case = RotateCredentials(uow, verifier_deriver)
 
         with pytest.raises(InvalidCredentialsError):

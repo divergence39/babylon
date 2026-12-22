@@ -1,6 +1,4 @@
 import traceback
-import uuid
-from collections.abc import Awaitable, Callable
 from datetime import timedelta
 
 import pytest
@@ -12,13 +10,8 @@ from babylon.auth.application.authenticate_session import (
 )
 from babylon.auth.domain.entities import (
     SESSION_IDLE_TIMEOUT,
-    Session,
 )
 from babylon.auth.domain.exceptions import InvalidSessionError
-from babylon.auth.domain.value_objects import SessionToken, UserId
-from tests.fake_clock import FakeClock
-
-from .fakes import FakeSessionTokenService, FakeUnitOfWork
 
 _REJECTED_VALUE = "rejected-0xDEADBEEF"
 
@@ -28,41 +21,11 @@ def use_case(uow, session_token_service, clock):
     return AuthenticateSession(uow, session_token_service, clock)
 
 
-@pytest.fixture
-def seed_session(
-    uow: FakeUnitOfWork,
-    session_token_service: FakeSessionTokenService,
-    clock: FakeClock,
-) -> Callable[..., Awaitable[tuple[SessionToken, Session]]]:
-    """Store a session issued and last used the given time ago; return its token."""
-
-    async def _seed(
-        *,
-        issued_ago: timedelta | None = None,
-        last_used_ago: timedelta = timedelta(0),
-        user_id: UserId | None = None,
-    ) -> tuple[SessionToken, Session]:
-        # A session is never last used before it was issued.
-        if issued_ago is None:
-            issued_ago = last_used_ago + timedelta(minutes=5)
-        token = session_token_service.generate_token()
-        session = Session(
-            token_hash=session_token_service.hash_token(token),
-            user_id=user_id or UserId(uuid.uuid7()),
-            issued_at=clock.now() - issued_ago,
-            last_used_at=clock.now() - last_used_ago,
-        )
-        await uow.sessions.add(session)
-        return token, session
-
-    return _seed
-
-
 class TestAuthenticateSession:
     async def test_a_valid_session_yields_its_user_and_its_token_hash(
-        self, use_case, seed_session
+        self, use_case, store_session
     ):
-        token, session = await seed_session()
+        token, session = await store_session()
 
         authenticated = await use_case(AuthenticateSessionQueryDTO(token.value))
 
@@ -92,9 +55,9 @@ class TestAuthenticateSession:
 
     @pytest.mark.parametrize("rejection", ["malformed", "expired"])
     async def test_a_rejection_leaves_no_token_in_the_exception_chain(
-        self, use_case, seed_session, rejection
+        self, use_case, store_session, rejection
     ):
-        token, _ = await seed_session(last_used_ago=SESSION_IDLE_TIMEOUT)
+        token, _ = await store_session(last_used_ago=SESSION_IDLE_TIMEOUT)
         presented = {"malformed": _REJECTED_VALUE, "expired": token.value}[rejection]
 
         with pytest.raises(InvalidSessionError) as raised:
@@ -105,17 +68,17 @@ class TestAuthenticateSession:
         assert presented not in rendered
 
     async def test_a_session_idle_for_the_timeout_is_rejected(
-        self, use_case, seed_session
+        self, use_case, store_session
     ):
-        token, _ = await seed_session(last_used_ago=SESSION_IDLE_TIMEOUT)
+        token, _ = await store_session(last_used_ago=SESSION_IDLE_TIMEOUT)
 
         with pytest.raises(InvalidSessionError):
             await use_case(AuthenticateSessionQueryDTO(token.value))
 
     async def test_an_expired_session_is_not_refreshed(
-        self, use_case, uow, seed_session
+        self, use_case, uow, store_session
     ):
-        token, session = await seed_session(last_used_ago=SESSION_IDLE_TIMEOUT)
+        token, session = await store_session(last_used_ago=SESSION_IDLE_TIMEOUT)
 
         with pytest.raises(InvalidSessionError):
             await use_case(AuthenticateSessionQueryDTO(token.value))
@@ -142,9 +105,9 @@ class TestIdleTimeoutExtension:
 
     @_LAST_USES_BEFORE_A_REQUEST
     async def test_a_request_keeps_the_session_valid_for_14_minutes(
-        self, use_case, clock, seed_session, last_used_ago
+        self, use_case, clock, store_session, last_used_ago
     ):
-        token, _ = await seed_session(last_used_ago=last_used_ago)
+        token, _ = await store_session(last_used_ago=last_used_ago)
         await use_case(AuthenticateSessionQueryDTO(token.value))
 
         clock.advance(timedelta(minutes=14))
@@ -153,9 +116,9 @@ class TestIdleTimeoutExtension:
 
     @_LAST_USES_BEFORE_A_REQUEST
     async def test_a_session_expires_15_minutes_after_the_last_request(
-        self, use_case, clock, seed_session, last_used_ago
+        self, use_case, clock, store_session, last_used_ago
     ):
-        token, _ = await seed_session(last_used_ago=last_used_ago)
+        token, _ = await store_session(last_used_ago=last_used_ago)
         await use_case(AuthenticateSessionQueryDTO(token.value))
 
         clock.advance(SESSION_IDLE_TIMEOUT)

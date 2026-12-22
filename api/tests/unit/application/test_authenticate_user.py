@@ -1,6 +1,4 @@
-import base64
-import hashlib
-from datetime import datetime, timedelta
+from datetime import timedelta
 
 import pytest
 
@@ -9,7 +7,7 @@ from babylon.auth.application.authenticate import (
     AuthenticateUserCommandDTO,
     AuthenticateUserResponseDTO,
 )
-from babylon.auth.domain.entities import SESSION_IDLE_TIMEOUT, Session
+from babylon.auth.domain.entities import SESSION_IDLE_TIMEOUT
 from babylon.auth.domain.exceptions import (
     AuthenticationKeyValidationError,
     InvalidCredentialsError,
@@ -18,28 +16,12 @@ from babylon.auth.domain.exceptions import (
 from babylon.auth.domain.value_objects import (
     AuthenticationKey,
     SessionToken,
-    SessionTokenHash,
-    UserId,
     UsernameHash,
 )
 
 from .conftest import USERNAME_HASH
-from .fakes import FakeUnitOfWork
 
 UNKNOWN_USERNAME_HASH = "ziciPa56GT7tKXHt5xua255MCsQAAjsFQEQFfWcZyUU="
-
-
-async def _store_session(
-    uow: FakeUnitOfWork,
-    label: str,
-    user_id: UserId,
-    issued_at: datetime,
-    last_used_at: datetime,
-) -> SessionTokenHash:
-    digest = hashlib.sha256(label.encode()).digest()
-    token_hash = SessionTokenHash(base64.b64encode(digest).decode())
-    await uow.sessions.add(Session(token_hash, user_id, issued_at, last_used_at))
-    return token_hash
 
 
 @pytest.fixture
@@ -202,41 +184,29 @@ class TestExpiredSessionCleanup:
         )
 
     async def test_a_login_deletes_the_users_idle_expired_sessions(
-        self, use_case, uow, clock, existing_user, dto
+        self, use_case, uow, store_session, existing_user, dto
     ):
-        now = clock.now()
-        idle = await _store_session(
-            uow,
-            "idle",
-            existing_user.id,
-            issued_at=now - SESSION_IDLE_TIMEOUT,
-            last_used_at=now - SESSION_IDLE_TIMEOUT,
+        _, idle = await store_session(
+            user_id=existing_user.id, last_used_ago=SESSION_IDLE_TIMEOUT
         )
 
         await use_case(dto)
 
-        assert await uow.sessions.find_by_token_hash(idle) is None
+        assert await uow.sessions.find_by_token_hash(idle.token_hash) is None
 
     async def test_a_login_keeps_the_users_unexpired_sessions(
-        self, use_case, uow, clock, existing_user, dto
+        self, use_case, uow, store_session, existing_user, dto
     ):
-        now = clock.now()
         # An expired session alongside makes the cleanup actually run.
-        await _store_session(
-            uow,
-            "idle",
-            existing_user.id,
-            issued_at=now - SESSION_IDLE_TIMEOUT,
-            last_used_at=now - SESSION_IDLE_TIMEOUT,
+        await store_session(
+            user_id=existing_user.id, last_used_ago=SESSION_IDLE_TIMEOUT
         )
-        unexpired = await _store_session(
-            uow,
-            "unexpired",
-            existing_user.id,
-            issued_at=now - timedelta(hours=1),
-            last_used_at=now - timedelta(minutes=1),
+        _, unexpired = await store_session(
+            user_id=existing_user.id,
+            issued_ago=timedelta(hours=1),
+            last_used_ago=timedelta(minutes=1),
         )
 
         await use_case(dto)
 
-        assert await uow.sessions.find_by_token_hash(unexpired) is not None
+        assert await uow.sessions.find_by_token_hash(unexpired.token_hash) is not None

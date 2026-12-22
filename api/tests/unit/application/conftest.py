@@ -1,15 +1,18 @@
 import base64
 import uuid
 from collections.abc import Callable
+from datetime import timedelta
+from typing import Protocol
 
 import pytest
 
-from babylon.auth.domain.entities import User
+from babylon.auth.domain.entities import Session, User
 from babylon.auth.domain.value_objects import (
     AggregateVersion,
     AuthenticationKey,
     KdfConfiguration,
     MasterPasswordSalt,
+    SessionToken,
     UserId,
     UsernameHash,
 )
@@ -108,3 +111,47 @@ async def existing_user(
     user = user_factory(USERNAME_HASH)
     await uow.users.add(user)
     return user
+
+
+class StoreSession(Protocol):
+    async def __call__(
+        self,
+        *,
+        user_id: UserId | None = ...,
+        issued_ago: timedelta | None = ...,
+        last_used_ago: timedelta = ...,
+    ) -> tuple[SessionToken, Session]: ...
+
+
+@pytest.fixture
+def store_session(
+    uow: FakeUnitOfWork,
+    session_token_service: FakeSessionTokenService,
+    clock: FakeClock,
+) -> StoreSession:
+    """Store a session issued and last used the given time ago; return its token.
+
+    The token comes from the service injected in the use case: a second one would
+    issue the same tokens again, and a login would overwrite the stored session.
+    """
+
+    async def _store(
+        *,
+        user_id: UserId | None = None,
+        issued_ago: timedelta | None = None,
+        last_used_ago: timedelta = timedelta(0),
+    ) -> tuple[SessionToken, Session]:
+        # A session is never last used before it was issued.
+        if issued_ago is None:
+            issued_ago = last_used_ago + timedelta(minutes=5)
+        token = session_token_service.generate_token()
+        session = Session(
+            token_hash=session_token_service.hash_token(token),
+            user_id=user_id or UserId(uuid.uuid7()),
+            issued_at=clock.now() - issued_ago,
+            last_used_at=clock.now() - last_used_ago,
+        )
+        await uow.sessions.add(session)
+        return token, session
+
+    return _store
