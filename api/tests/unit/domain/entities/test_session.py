@@ -13,6 +13,7 @@ from babylon.auth.domain.entities import (
 )
 from babylon.auth.domain.exceptions import InvalidSessionError, SessionValidationError
 from babylon.auth.domain.value_objects import SessionTokenHash, UserId
+from babylon.shared.domain.exceptions import DomainError
 
 ISSUED_AT = datetime(2026, 1, 1, 12, 0, 0, tzinfo=UTC)
 ONE_SECOND = timedelta(seconds=1)
@@ -217,7 +218,7 @@ class TestSessionRecordUse:
         assert not session.is_expired(now + SESSION_IDLE_TIMEOUT - ONE_SECOND)
         assert session.is_expired(now + SESSION_IDLE_TIMEOUT)
 
-    def test_a_use_before_the_last_one_is_rejected_and_keeps_the_state(self) -> None:
+    def test_a_use_before_the_last_one_is_rejected(self) -> None:
         last_used_at = ISSUED_AT + timedelta(minutes=5)
         session = _session(last_used_at=last_used_at)
 
@@ -226,15 +227,9 @@ class TestSessionRecordUse:
         ):
             session.record_use(last_used_at - ONE_SECOND)
 
-        assert session.last_used_at == last_used_at
-
-    def test_a_naive_now_is_rejected_and_keeps_the_state(self) -> None:
-        session = _session()
-
+    def test_a_naive_now_is_rejected(self) -> None:
         with pytest.raises(SessionValidationError, match="now must be timezone-aware"):
-            session.record_use(ISSUED_AT.replace(tzinfo=None))
-
-        assert session.last_used_at == ISSUED_AT
+            _session().record_use(ISSUED_AT.replace(tzinfo=None))
 
     def test_a_now_that_is_not_a_datetime_is_rejected(self) -> None:
         text: Any = "2026-01-01T12:05:00Z"
@@ -243,12 +238,8 @@ class TestSessionRecordUse:
             _session().record_use(text)
 
     def test_a_session_expired_by_the_idle_timeout_cannot_be_revived(self) -> None:
-        session = _session()
-
         with pytest.raises(InvalidSessionError):
-            session.record_use(ISSUED_AT + SESSION_IDLE_TIMEOUT)
-
-        assert session.last_used_at == ISSUED_AT
+            _session().record_use(ISSUED_AT + SESSION_IDLE_TIMEOUT)
 
     def test_a_session_expired_by_the_absolute_lifetime_cannot_be_revived(self) -> None:
         last_used_at = ISSUED_AT + SESSION_ABSOLUTE_LIFETIME - ONE_SECOND
@@ -257,6 +248,35 @@ class TestSessionRecordUse:
         with pytest.raises(InvalidSessionError):
             session.record_use(ISSUED_AT + SESSION_ABSOLUTE_LIFETIME)
 
+    @pytest.mark.parametrize(
+        ("last_used_at", "now"),
+        [
+            pytest.param(
+                ISSUED_AT + timedelta(minutes=5),
+                ISSUED_AT + timedelta(minutes=5) - ONE_SECOND,
+                id="before-the-last-use",
+            ),
+            pytest.param(ISSUED_AT, ISSUED_AT.replace(tzinfo=None), id="naive"),
+            pytest.param(ISSUED_AT, "2026-01-01T12:05:00Z", id="not-a-datetime"),
+            pytest.param(
+                ISSUED_AT, ISSUED_AT + SESSION_IDLE_TIMEOUT, id="idle-expired"
+            ),
+            pytest.param(
+                ISSUED_AT + SESSION_ABSOLUTE_LIFETIME - ONE_SECOND,
+                ISSUED_AT + SESSION_ABSOLUTE_LIFETIME,
+                id="absolute-expired",
+            ),
+        ],
+    )
+    def test_a_rejected_use_leaves_the_session_unchanged(
+        self, last_used_at: datetime, now: datetime
+    ) -> None:
+        session = _session(last_used_at=last_used_at)
+
+        with pytest.raises(DomainError):
+            session.record_use(now)
+
+        assert session.issued_at == ISSUED_AT
         assert session.last_used_at == last_used_at
 
     def test_a_use_one_second_before_the_idle_timeout_is_recorded(self) -> None:
