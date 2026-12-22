@@ -20,7 +20,6 @@ from babylon.auth.domain.entities import (
     User,
 )
 from babylon.auth.domain.value_objects import (
-    AuthenticationKey,
     SessionToken,
     UserId,
 )
@@ -70,6 +69,7 @@ from .factories import (
     TEST_USERNAME_PEPPER,
     UserFactory,
     compute_test_username_index,
+    derive_test_verifier,
     sensitive_values,
 )
 from .persistence import store_session_with_token, store_user
@@ -272,7 +272,7 @@ def create_registered_user(
 def _valid_register_payload(**overrides: Any) -> dict[str, Any]:
     """Provide a valid payload for registering a user."""
     return {
-        "username_hash": "a" * 42 + "A=",
+        "username_hash": UNKNOWN_USERNAME_HASH,
         "authentication_key": DEFAULT_AUTHENTICATION_KEY,
         "salt": VALID_SALT,
         "kdf_memory_kb": 65536,
@@ -335,11 +335,7 @@ class TestGetLoginOptions:
 
         existing_user = await create_registered_user()
 
-        request_data = LoginOptionsRequest(username_hash=EXISTING_USER_LOOKUP_VALUE)
-
-        response = await client.post(
-            "/auth/login-options", json=request_data.model_dump(mode="json")
-        )
+        response = await _post_login_options(client, EXISTING_USER_LOOKUP_VALUE)
 
         assert response.status_code == HTTPStatus.OK
         body = response.json()
@@ -436,13 +432,8 @@ class TestLogin:
 
         await create_registered_user()
 
-        request_data = LoginRequest(
-            username_hash=EXISTING_USER_LOOKUP_VALUE,
-            authentication_key=DEFAULT_AUTHENTICATION_KEY,
-        )
-
-        response = await client.post(
-            "/auth/login", json=request_data.model_dump(mode="json")
+        response = await _post_login(
+            client, EXISTING_USER_LOOKUP_VALUE, DEFAULT_AUTHENTICATION_KEY
         )
 
         assert response.status_code == HTTPStatus.OK
@@ -462,13 +453,8 @@ class TestLogin:
 
         await create_registered_user()
 
-        request_data = LoginRequest(
-            username_hash=EXISTING_USER_LOOKUP_VALUE,
-            authentication_key=OTHER_AUTHENTICATION_KEY,
-        )
-
-        response = await client.post(
-            "/auth/login", json=request_data.model_dump(mode="json")
+        response = await _post_login(
+            client, EXISTING_USER_LOOKUP_VALUE, OTHER_AUTHENTICATION_KEY
         )
 
         assert response.status_code == HTTPStatus.UNAUTHORIZED
@@ -481,13 +467,8 @@ class TestLogin:
     ) -> None:
         """Test the /auth/login endpoint with a non-existent user."""
 
-        request_data = LoginRequest(
-            username_hash="a" * 42 + "A=",
-            authentication_key=DEFAULT_AUTHENTICATION_KEY,
-        )
-
-        response = await client.post(
-            "/auth/login", json=request_data.model_dump(mode="json")
+        response = await _post_login(
+            client, UNKNOWN_USERNAME_HASH, DEFAULT_AUTHENTICATION_KEY
         )
 
         assert response.status_code == HTTPStatus.UNAUTHORIZED
@@ -546,13 +527,13 @@ class TestLogin:
                 "username_hash": "",
                 "authentication_key": DEFAULT_AUTHENTICATION_KEY,
             },
-            {"username_hash": "a" * 42 + "A=", "authentication_key": ""},
+            {"username_hash": UNKNOWN_USERNAME_HASH, "authentication_key": ""},
             {
-                "username_hash": "a" * 42 + "A=",
+                "username_hash": UNKNOWN_USERNAME_HASH,
                 "authentication_key": OVERSIZED_AUTHENTICATION_KEY,
             },
             {
-                "username_hash": "a" * 42 + "A=",
+                "username_hash": UNKNOWN_USERNAME_HASH,
                 "authentication_key": NON_CANONICAL_AUTHENTICATION_KEY,
             },
         ],
@@ -602,8 +583,7 @@ class TestLoginSession:
         token = response.json()["session_token"]
         (stored,) = await _stored_sessions(db_session)
         assert stored.user_id == existing_user.id.value
-        expected_hash = Sha256SessionTokenService().hash_token(SessionToken(token))
-        assert stored.token_hash == expected_hash.value
+        assert stored.token_hash == _hash_of(token)
         row_values = (stored.token_hash, str(stored.user_id), str(stored.issued_at))
         assert all(token not in value for value in row_values)
 
@@ -689,9 +669,7 @@ class TestRegisterUser:
             db_session, payload["username_hash"]
         )
         assert stored_verifier != payload["authentication_key"]
-        expected = HmacAuthenticationVerifierDeriver(
-            pepper=TEST_AUTH_PEPPER
-        ).derive_verifier(AuthenticationKey(payload["authentication_key"]))
+        expected = derive_test_verifier(payload["authentication_key"])
         assert stored_verifier == expected.value
 
     async def test_register_user_with_existing_username(
@@ -942,9 +920,7 @@ class TestRotateCredentials:
     ) -> None:
         payload = _valid_rotate_payload()
 
-        response = await client.put(
-            "/users/me/credentials", json=payload, headers=authenticated_user.headers
-        )
+        response = await _put_rotation(client, authenticated_user.headers, **payload)
 
         assert response.status_code == HTTPStatus.NO_CONTENT
         old_login = await _post_login(
@@ -1308,15 +1284,13 @@ class TestSessionUseRecording:
 class TestSessionTokenConfidentiality:
     """The session token never reaches logs or error responses."""
 
-    @pytest.mark.parametrize(
-        "send_request", [_put_rotation, _delete_session], ids=["rotation", "logout"]
-    )
+    @pytest.mark.parametrize("send_request", _SESSION_ENDPOINTS)
     async def test_the_token_is_neither_logged_nor_echoed(
         self,
         client: AsyncClient,
         create_registered_user: Callable[..., Awaitable[User]],
         caplog: pytest.LogCaptureFixture,
-        send_request: Callable[[AsyncClient, dict[str, str]], Awaitable[Response]],
+        send_request: _SessionEndpoint,
     ) -> None:
         await create_registered_user()
         with caplog.at_level(logging.DEBUG):
@@ -1568,9 +1542,8 @@ class TestCorruptedRecord:
         await corrupt_user_record(existing_user.id)
 
         with caplog.at_level(logging.ERROR):
-            response = await non_raising_client.post(
-                "/auth/login-options",
-                json={"username_hash": EXISTING_USER_LOOKUP_VALUE},
+            response = await _post_login_options(
+                non_raising_client, EXISTING_USER_LOOKUP_VALUE
             )
 
         assert response.status_code == HTTPStatus.INTERNAL_SERVER_ERROR
@@ -1592,12 +1565,12 @@ class TestDatabaseUnavailable:
     @pytest.mark.parametrize(
         ("method", "path", "payload"),
         [
-            ("POST", "/auth/login-options", {"username_hash": "a" * 42 + "A="}),
+            ("POST", "/auth/login-options", {"username_hash": UNKNOWN_USERNAME_HASH}),
             (
                 "POST",
                 "/auth/login",
                 {
-                    "username_hash": "a" * 42 + "A=",
+                    "username_hash": UNKNOWN_USERNAME_HASH,
                     "authentication_key": DEFAULT_AUTHENTICATION_KEY,
                 },
             ),
