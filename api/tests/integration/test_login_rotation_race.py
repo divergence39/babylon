@@ -65,6 +65,7 @@ from babylon.auth.infrastructure.database.repositories import SqlAlchemyUserRepo
 from babylon.auth.infrastructure.database.uow import SqlAlchemyUnitOfWork
 from babylon.auth.infrastructure.system_clock import SystemClock
 from babylon.shared.domain.exceptions import DomainError
+from tests.fake_clock import FakeClock
 
 from .factories import (
     DEFAULT_AUTHENTICATION_KEY,
@@ -295,16 +296,6 @@ async def _is_any_backend_blocked_by(
             {"blocker_pid": blocker_pid},
         )
         return int(result.scalar_one()) > 0
-
-
-class _FixedClock(IClock):
-    """A clock stopped at one instant, to place requests on either side of a limit."""
-
-    def __init__(self, now: datetime) -> None:
-        self._now = now
-
-    def now(self) -> datetime:
-        return self._now
 
 
 def _authenticate_user(
@@ -596,8 +587,8 @@ async def test_a_login_does_not_delete_a_session_whose_use_is_being_recorded(
     async with _build_unit_of_work(committing_session_factory) as uow:
         await uow.sessions.add(stored)
         await uow.commit()
-    request_clock = _FixedClock(limit - timedelta(seconds=1))
-    login_clock = _FixedClock(limit + timedelta(seconds=1))
+    request_clock = FakeClock(limit - timedelta(seconds=1))
+    login_clock = FakeClock(limit + timedelta(seconds=1))
     assert not stored.is_expired(request_clock.now())
     assert stored.is_expired(login_clock.now())
 

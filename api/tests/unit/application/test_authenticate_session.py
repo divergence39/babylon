@@ -16,8 +16,9 @@ from babylon.auth.domain.entities import (
 )
 from babylon.auth.domain.exceptions import InvalidSessionError
 from babylon.auth.domain.value_objects import SessionToken, UserId
+from tests.fake_clock import FakeClock
 
-from .fakes import FakeClock, FakeSessionTokenService, FakeUnitOfWork
+from .fakes import FakeSessionTokenService, FakeUnitOfWork
 
 _REJECTED_VALUE = "rejected-0xDEADBEEF"
 

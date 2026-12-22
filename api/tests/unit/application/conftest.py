@@ -13,10 +13,10 @@ from babylon.auth.domain.value_objects import (
     UserId,
     UsernameHash,
 )
+from tests.fake_clock import FakeClock
 
 from .fakes import (
     FakeAuthenticationVerifierDeriver,
-    FakeClock,
     FakeSessionTokenService,
     FakeUnitOfWork,
     FakeUsernameIndexer,

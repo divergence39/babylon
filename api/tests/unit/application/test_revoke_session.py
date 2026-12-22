@@ -6,8 +6,9 @@ from babylon.auth.application.authenticate_session import AuthenticatedSessionDT
 from babylon.auth.application.revoke_session import RevokeSession
 from babylon.auth.domain.entities import Session
 from babylon.auth.domain.value_objects import SessionTokenHash, UserId
+from tests.fake_clock import FakeClock
 
-from .fakes import FakeClock, FakeSessionTokenService, FakeUnitOfWork
+from .fakes import FakeSessionTokenService, FakeUnitOfWork
 
 
 def _authenticated(token_hash: str) -> AuthenticatedSessionDTO:

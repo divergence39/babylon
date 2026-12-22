@@ -16,7 +16,6 @@ from sqlalchemy.ext.asyncio import (
     create_async_engine,
 )
 
-from babylon.auth.application.ports import IClock
 from babylon.auth.domain.entities import (
     User,
 )
@@ -61,6 +60,7 @@ from babylon.auth.presentation.schemas import (
 )
 from babylon.main import app
 from babylon.shared.infrastructure.database.exceptions import DatabaseUnavailableError
+from tests.fake_clock import FakeClock
 
 from .factories import (
     DEFAULT_AUTHENTICATION_KEY,
@@ -244,29 +244,16 @@ async def unreachable_database_client() -> AsyncGenerator[AsyncClient]:
     app.dependency_overrides.clear()
 
 
-class _SettableClock(IClock):
-    """Clock whose time the test sets, to cross the session thresholds exactly."""
-
-    def __init__(self, now: datetime) -> None:
-        self._now = now
-
-    def now(self) -> datetime:
-        return self._now
-
-    def set(self, now: datetime) -> None:
-        self._now = now
-
-
 @pytest.fixture
-def clock() -> _SettableClock:
-    """Provide the settable clock the API reads, starting at the current instant.
+def clock() -> FakeClock:
+    """Provide the clock the API reads, starting at the current instant.
 
     Starting at the real time keeps tests that seed sessions relative to it valid;
-    a test that needs another instant sets it explicitly.
+    a test that needs another instant moves the clock forward explicitly.
     """
-    settable_clock = _SettableClock(datetime.now(UTC))
-    app.dependency_overrides[get_clock] = lambda: settable_clock
-    return settable_clock
+    fake_clock = FakeClock(datetime.now(UTC))
+    app.dependency_overrides[get_clock] = lambda: fake_clock
+    return fake_clock
 
 
 @pytest.fixture
@@ -811,7 +798,7 @@ def _hash_of(token: str) -> str:
 async def authenticated_user(
     client: AsyncClient,
     create_registered_user: Callable[..., Awaitable[User]],
-    clock: _SettableClock,  # noqa: ARG001
+    clock: FakeClock,  # noqa: ARG001
 ) -> AuthenticatedUser:
     """Provide a registered user who logged in through the real endpoint.
 
@@ -1160,12 +1147,12 @@ class TestRotateCredentials:
         self,
         client: AsyncClient,
         db_session: AsyncSession,
-        clock: _SettableClock,
+        clock: FakeClock,
         authenticated_user: AuthenticatedUser,
     ) -> None:
         # Past the recording interval, so the request records a use before it
         # rotates, in the same unit of work.
-        clock.set(clock.now() + timedelta(minutes=2))
+        clock.advance(timedelta(minutes=2))
 
         response = await _put_rotation(client, authenticated_user.headers)
 
@@ -1285,12 +1272,12 @@ class TestLogout:
         self,
         client: AsyncClient,
         db_session: AsyncSession,
-        clock: _SettableClock,
+        clock: FakeClock,
         authenticated_user: AuthenticatedUser,
     ) -> None:
         # Past the recording interval, so the request records a use before it
         # logs out, in the same unit of work.
-        clock.set(clock.now() + timedelta(minutes=2))
+        clock.advance(timedelta(minutes=2))
 
         response = await _delete_session(client, authenticated_user.headers)
 
@@ -1329,16 +1316,15 @@ class TestSessionUseRecording:
         self,
         client: AsyncClient,
         uow: SqlAlchemyUnitOfWork,
-        clock: _SettableClock,
+        clock: FakeClock,
         create_registered_user: Callable[..., Awaitable[User]],
     ) -> None:
         user = await create_registered_user()
-        issued_at = clock.now()
-        token = await _seed_session(uow, user, issued_at=issued_at)
+        token = await _seed_session(uow, user, issued_at=clock.now())
 
         # Every gap is under the idle timeout, but the total is well over it.
-        for minutes in (10, 20, 30):
-            clock.set(issued_at + timedelta(minutes=minutes))
+        for _ in range(3):
+            clock.advance(timedelta(minutes=10))
             response = await _probe_session(client, token)
             assert response.json()["code"] == "INVALID_CREDENTIALS"
 
