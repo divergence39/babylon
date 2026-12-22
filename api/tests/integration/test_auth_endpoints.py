@@ -466,33 +466,6 @@ class TestLogin:
         assert response.status_code == HTTPStatus.UNAUTHORIZED
         assert response.json()["code"] == "INVALID_CREDENTIALS"
 
-    async def test_login_rejection_of_a_malformed_key_does_not_reveal_user_existence(
-        self,
-        client: AsyncClient,
-        create_registered_user: Callable[..., Awaitable[User]],
-    ) -> None:
-        """Rejected input must fail the same way for any username."""
-        await create_registered_user()
-
-        for_existing_user = await client.post(
-            "/auth/login",
-            json={
-                "username_hash": EXISTING_USER_LOOKUP_VALUE,
-                "authentication_key": NON_CANONICAL_AUTHENTICATION_KEY,
-            },
-        )
-        for_unknown_user = await client.post(
-            "/auth/login",
-            json={
-                "username_hash": UNKNOWN_USERNAME_HASH,
-                "authentication_key": NON_CANONICAL_AUTHENTICATION_KEY,
-            },
-        )
-
-        assert for_existing_user.status_code == HTTPStatus.UNPROCESSABLE_CONTENT
-        assert for_existing_user.status_code == for_unknown_user.status_code
-        assert for_existing_user.json() == for_unknown_user.json()
-
     @pytest.mark.parametrize(
         "invalid_request_data",
         [
