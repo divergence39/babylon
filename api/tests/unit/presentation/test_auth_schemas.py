@@ -192,6 +192,28 @@ class TestKdfFields:
         assert [error["loc"] for error in error_info.value.errors()] == [(field,)]
 
 
+class TestRequiredFields:
+    @pytest.mark.parametrize(
+        ("model", "field"),
+        [
+            pytest.param(model, field, id=f"{model.__name__}-{field}")
+            for model, payload in VALID_PAYLOADS.items()
+            for field in payload
+        ],
+    )
+    def test_a_missing_field_is_an_error_on_that_field(
+        self, model: type[BaseModel], field: str
+    ) -> None:
+        payload = {**VALID_PAYLOADS[model]}
+        del payload[field]
+
+        with pytest.raises(ValidationError) as error_info:
+            model.model_validate(payload)
+
+        errors = [(error["type"], error["loc"]) for error in error_info.value.errors()]
+        assert errors == [("missing", (field,))]
+
+
 class TestConfidentiality:
     """A schema may end up in a log or in a traceback through its repr."""
 
