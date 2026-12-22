@@ -96,6 +96,7 @@ def _run_sql(database_url: str, sql: str) -> list[Any]:
     return asyncio.run(_run())
 
 
+_USERS_REVISION = "0001_create_users_table"
 _VERIFIER_REVISION = "0002_authentication_verifier"
 _BLIND_INDEX_REVISION = "0003_username_blind_index"
 _SESSIONS_REVISION = "0004_sessions_table"
@@ -162,6 +163,23 @@ def _table_exists(database_url: str, table_name: str) -> bool:
     return bool(_run_sql(database_url, query))
 
 
+def _schema_objects(database_url: str) -> set[str]:
+    """Name every table, index, constraint, trigger and function of the schema.
+
+    The table in which Alembic records the revision is left out.
+    """
+    names = _run_sql(
+        database_url,
+        "SELECT relname FROM pg_class WHERE relnamespace = 'public'::regnamespace "
+        "UNION SELECT conname FROM pg_constraint "
+        "WHERE connamespace = 'public'::regnamespace "
+        "UNION SELECT tgname FROM pg_trigger "
+        "UNION SELECT proname FROM pg_proc "
+        "WHERE pronamespace = 'public'::regnamespace",
+    )
+    return {name for (name,) in names if not name.startswith("alembic_version")}
+
+
 @pytest.fixture
 def restored_to_head(alembic_config: Config, test_database_url: str) -> Generator[None]:
     """Let a test move the shared database through revisions, then rebuild it.
@@ -173,6 +191,23 @@ def restored_to_head(alembic_config: Config, test_database_url: str) -> Generato
     _run_sql(test_database_url, "DROP SCHEMA public CASCADE")
     _run_sql(test_database_url, "CREATE SCHEMA public")
     command.upgrade(alembic_config, "head")
+
+
+@pytest.mark.usefixtures("restored_to_head")
+def test_users_migration_downgrade_removes_everything_the_migration_created(
+    alembic_config: Config, test_database_url: str
+) -> None:
+    command.downgrade(alembic_config, _USERS_REVISION)
+    assert _schema_objects(test_database_url) >= {
+        "users",
+        "ck_users_version_positive",
+        "trg_users_last_modification_time",
+        "set_users_last_modification_time",
+    }
+
+    command.downgrade(alembic_config, "base")
+
+    assert _schema_objects(test_database_url) == set()
 
 
 @pytest.mark.usefixtures("restored_to_head")
@@ -279,3 +314,19 @@ def test_sessions_migration_creates_the_sessions_table(
         "SELECT indexname FROM pg_indexes WHERE tablename = 'sessions' "
         "ORDER BY indexname",
     ) == [("ix_sessions_user_id",), ("pk_sessions",)]
+
+
+@pytest.mark.usefixtures("restored_to_head")
+def test_sessions_migration_keeps_the_existing_users(
+    alembic_config: Config, test_database_url: str
+) -> None:
+    command.downgrade(
+        alembic_config, _revision_before(alembic_config, _SESSIONS_REVISION)
+    )
+    _insert_placeholder_user(test_database_url)
+    users = _run_sql(test_database_url, "SELECT * FROM users")
+    assert len(users) == 1
+
+    command.upgrade(alembic_config, _SESSIONS_REVISION)
+
+    assert _run_sql(test_database_url, "SELECT * FROM users") == users
