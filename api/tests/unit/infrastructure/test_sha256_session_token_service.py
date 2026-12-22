@@ -12,15 +12,13 @@ TOKEN = SessionToken("AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=")
 EXPECTED_HASH = "TCKK4A9ZoOZeQgmuwwzPzTn1TeL5v/+PmW4lJqxE7sg="
 
 
-class TestSha256SessionTokenServiceGeneration:
-    def test_generated_tokens_differ(self) -> None:
+class TestSha256SessionTokenService:
+    def test_two_generated_tokens_differ(self) -> None:
         service = Sha256SessionTokenService()
 
         assert service.generate_token() != service.generate_token()
 
-
-class TestSha256SessionTokenServiceHashing:
-    def test_hash_matches_the_specification_test_vector(self) -> None:
+    def test_the_hash_is_the_labelled_sha256_of_the_decoded_token(self) -> None:
         token_hash = Sha256SessionTokenService().hash_token(TOKEN)
 
         assert token_hash.value == EXPECTED_HASH

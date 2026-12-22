@@ -19,6 +19,7 @@ SECRETS = {
     "auth_pepper": AUTH_PEPPER,
     "username_pepper": USERNAME_PEPPER,
 }
+# Shorter than what pydantic truncates in its errors, which would hide a leak.
 TOO_SHORT_VALUE = "short-secret-key"
 REPRESENTATIONS = [
     pytest.param(repr, id="repr"),
@@ -34,7 +35,7 @@ def valid_environment(monkeypatch: pytest.MonkeyPatch) -> None:
 
 
 class TestDatabaseUrl:
-    def test_database_url_is_read_from_the_environment(self) -> None:
+    def test_the_database_url_is_read_from_the_environment(self) -> None:
         settings = Settings(_env_file=None)
 
         assert str(settings.database_url.get_secret_value()) == DATABASE_URL
@@ -56,9 +57,9 @@ class TestDatabaseUrl:
             f"postgresql://u:{DATABASE_CREDENTIAL}@h:99999/db",
             DATABASE_CREDENTIAL,
         ],
-        ids=["wrong scheme", "invalid port", "not a url"],
+        ids=["wrong-scheme", "invalid-port", "not-a-url"],
     )
-    def test_malformed_database_url_is_rejected_without_echoing_it(
+    def test_a_malformed_database_url_is_rejected_without_echoing_it(
         self, monkeypatch: pytest.MonkeyPatch, malformed_url: str
     ) -> None:
         monkeypatch.setenv("DATABASE_URL", malformed_url)
@@ -71,7 +72,7 @@ class TestDatabaseUrl:
         ]
         assert DATABASE_CREDENTIAL not in str(error_info.value)
 
-    def test_missing_database_url_is_rejected(
+    def test_a_missing_database_url_is_rejected(
         self, monkeypatch: pytest.MonkeyPatch
     ) -> None:
         monkeypatch.delenv("DATABASE_URL")
