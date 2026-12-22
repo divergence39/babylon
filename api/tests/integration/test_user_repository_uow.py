@@ -458,6 +458,37 @@ async def test_find_by_id_reports_wrongly_typed_stored_kdf_parameter_as_corrupte
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "jsonb_expression",
+    [
+        "kdf_configuration - 'iterations'",
+        "CAST('[]' AS jsonb)",
+        "CAST('\"argon2id\"' AS jsonb)",
+        "CAST('null' AS jsonb)",
+    ],
+    ids=["missing-key", "array", "string", "json-null"],
+)
+async def test_find_by_id_reports_malformed_stored_kdf_configuration_as_corrupted(
+    uow: SqlAlchemyUnitOfWork,
+    user_factory: type[UserFactory],
+    overwrite_stored_kdf_configuration: Callable[[UserId, str], Awaitable[None]],
+    jsonb_expression: str,
+) -> None:
+    """Asserts a stored KDF configuration of the wrong shape is reported corrupted."""
+    user = user_factory.build()
+    async with uow:
+        await uow.users.add(user)
+        await uow.commit()
+    await overwrite_stored_kdf_configuration(user.id, jsonb_expression)
+
+    with pytest.raises(CorruptedRecordError) as error_info:
+        async with uow:
+            await uow.users.find_by_id(user.id)
+
+    assert str(user.id.value) in str(error_info.value)
+
+
+@pytest.mark.asyncio
 async def test_concurrent_updates_raise_conflict(
     session_factory: async_sessionmaker[AsyncSession],
     user_factory: type[UserFactory],

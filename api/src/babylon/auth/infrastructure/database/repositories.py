@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import base64
-from typing import cast
+from typing import Final, cast
 
 from sqlalchemy import Select, delete, select, update
 from sqlalchemy.exc import IntegrityError, OperationalError, TimeoutError
@@ -41,6 +41,12 @@ from babylon.shared.infrastructure.database.exceptions import (
 )
 
 _UNIQUE_VIOLATION_CODE = "23505"
+_KDF_CONFIGURATION_KEYS: Final = frozenset({
+    "algorithm",
+    "memory_kb",
+    "iterations",
+    "parallelism",
+})
 
 
 class SqlAlchemyUserRepository(IUserRepository):
@@ -317,8 +323,17 @@ def _model_to_domain(model: UserModel) -> User:
     """Rehydrate a domain User aggregate from a persisted ORM model.
 
     Raises:
-        CorruptedRecordError: If the stored row violates the current domain rules.
+        CorruptedRecordError: If the stored row violates the current domain rules,
+            or its KDF configuration is not an object with the required keys.
     """
+    # Typed as object because the column is typed as an object of the required
+    # keys, which is exactly what a corrupted row may not be.
+    stored_kdf_configuration: object = model.kdf_configuration
+    if (
+        not isinstance(stored_kdf_configuration, dict)
+        or not stored_kdf_configuration.keys() >= _KDF_CONFIGURATION_KEYS
+    ):
+        raise CorruptedRecordError("User", str(model.id))
     try:
         return User(
             id=UserId(value=model.id),
@@ -328,7 +343,7 @@ def _model_to_domain(model: UserModel) -> User:
             authentication_verifier=AuthenticationVerifier(
                 value=model.authentication_verifier,
             ),
-            kdf_configuration=_deserialize_kdf(model.kdf_configuration),
+            kdf_configuration=_deserialize_kdf(stored_kdf_configuration),
         )
     except DomainValidationError as exc:
         raise CorruptedRecordError("User", str(model.id)) from exc

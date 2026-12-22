@@ -185,6 +185,30 @@ def overwrite_stored_kdf_parameter(
 
 
 @pytest.fixture
+def overwrite_stored_kdf_configuration(
+    session_factory: async_sessionmaker[AsyncSession],
+) -> Callable[[UserId, str], Awaitable[None]]:
+    """Provide a helper that stores a raw jsonb expression as a user's whole KDF config.
+
+    The expression is spliced into the statement, so it must be a literal of the
+    test, never an external value.
+    """
+
+    async def _overwrite(user_id: UserId, jsonb_expression: str) -> None:
+        async with session_factory() as session:
+            await session.execute(
+                text(
+                    f"UPDATE users SET kdf_configuration = {jsonb_expression} "  # noqa: S608
+                    "WHERE id = :id"
+                ),
+                {"id": user_id.value},
+            )
+            await session.commit()
+
+    return _overwrite
+
+
+@pytest.fixture
 def corrupt_stored_sessions(
     session_factory: async_sessionmaker[AsyncSession],
 ) -> Callable[[], Awaitable[None]]:
