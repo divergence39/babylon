@@ -91,6 +91,21 @@ class TestRotateCredentials:
             "kdf_parallelism": payload["new_kdf_parallelism"],
         }
 
+    async def test_the_session_that_rotated_is_revoked(
+        self, client: AsyncClient, authenticated_user: AuthenticatedUser
+    ) -> None:
+        rotation = await put_rotation(client, authenticated_user.headers)
+        assert rotation.status_code == HTTPStatus.NO_CONTENT
+
+        response = await put_rotation(
+            client,
+            authenticated_user.headers,
+            current_authentication_key=NEW_AUTHENTICATION_KEY,
+        )
+
+        assert response.status_code == HTTPStatus.UNAUTHORIZED
+        assert response.json()["code"] == "INVALID_SESSION"
+
     async def test_a_rotation_revokes_every_session_of_the_user_and_only_theirs(
         self,
         client: AsyncClient,
