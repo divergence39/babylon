@@ -50,6 +50,28 @@ class TestLogin:
         assert len(token_bytes) == 32
         assert base64.b64encode(token_bytes).decode() == token
 
+    async def test_a_wrong_key_is_rejected(
+        self, client: AsyncClient, create_registered_user: CreateRegisteredUser
+    ) -> None:
+        await create_registered_user()
+
+        response = await post_login(
+            client, EXISTING_USER_LOOKUP_VALUE, OTHER_AUTHENTICATION_KEY
+        )
+
+        assert response.status_code == HTTPStatus.UNAUTHORIZED
+        assert response.json()["code"] == "INVALID_CREDENTIALS"
+        assert response.headers["WWW-Authenticate"] == "Bearer"
+
+    async def test_an_unknown_user_is_rejected(self, client: AsyncClient) -> None:
+        response = await post_login(
+            client, UNKNOWN_USERNAME_HASH, DEFAULT_AUTHENTICATION_KEY
+        )
+
+        assert response.status_code == HTTPStatus.UNAUTHORIZED
+        assert response.json()["code"] == "INVALID_CREDENTIALS"
+        assert response.headers["WWW-Authenticate"] == "Bearer"
+
     async def test_an_unknown_user_and_a_wrong_key_get_the_same_rejection(
         self,
         client: AsyncClient,
@@ -66,8 +88,6 @@ class TestLogin:
         )
 
         assert wrong_key.status_code == HTTPStatus.UNAUTHORIZED
-        assert wrong_key.json()["code"] == "INVALID_CREDENTIALS"
-        assert wrong_key.headers["WWW-Authenticate"] == "Bearer"
         assert unknown_user.status_code == wrong_key.status_code
         assert unknown_user.content == wrong_key.content
         assert unknown_user.headers == wrong_key.headers
