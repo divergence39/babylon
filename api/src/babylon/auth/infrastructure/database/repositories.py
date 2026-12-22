@@ -36,7 +36,7 @@ from babylon.auth.infrastructure.database.models import (
 )
 from babylon.shared.domain.exceptions import DomainValidationError
 from babylon.shared.infrastructure.database.availability import (
-    reporting_unavailability,
+    bounded_database_operation,
 )
 from babylon.shared.infrastructure.database.exceptions import CorruptedRecordError
 
@@ -54,7 +54,7 @@ class SqlAlchemyUserRepository(IUserRepository):
         model = _domain_to_model(user)
         self._session.add(model)
         try:
-            with reporting_unavailability():
+            async with bounded_database_operation():
                 await self._session.flush()
         except IntegrityError as exc:
             if _is_username_index_violation(exc):
@@ -82,7 +82,7 @@ class SqlAlchemyUserRepository(IUserRepository):
             .returning(UserModel.id)
         )
         try:
-            with reporting_unavailability():
+            async with bounded_database_operation():
                 result = await self._session.execute(statement)
                 updated_id = result.scalar_one_or_none()
 
@@ -100,7 +100,7 @@ class SqlAlchemyUserRepository(IUserRepository):
 
     async def find_by_id(self, id: UserId) -> User | None:
         """Find a single user by their unique identity."""
-        with reporting_unavailability():
+        async with bounded_database_operation():
             model = await self._session.get(UserModel, id.value)
         if model is None:
             return None
@@ -186,7 +186,7 @@ class SqlAlchemyUserRepository(IUserRepository):
         return await self._find_one(statement.with_for_update(key_share=True))
 
     async def _find_one(self, statement: Select[tuple[UserModel]]) -> User | None:
-        with reporting_unavailability():
+        async with bounded_database_operation():
             result = await self._session.execute(statement)
         model = result.scalar_one_or_none()
         if model is None:
@@ -203,7 +203,7 @@ class SqlAlchemySessionRepository(ISessionRepository):
     async def add(self, session: Session) -> None:
         """Add a new session to the repository."""
         self._session.add(_session_to_model(session))
-        with reporting_unavailability():
+        async with bounded_database_operation():
             await self._session.flush()
 
     async def find_by_token_hash(self, token_hash: SessionTokenHash) -> Session | None:
@@ -211,7 +211,7 @@ class SqlAlchemySessionRepository(ISessionRepository):
         statement = select(SessionModel).where(
             SessionModel.token_hash == token_hash.value
         )
-        with reporting_unavailability():
+        async with bounded_database_operation():
             result = await self._session.execute(statement)
         model = result.scalar_one_or_none()
         if model is None:
@@ -221,7 +221,7 @@ class SqlAlchemySessionRepository(ISessionRepository):
     async def find_all_of_user(self, user_id: UserId) -> list[Session]:
         """Find every session of a user."""
         statement = select(SessionModel).where(SessionModel.user_id == user_id.value)
-        with reporting_unavailability():
+        async with bounded_database_operation():
             result = await self._session.execute(statement)
         return [_session_model_to_domain(model) for model in result.scalars()]
 
@@ -265,7 +265,7 @@ class SqlAlchemySessionRepository(ISessionRepository):
         )
 
     async def _execute(self, statement: Executable) -> None:
-        with reporting_unavailability():
+        async with bounded_database_operation():
             await self._session.execute(statement)
             await self._session.flush()
 

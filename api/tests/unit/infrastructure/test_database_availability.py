@@ -1,9 +1,12 @@
+import asyncio
+
 import asyncpg
 import pytest
 from sqlalchemy.exc import DBAPIError
 
+from babylon.shared.infrastructure.database import availability
 from babylon.shared.infrastructure.database.availability import (
-    reporting_unavailability,
+    bounded_database_operation,
 )
 from babylon.shared.infrastructure.database.exceptions import DatabaseUnavailableError
 
@@ -27,19 +30,44 @@ def _wrapped_by_the_dialect(cause: Exception) -> DBAPIError:
     ],
     ids=["lost_while_the_engine_initialises", "lost_before_the_socket_closes"],
 )
-def test_a_loss_that_sqlalchemy_does_not_flag_is_reported_as_unavailable(
+async def test_a_loss_that_sqlalchemy_does_not_flag_is_reported_as_unavailable(
     error: Exception,
 ) -> None:
-    with pytest.raises(DatabaseUnavailableError) as raised, reporting_unavailability():
-        raise error
+    with pytest.raises(DatabaseUnavailableError) as raised:
+        async with bounded_database_operation():
+            raise error
 
     assert raised.value.__cause__ is error
 
 
-def test_a_wrapped_error_of_a_working_connection_propagates_unchanged() -> None:
+async def test_a_wrapped_error_of_a_working_connection_propagates_unchanged() -> None:
     error = _wrapped_by_the_dialect(asyncpg.LockNotAvailableError("lock timeout"))
 
-    with pytest.raises(DBAPIError) as raised, reporting_unavailability():
-        raise error
+    with pytest.raises(DBAPIError) as raised:
+        async with bounded_database_operation():
+            raise error
 
     assert raised.value is error
+
+
+async def test_the_cleanup_of_an_interrupted_operation_has_the_time_to_close(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A second interruption during the close would leak the connection."""
+    monkeypatch.setattr(availability, "OPERATION_LIMIT_SECONDS", 0.01)
+    monkeypatch.setattr(availability, "CLOSE_LIMIT_SECONDS", 0.05)
+    is_closed = False
+
+    async def wait_then_close() -> None:
+        nonlocal is_closed
+        try:
+            await asyncio.Event().wait()
+        finally:
+            await asyncio.sleep(availability.CLOSE_LIMIT_SECONDS)
+            is_closed = True
+
+    with pytest.raises(DatabaseUnavailableError):
+        async with bounded_database_operation():
+            await wait_then_close()
+
+    assert is_closed
