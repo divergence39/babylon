@@ -6,7 +6,7 @@ import base64
 from typing import cast
 
 from sqlalchemy import Select, delete, select, update
-from sqlalchemy.exc import IntegrityError, OperationalError, TimeoutError
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.sql import Executable
 
@@ -35,10 +35,10 @@ from babylon.auth.infrastructure.database.models import (
     UserModel,
 )
 from babylon.shared.domain.exceptions import DomainValidationError
-from babylon.shared.infrastructure.database.exceptions import (
-    CorruptedRecordError,
-    DatabaseUnavailableError,
+from babylon.shared.infrastructure.database.availability import (
+    reporting_unavailability,
 )
+from babylon.shared.infrastructure.database.exceptions import CorruptedRecordError
 
 _UNIQUE_VIOLATION_CODE = "23505"
 
@@ -54,7 +54,8 @@ class SqlAlchemyUserRepository(IUserRepository):
         model = _domain_to_model(user)
         self._session.add(model)
         try:
-            await self._session.flush()
+            with reporting_unavailability():
+                await self._session.flush()
         except IntegrityError as exc:
             if _is_username_index_violation(exc):
                 # "from None" keeps the driver error, which carries the duplicate
@@ -62,8 +63,6 @@ class SqlAlchemyUserRepository(IUserRepository):
                 # it stays attached as __context__.
                 raise UserAlreadyExistsError() from None
             raise
-        except (OperationalError, TimeoutError) as exc:
-            raise DatabaseUnavailableError() from exc
 
     async def update(self, user: User) -> None:
         """Update an existing user entity in the repository."""
@@ -83,13 +82,14 @@ class SqlAlchemyUserRepository(IUserRepository):
             .returning(UserModel.id)
         )
         try:
-            result = await self._session.execute(statement)
-            updated_id = result.scalar_one_or_none()
+            with reporting_unavailability():
+                result = await self._session.execute(statement)
+                updated_id = result.scalar_one_or_none()
 
-            if updated_id is None:
-                raise UserConcurrencyError(str(user.id.value))
+                if updated_id is None:
+                    raise UserConcurrencyError(str(user.id.value))
 
-            await self._session.flush()
+                await self._session.flush()
         except IntegrityError as exc:
             if _is_username_index_violation(exc):
                 # "from None" keeps the driver error, which carries the duplicate
@@ -97,15 +97,11 @@ class SqlAlchemyUserRepository(IUserRepository):
                 # it stays attached as __context__.
                 raise UserAlreadyExistsError() from None
             raise
-        except (OperationalError, TimeoutError) as exc:
-            raise DatabaseUnavailableError() from exc
 
     async def find_by_id(self, id: UserId) -> User | None:
         """Find a single user by their unique identity."""
-        try:
+        with reporting_unavailability():
             model = await self._session.get(UserModel, id.value)
-        except (OperationalError, TimeoutError) as exc:
-            raise DatabaseUnavailableError() from exc
         if model is None:
             return None
         return _model_to_domain(model)
@@ -190,10 +186,8 @@ class SqlAlchemyUserRepository(IUserRepository):
         return await self._find_one(statement.with_for_update(key_share=True))
 
     async def _find_one(self, statement: Select[tuple[UserModel]]) -> User | None:
-        try:
+        with reporting_unavailability():
             result = await self._session.execute(statement)
-        except (OperationalError, TimeoutError) as exc:
-            raise DatabaseUnavailableError() from exc
         model = result.scalar_one_or_none()
         if model is None:
             return None
@@ -209,20 +203,16 @@ class SqlAlchemySessionRepository(ISessionRepository):
     async def add(self, session: Session) -> None:
         """Add a new session to the repository."""
         self._session.add(_session_to_model(session))
-        try:
+        with reporting_unavailability():
             await self._session.flush()
-        except (OperationalError, TimeoutError) as exc:
-            raise DatabaseUnavailableError() from exc
 
     async def find_by_token_hash(self, token_hash: SessionTokenHash) -> Session | None:
         """Find a single session by the hash of its token."""
         statement = select(SessionModel).where(
             SessionModel.token_hash == token_hash.value
         )
-        try:
+        with reporting_unavailability():
             result = await self._session.execute(statement)
-        except (OperationalError, TimeoutError) as exc:
-            raise DatabaseUnavailableError() from exc
         model = result.scalar_one_or_none()
         if model is None:
             return None
@@ -231,10 +221,8 @@ class SqlAlchemySessionRepository(ISessionRepository):
     async def find_all_of_user(self, user_id: UserId) -> list[Session]:
         """Find every session of a user."""
         statement = select(SessionModel).where(SessionModel.user_id == user_id.value)
-        try:
+        with reporting_unavailability():
             result = await self._session.execute(statement)
-        except (OperationalError, TimeoutError) as exc:
-            raise DatabaseUnavailableError() from exc
         return [_session_model_to_domain(model) for model in result.scalars()]
 
     async def record_use(self, session: Session) -> None:
@@ -277,11 +265,9 @@ class SqlAlchemySessionRepository(ISessionRepository):
         )
 
     async def _execute(self, statement: Executable) -> None:
-        try:
+        with reporting_unavailability():
             await self._session.execute(statement)
             await self._session.flush()
-        except (OperationalError, TimeoutError) as exc:
-            raise DatabaseUnavailableError() from exc
 
 
 def _session_model_to_domain(model: SessionModel) -> Session:

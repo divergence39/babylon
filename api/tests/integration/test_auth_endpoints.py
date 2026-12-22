@@ -1,5 +1,6 @@
 import base64
 import logging
+import socket
 from collections.abc import AsyncGenerator, Awaitable, Callable
 from datetime import UTC, datetime, timedelta
 from http import HTTPStatus
@@ -8,9 +9,12 @@ from uuid import UUID
 
 import pytest
 from httpx import ASGITransport, AsyncClient, Response
-from sqlalchemy import select, update
-from sqlalchemy.exc import OperationalError
-from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+from sqlalchemy import URL, make_url, select, update
+from sqlalchemy.ext.asyncio import (
+    AsyncSession,
+    async_sessionmaker,
+    create_async_engine,
+)
 
 from babylon.auth.application.ports import IClock
 from babylon.auth.domain.entities import (
@@ -83,6 +87,7 @@ NEW_SALT = base64.b64encode(b"b" * 32).decode()
 OVERSIZED_SALT = "a" * 10_000
 OVERSIZED_AUTHENTICATION_KEY = "A" * 10_000
 OTHER_USER_ID = "018e6c4e-5e13-7fa3-aecd-8c4cc87ed166"
+_DRIVER_MESSAGE = "Connect call failed"
 # Well-formed Base64 of 32 bytes whose last character has the unused bits set.
 NON_CANONICAL_SESSION_TOKEN = "A" * 42 + "B="
 WRONG_SCHEME_HEADER = {"Authorization": "Basic dXNlcjpwYXNz"}
@@ -156,26 +161,41 @@ async def non_raising_client(
     app.dependency_overrides.clear()
 
 
+def _on_a_closed_port(url: URL) -> URL:
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        port = probe.getsockname()[1]
+    return url.set(host="127.0.0.1", port=port)
+
+
+def _with_a_wrong_password(url: URL) -> URL:
+    return url.set(password=f"not-{url.password}")
+
+
 class _UnreachableDatabaseSession:
-    """Session stand-in whose every database round-trip fails like a lost link."""
+    """Session stand-in for a database that refuses every connection."""
 
     def add(self, _instance: object) -> None:
         """Accept the instance: adding to a session never touches the network."""
 
     async def get(self, *_args: Any, **_kwargs: Any) -> None:
-        raise _connection_lost()
+        raise _connection_refused()
 
     async def execute(self, *_args: Any, **_kwargs: Any) -> None:
-        raise _connection_lost()
+        raise _connection_refused()
 
     async def flush(self) -> None:
-        raise _connection_lost()
+        raise _connection_refused()
 
     async def commit(self) -> None:
-        raise _connection_lost()
+        raise _connection_refused()
 
     async def rollback(self) -> None:
-        raise _connection_lost()
+        """Rolling back a session that never connected succeeds.
+
+        Failing here would hide a repository that does not translate its own
+        error: leaving the unit of work would replace it with a translated one.
+        """
 
     async def close(self) -> None:
         """Closing a session that never connected is a no-op."""
@@ -187,8 +207,9 @@ class _UnreachableDatabaseSession:
         raise AssertionError(message)
 
 
-def _connection_lost() -> OperationalError:
-    return OperationalError("SELECT 1", {}, Exception("connection lost"))
+def _connection_refused() -> ConnectionRefusedError:
+    # Unwrapped, as the asyncpg dialect lets a failed connection attempt through.
+    return ConnectionRefusedError(_DRIVER_MESSAGE)
 
 
 async def _commit_competing_write(
@@ -1095,7 +1116,7 @@ class TestRotateCredentials:
         async def fail_to_revoke(
             _repository: SqlAlchemySessionRepository, _user_id: UserId
         ) -> None:
-            raise DatabaseUnavailableError() from _connection_lost()
+            raise DatabaseUnavailableError() from _connection_refused()
 
         monkeypatch.setattr(
             SqlAlchemySessionRepository, "delete_all_of_user", fail_to_revoke
@@ -1638,5 +1659,38 @@ class TestDatabaseUnavailable:
 
         assert response.status_code == HTTPStatus.SERVICE_UNAVAILABLE
         assert response.json()["code"] == "DATABASE_UNAVAILABLE"
-        assert "SELECT 1" not in response.text
-        assert "connection lost" not in response.text
+        assert _DRIVER_MESSAGE not in response.text
+
+    @pytest.mark.parametrize(
+        ("make_unreachable", "driver_message"),
+        [
+            (_on_a_closed_port, "Connect call failed"),
+            (_with_a_wrong_password, "password authentication failed"),
+        ],
+        ids=["closed_port", "wrong_password"],
+    )
+    async def test_a_real_connection_failure_is_reported_as_503(
+        self,
+        test_database_url: str,
+        caplog: pytest.LogCaptureFixture,
+        make_unreachable: Callable[[URL], URL],
+        driver_message: str,
+    ) -> None:
+        engine = create_async_engine(make_unreachable(make_url(test_database_url)))
+        sessions = async_sessionmaker(bind=engine)
+        _override_dependencies(lambda: SqlAlchemyUnitOfWork(session_factory=sessions))
+
+        try:
+            async with AsyncClient(
+                transport=ASGITransport(app=app), base_url="http://testserver"
+            ) as client:
+                response = await _post_login_options(client, UNKNOWN_USERNAME_HASH)
+        finally:
+            app.dependency_overrides.clear()
+            await engine.dispose()
+
+        assert response.status_code == HTTPStatus.SERVICE_UNAVAILABLE
+        assert response.json()["code"] == "DATABASE_UNAVAILABLE"
+        assert driver_message not in response.text
+        assert "Database unavailable: POST /auth/login-options" in caplog.text
+        assert driver_message not in caplog.text
