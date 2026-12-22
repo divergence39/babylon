@@ -77,6 +77,10 @@ from .persistence import store_session_with_token, store_user
 
 UNKNOWN_USERNAME_HASH = "a" * 42 + "A="
 OTHER_UNKNOWN_USERNAME_HASH = "b" * 42 + "A="
+# Sent by the user that a test registers through the API.
+NEW_USERNAME_HASH = "c" * 42 + "A="
+# Sent by a second user, stored next to the existing one.
+OTHER_USER_LOOKUP_VALUE = "d" * 42 + "A="
 TEST_FALLBACK_SALT_KEY = b"k" * 32
 OTHER_AUTHENTICATION_KEY = base64.b64encode(b"O" * 32).decode()
 # The same 32 bytes as DEFAULT_AUTHENTICATION_KEY, with the unused bits of the
@@ -256,7 +260,7 @@ def create_registered_user(
 def _valid_register_payload(**overrides: Any) -> dict[str, Any]:
     """Provide a valid payload for registering a user."""
     return {
-        "username_hash": UNKNOWN_USERNAME_HASH,
+        "username_hash": NEW_USERNAME_HASH,
         "authentication_key": DEFAULT_AUTHENTICATION_KEY,
         "salt": VALID_SALT,
         "kdf_memory_kb": 65536,
@@ -948,9 +952,7 @@ class TestRotateCredentials:
     ) -> None:
         other_user = await create_registered_user(
             user_id=OTHER_USER_ID,
-            username_index=compute_test_username_index(
-                OTHER_UNKNOWN_USERNAME_HASH
-            ).value,
+            username_index=compute_test_username_index(OTHER_USER_LOOKUP_VALUE).value,
         )
         now = datetime.now(UTC)
         _, other_session = await store_session_with_token(
@@ -974,9 +976,7 @@ class TestRotateCredentials:
     ) -> None:
         other_user = await create_registered_user(
             user_id=OTHER_USER_ID,
-            username_index=compute_test_username_index(
-                OTHER_UNKNOWN_USERNAME_HASH
-            ).value,
+            username_index=compute_test_username_index(OTHER_USER_LOOKUP_VALUE).value,
         )
 
         await _put_rotation(
@@ -984,7 +984,7 @@ class TestRotateCredentials:
         )
 
         other_login = await _post_login(
-            client, OTHER_UNKNOWN_USERNAME_HASH, DEFAULT_AUTHENTICATION_KEY
+            client, OTHER_USER_LOOKUP_VALUE, DEFAULT_AUTHENTICATION_KEY
         )
         assert other_login.status_code == HTTPStatus.OK
 
