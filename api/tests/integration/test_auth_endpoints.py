@@ -393,20 +393,6 @@ class TestGetLoginOptions:
         assert response.status_code == HTTPStatus.UNPROCESSABLE_CONTENT
         assert response.json()["code"] == "VALIDATION_ERROR"
 
-    async def test_get_login_options_with_broken_data(
-        self, client: AsyncClient
-    ) -> None:
-        """Test the auth/login-options endpoint with broken data."""
-
-        response = await client.post(
-            "/auth/login-options",
-            content="{bad-json",
-            headers={"Content-Type": "application/json"},
-        )
-
-        assert response.status_code == HTTPStatus.UNPROCESSABLE_CONTENT
-        assert response.json()["code"] == "VALIDATION_ERROR"
-
 
 class TestLogin:
     """Integration tests for the /auth/login endpoint."""
@@ -531,18 +517,6 @@ class TestLogin:
     ) -> None:
 
         response = await client.post("/auth/login", json=invalid_request_data)
-
-        assert response.status_code == HTTPStatus.UNPROCESSABLE_CONTENT
-        assert response.json()["code"] == "VALIDATION_ERROR"
-
-    async def test_login_with_broken_request(self, client: AsyncClient) -> None:
-        """Test the /auth/login endpoint with broken request data."""
-
-        response = await client.post(
-            "/auth/login",
-            content="{bad-json",
-            headers={"Content-Type": "application/json"},
-        )
 
         assert response.status_code == HTTPStatus.UNPROCESSABLE_CONTENT
         assert response.json()["code"] == "VALIDATION_ERROR"
@@ -717,18 +691,6 @@ class TestRegisterUser:
         """Test the /users endpoint with an invalid request."""
 
         response = await client.post("/users", json=invalid_request_data)
-
-        assert response.status_code == HTTPStatus.UNPROCESSABLE_CONTENT
-        assert response.json()["code"] == "VALIDATION_ERROR"
-
-    async def test_register_user_with_broken_request(self, client: AsyncClient) -> None:
-        """Test the auth/register endpoint with a broken request."""
-
-        response = await client.post(
-            "/users",
-            content="{bad-json",
-            headers={"Content-Type": "application/json"},
-        )
 
         assert response.status_code == HTTPStatus.UNPROCESSABLE_CONTENT
         assert response.json()["code"] == "VALIDATION_ERROR"
@@ -1156,21 +1118,6 @@ class TestRotateCredentials:
         assert response.status_code == HTTPStatus.UNPROCESSABLE_CONTENT
         assert response.json()["code"] == "VALIDATION_ERROR"
 
-    async def test_rotate_credentials_with_broken_request(
-        self, client: AsyncClient, authenticated_user: AuthenticatedUser
-    ) -> None:
-        response = await client.put(
-            "/users/me/credentials",
-            content="{bad-json",
-            headers={
-                "Content-Type": "application/json",
-                **authenticated_user.headers,
-            },
-        )
-
-        assert response.status_code == HTTPStatus.UNPROCESSABLE_CONTENT
-        assert response.json()["code"] == "VALIDATION_ERROR"
-
 
 class TestLogout:
     """Integration tests for the DELETE /auth/session endpoint."""
@@ -1517,6 +1464,22 @@ class TestCorruptedRecord:
             EXISTING_USER_LOOKUP_VALUE,
         ):
             assert sensitive_value not in caplog.text
+
+
+class TestUnparsableBody:
+    """One parser and one handler serve every endpoint, so one endpoint is enough."""
+
+    async def test_a_body_that_is_not_json_is_a_validation_error(
+        self, client: AsyncClient
+    ) -> None:
+        response = await client.post(
+            "/auth/login",
+            content="{bad-json",
+            headers={"Content-Type": "application/json"},
+        )
+
+        assert response.status_code == HTTPStatus.UNPROCESSABLE_CONTENT
+        assert response.json()["code"] == "VALIDATION_ERROR"
 
 
 class TestDatabaseUnavailable:
