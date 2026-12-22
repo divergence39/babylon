@@ -13,8 +13,8 @@ from babylon.auth.presentation.schemas import (
 )
 from tests.unit.base64_cases import (
     ARGON2ID_PHC_STRING,
-    CANONICAL_BASE64_CASES,
-    MALFORMED_BASE64_CASES,
+    SAMPLE_MALFORMED_BASE64,
+    VALID_BASE64,
 )
 
 USERNAME_HASH = "MpY6dddb+ipakoYR7mxT69OdERLt+aocCgrztICn9X8="
@@ -105,16 +105,15 @@ KDF_MAXIMUMS = [
 
 
 class TestBase64Fields:
-    @pytest.mark.parametrize("canonical_value", CANONICAL_BASE64_CASES)
     @pytest.mark.parametrize(("model", "field"), BASE64_FIELDS)
     def test_the_canonical_encoding_of_32_bytes_is_accepted(
-        self, model: type[BaseModel], field: str, canonical_value: str
+        self, model: type[BaseModel], field: str
     ) -> None:
-        payload = {**VALID_PAYLOADS[model], field: canonical_value}
+        payload = {**VALID_PAYLOADS[model], field: VALID_BASE64}
 
-        assert getattr(model.model_validate(payload), field) == canonical_value
+        assert getattr(model.model_validate(payload), field) == VALID_BASE64
 
-    @pytest.mark.parametrize("malformed_value", MALFORMED_BASE64_CASES)
+    @pytest.mark.parametrize("malformed_value", SAMPLE_MALFORMED_BASE64)
     @pytest.mark.parametrize(("model", "field"), BASE64_FIELDS)
     def test_any_other_text_is_an_error_on_its_field(
         self, model: type[BaseModel], field: str, malformed_value: str

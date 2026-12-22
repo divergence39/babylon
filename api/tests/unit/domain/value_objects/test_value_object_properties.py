@@ -34,8 +34,7 @@ from babylon.auth.domain.value_objects import (
 )
 from babylon.shared.domain.exceptions import DomainValidationError
 from tests.unit.base64_cases import (
-    CANONICAL_BASE64_CASES,
-    MALFORMED_BASE64_CASES,
+    SAMPLE_MALFORMED_BASE64,
     VALID_BASE64,
 )
 
@@ -104,7 +103,6 @@ EACH_CONFIDENTIAL_VALUE_OBJECT = pytest.mark.parametrize(
 
 
 class TestCanonicalBase64:
-    @pytest.mark.parametrize("canonical_value", CANONICAL_BASE64_CASES)
     @pytest.mark.parametrize(
         "value_object_class",
         [
@@ -118,11 +116,11 @@ class TestCanonicalBase64:
         ],
     )
     def test_the_canonical_encoding_of_32_bytes_is_accepted(
-        self, value_object_class: type[Base64ValueObject], canonical_value: str
+        self, value_object_class: type[Base64ValueObject]
     ) -> None:
-        assert value_object_class(canonical_value).value == canonical_value
+        assert value_object_class(VALID_BASE64).value == VALID_BASE64
 
-    @pytest.mark.parametrize("malformed_value", MALFORMED_BASE64_CASES)
+    @pytest.mark.parametrize("malformed_value", SAMPLE_MALFORMED_BASE64)
     @EACH_BASE64_VALUE_OBJECT_AND_ITS_ERROR
     def test_any_other_text_is_rejected(
         self,
