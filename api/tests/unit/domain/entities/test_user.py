@@ -30,6 +30,13 @@ KDF_CONFIGURATION = KdfConfiguration("argon2id", 65536, 3, 4)
 OTHER_KDF_CONFIGURATION = KdfConfiguration("argon2id", 131072, 4, 4)
 # Typed as Any because the type checker would reject it where it is used.
 WRONG_TYPE_VALUE: Any = "value-of-the-wrong-type"
+# Accepted by a user that _user() builds. Any lets a test replace one of them.
+ROTATION_ARGUMENTS: dict[str, Any] = {
+    "current_authentication_verifier": VERIFIER,
+    "new_salt": OTHER_SALT,
+    "new_authentication_verifier": OTHER_VERIFIER,
+    "new_kdf_configuration": OTHER_KDF_CONFIGURATION,
+}
 
 
 def _user(
@@ -73,21 +80,58 @@ class TestUserCreation:
 
         assert user.original_version == AggregateVersion(5)
 
-    def test_an_id_of_the_wrong_type_is_rejected(self) -> None:
-        with pytest.raises(UserValidationError, match="id must be a UserId"):
-            _user(id=WRONG_TYPE_VALUE)
-
-    def test_a_version_of_the_wrong_type_is_rejected(self) -> None:
+    @pytest.mark.parametrize(
+        ("argument", "reason"),
+        [
+            pytest.param("id", "id must be a UserId", id="id"),
+            pytest.param(
+                "version", "version must be an AggregateVersion", id="version"
+            ),
+            pytest.param(
+                "username_index",
+                "username index must be a UsernameIndex",
+                id="username_index",
+            ),
+            pytest.param("salt", "salt must be a MasterPasswordSalt", id="salt"),
+            pytest.param(
+                "authentication_verifier",
+                "the authentication verifier must be an AuthenticationVerifier",
+                id="authentication_verifier",
+            ),
+            pytest.param(
+                "kdf_configuration",
+                "kdf_configuration must be a KdfConfiguration",
+                id="kdf_configuration",
+            ),
+        ],
+    )
+    def test_an_argument_of_the_wrong_type_is_rejected(
+        self, argument: str, reason: str
+    ) -> None:
         with pytest.raises(
-            UserValidationError, match="version must be an AggregateVersion"
+            UserValidationError, match=f"^Validation failed for User: {reason}$"
         ):
-            _user(version=WRONG_TYPE_VALUE)
+            _user(**{argument: WRONG_TYPE_VALUE})
 
-    def test_a_username_index_of_the_wrong_type_is_rejected(self) -> None:
-        with pytest.raises(
-            UserValidationError, match="username index must be a UsernameIndex"
-        ):
-            _user(username_index=WRONG_TYPE_VALUE)
+    @pytest.mark.parametrize(
+        "argument",
+        [
+            "id",
+            "version",
+            "username_index",
+            "salt",
+            "authentication_verifier",
+            "kdf_configuration",
+        ],
+    )
+    def test_a_type_error_does_not_contain_the_rejected_value(
+        self, argument: str
+    ) -> None:
+        """The message is returned to the client."""
+        with pytest.raises(UserValidationError) as error:
+            _user(**{argument: WRONG_TYPE_VALUE})
+
+        assert WRONG_TYPE_VALUE not in str(error.value)
 
     def test_the_lookup_value_is_rejected_in_place_of_the_username_index(self) -> None:
         """The lookup value sent by the client must never be stored (ADR-009)."""
@@ -134,19 +178,6 @@ class TestUserCredentialRotation:
         assert user.version == AggregateVersion(3)
         assert user.original_version == AggregateVersion(1)
 
-    def test_a_new_salt_of_the_wrong_type_is_rejected(self) -> None:
-        user = _user()
-
-        with pytest.raises(
-            UserValidationError, match="salt must be a MasterPasswordSalt"
-        ):
-            user.rotate_credentials(
-                current_authentication_verifier=user.authentication_verifier,
-                new_salt=WRONG_TYPE_VALUE,
-                new_authentication_verifier=OTHER_VERIFIER,
-                new_kdf_configuration=OTHER_KDF_CONFIGURATION,
-            )
-
     def test_a_rotation_with_a_wrong_current_verifier_is_rejected(self) -> None:
         user = _user()
 
@@ -157,6 +188,61 @@ class TestUserCredentialRotation:
                 new_authentication_verifier=OTHER_VERIFIER,
                 new_kdf_configuration=OTHER_KDF_CONFIGURATION,
             )
+
+    @pytest.mark.parametrize(
+        ("argument", "reason"),
+        [
+            pytest.param(
+                "current_authentication_verifier",
+                "the authentication verifier must be an AuthenticationVerifier",
+                id="current_authentication_verifier",
+            ),
+            pytest.param(
+                "new_salt", "salt must be a MasterPasswordSalt", id="new_salt"
+            ),
+            pytest.param(
+                "new_authentication_verifier",
+                "the authentication verifier must be an AuthenticationVerifier",
+                id="new_authentication_verifier",
+            ),
+            pytest.param(
+                "new_kdf_configuration",
+                "kdf_configuration must be a KdfConfiguration",
+                id="new_kdf_configuration",
+            ),
+        ],
+    )
+    def test_an_argument_of_the_wrong_type_is_rejected(
+        self, argument: str, reason: str
+    ) -> None:
+        with pytest.raises(
+            UserValidationError, match=f"^Validation failed for User: {reason}$"
+        ):
+            _user().rotate_credentials(**{
+                **ROTATION_ARGUMENTS,
+                argument: WRONG_TYPE_VALUE,
+            })
+
+    @pytest.mark.parametrize(
+        "argument",
+        [
+            "current_authentication_verifier",
+            "new_salt",
+            "new_authentication_verifier",
+            "new_kdf_configuration",
+        ],
+    )
+    def test_a_type_error_does_not_contain_the_rejected_value(
+        self, argument: str
+    ) -> None:
+        """The message is returned to the client."""
+        with pytest.raises(UserValidationError) as error:
+            _user().rotate_credentials(**{
+                **ROTATION_ARGUMENTS,
+                argument: WRONG_TYPE_VALUE,
+            })
+
+        assert WRONG_TYPE_VALUE not in str(error.value)
 
 
 class TestUserIdentity:
