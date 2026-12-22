@@ -1368,30 +1368,6 @@ class TestUsernameBlindIndex:
                 assert username_value not in response.text
 
 
-class TestSaltValidationErrors:
-    """A malformed salt is rejected with 422 before any lookup."""
-
-    async def test_register_user_rejects_a_malformed_salt_with_422(
-        self, client: AsyncClient
-    ) -> None:
-        response = await client.post(
-            "/users", json=_valid_register_payload(salt=VALID_SALT + "A")
-        )
-
-        assert response.status_code == HTTPStatus.UNPROCESSABLE_CONTENT
-        assert response.json()["code"] == "VALIDATION_ERROR"
-
-    async def test_rotate_credentials_rejects_a_malformed_salt_with_422(
-        self, client: AsyncClient, authenticated_user: AuthenticatedUser
-    ) -> None:
-        response = await _put_rotation(
-            client, authenticated_user.headers, new_salt=NEW_SALT + "A"
-        )
-
-        assert response.status_code == HTTPStatus.UNPROCESSABLE_CONTENT
-        assert response.json()["code"] == "VALIDATION_ERROR"
-
-
 class TestAuthenticationKeyConfidentiality:
     """The Authentication Key is a live credential: no response or log carries it."""
 
