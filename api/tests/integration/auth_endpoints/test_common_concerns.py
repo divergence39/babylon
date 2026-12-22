@@ -426,7 +426,7 @@ class TestCorruptedRecord:
             ),
         ],
     )
-    async def test_a_corrupted_user_is_a_server_error_that_leaks_nothing(
+    async def test_a_corrupted_user_is_a_logged_server_error_that_leaks_nothing(
         self,
         non_raising_client: AsyncClient,
         uow: SqlAlchemyUnitOfWork,

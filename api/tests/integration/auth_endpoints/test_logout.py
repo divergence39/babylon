@@ -22,7 +22,7 @@ from .conftest import AuthenticatedUser
 
 
 class TestLogout:
-    async def test_a_logout_deletes_the_session(
+    async def test_a_logout_returns_no_content_and_deletes_the_session(
         self,
         client: AsyncClient,
         db_session: AsyncSession,
