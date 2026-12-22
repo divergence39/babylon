@@ -164,7 +164,20 @@ class TestRotateCredentials:
 
         assert response.status_code == HTTPStatus.NO_CONTENT
 
-    async def test_a_wrong_current_key_is_rejected_and_keeps_every_session(
+    async def test_a_wrong_current_key_is_rejected(
+        self, client: AsyncClient, authenticated_user: AuthenticatedUser
+    ) -> None:
+        response = await put_rotation(
+            client,
+            authenticated_user.headers,
+            current_authentication_key=OTHER_AUTHENTICATION_KEY,
+        )
+
+        assert response.status_code == HTTPStatus.UNAUTHORIZED
+        assert response.json()["code"] == "INVALID_CREDENTIALS"
+        assert response.headers["WWW-Authenticate"] == "Bearer"
+
+    async def test_a_wrong_current_key_revokes_no_session(
         self,
         client: AsyncClient,
         uow: SqlAlchemyUnitOfWork,
@@ -182,8 +195,6 @@ class TestRotateCredentials:
         )
 
         assert response.status_code == HTTPStatus.UNAUTHORIZED
-        assert response.json()["code"] == "INVALID_CREDENTIALS"
-        assert response.headers["WWW-Authenticate"] == "Bearer"
         assert await read_stored_token_hashes(db_session) == {
             hash_of(authenticated_user.token),
             other_session.token_hash.value,
