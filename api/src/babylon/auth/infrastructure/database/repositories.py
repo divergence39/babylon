@@ -328,7 +328,7 @@ def _model_to_domain(model: UserModel) -> User:
             authentication_verifier=AuthenticationVerifier(
                 value=model.authentication_verifier,
             ),
-            kdf_configuration=_deserialize_kdf(model.kdf_configuration),
+            kdf_configuration=_deserialize_kdf(model.kdf_configuration, str(model.id)),
         )
     except DomainValidationError as exc:
         raise CorruptedRecordError("User", str(model.id)) from exc
@@ -356,15 +356,28 @@ def _serialize_kdf(config: KdfConfiguration) -> dict[str, int | str]:
     }
 
 
-def _deserialize_kdf(config: dict[str, int | str]) -> KdfConfiguration:
-    """Convert a JSON-compatible dictionary into a KdfConfiguration."""
+def _deserialize_kdf(config: dict[str, int | str], user_id: str) -> KdfConfiguration:
+    """Convert a JSON-compatible dictionary into a KdfConfiguration.
+
+    Raises:
+        CorruptedRecordError: If the stored value is not an object holding all the
+            KDF parameters.
+    """
+    try:
+        algorithm = config["algorithm"]
+        memory_kb = config["memory_kb"]
+        iterations = config["iterations"]
+        parallelism = config["parallelism"]
+    except (KeyError, TypeError) as exc:
+        raise CorruptedRecordError("User", user_id) from exc
+
     # The casts are for the type checker only: the stored values must reach the
     # domain unconverted, so that KdfConfiguration rejects a corrupted record.
     return KdfConfiguration(
-        algorithm=cast(str, config["algorithm"]),
-        memory_kb=cast(int, config["memory_kb"]),
-        iterations=cast(int, config["iterations"]),
-        parallelism=cast(int, config["parallelism"]),
+        algorithm=cast(str, algorithm),
+        memory_kb=cast(int, memory_kb),
+        iterations=cast(int, iterations),
+        parallelism=cast(int, parallelism),
     )
 
 

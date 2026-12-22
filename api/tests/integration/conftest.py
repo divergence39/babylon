@@ -185,6 +185,26 @@ def overwrite_stored_kdf_parameter(
 
 
 @pytest.fixture
+def overwrite_stored_kdf_configuration(
+    session_factory: async_sessionmaker[AsyncSession],
+) -> Callable[[UserId, str], Awaitable[None]]:
+    """Provide a helper that stores a raw JSON value as a user's KDF configuration."""
+
+    async def _overwrite(user_id: UserId, json_value: str) -> None:
+        async with session_factory() as session:
+            await session.execute(
+                text(
+                    "UPDATE users SET kdf_configuration = CAST(:json_value AS jsonb) "
+                    "WHERE id = :id"
+                ),
+                {"id": user_id.value, "json_value": json_value},
+            )
+            await session.commit()
+
+    return _overwrite
+
+
+@pytest.fixture
 def corrupt_stored_sessions(
     session_factory: async_sessionmaker[AsyncSession],
 ) -> Callable[[], Awaitable[None]]:

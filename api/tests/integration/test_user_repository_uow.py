@@ -1,5 +1,6 @@
 import asyncio
 import base64
+import json
 import traceback
 from collections.abc import Awaitable, Callable
 
@@ -455,6 +456,67 @@ async def test_find_by_id_reports_wrongly_typed_stored_kdf_parameter_as_corrupte
 
     assert isinstance(error_info.value.__cause__, KdfConfigurationValidationError)
     assert str(user.id.value) in str(error_info.value)
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    "json_value",
+    [
+        '{"algorithm": "argon2id", "memory_kb": 65536, "parallelism": 4}',
+        "[]",
+        '"argon2id"',
+        "null",
+    ],
+    ids=["missing-key", "array", "string", "json-null"],
+)
+async def test_find_by_id_reports_malformed_stored_kdf_configuration_as_corrupted(
+    uow: SqlAlchemyUnitOfWork,
+    user_factory: type[UserFactory],
+    overwrite_stored_kdf_configuration: Callable[[UserId, str], Awaitable[None]],
+    json_value: str,
+) -> None:
+    """Asserts a stored KDF configuration of the wrong shape is reported corrupted."""
+    user = user_factory.build()
+    async with uow:
+        await uow.users.add(user)
+        await uow.commit()
+    await overwrite_stored_kdf_configuration(user.id, json_value)
+
+    with pytest.raises(CorruptedRecordError) as error_info:
+        async with uow:
+            await uow.users.find_by_id(user.id)
+
+    assert str(user.id.value) in str(error_info.value)
+
+
+@pytest.mark.asyncio
+async def test_find_by_id_accepts_extra_keys_in_stored_kdf_configuration(
+    uow: SqlAlchemyUnitOfWork,
+    user_factory: type[UserFactory],
+    overwrite_stored_kdf_configuration: Callable[[UserId, str], Awaitable[None]],
+) -> None:
+    """Asserts extra keys in a stored KDF configuration are not corruption."""
+    user = user_factory.build()
+    async with uow:
+        await uow.users.add(user)
+        await uow.commit()
+    configuration = user.kdf_configuration
+    await overwrite_stored_kdf_configuration(
+        user.id,
+        json.dumps({
+            "algorithm": configuration.algorithm,
+            "memory_kb": configuration.memory_kb,
+            "iterations": configuration.iterations,
+            "parallelism": configuration.parallelism,
+            "future": 1,
+        }),
+    )
+
+    async with uow:
+        loaded = await uow.users.find_by_id(user.id)
+
+    assert loaded is not None
+    assert loaded.kdf_configuration == user.kdf_configuration
 
 
 @pytest.mark.asyncio
