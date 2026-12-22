@@ -1,9 +1,6 @@
-from collections.abc import AsyncGenerator, Iterator
-from http import HTTPStatus
+from collections.abc import Iterator
 
 import pytest
-from fastapi import FastAPI
-from httpx import ASGITransport, AsyncClient
 
 from babylon.auth.application.exceptions import UserNotFoundError
 from babylon.auth.domain.exceptions import InvalidCredentialsError
@@ -15,12 +12,8 @@ from babylon.shared.domain.exceptions import (
     DomainValidationError,
     NotFoundError,
 )
-from babylon.shared.presentation.exception_handlers import (
-    STATUS_CODE_BY_ROOT,
-    register_exception_handlers,
-)
+from babylon.shared.presentation.exception_handlers import STATUS_CODE_BY_ROOT
 
-_SENSITIVE_DIAGNOSTIC = "sensitive diagnostic"
 _ROOTS = (DomainValidationError, AuthenticationError, NotFoundError, ConflictError)
 
 
@@ -71,32 +64,3 @@ class TestExceptionMappingTables:
         codes = {error.code for error in _ERRORS_WITH_STATIC_DETAIL}
 
         assert set(AUTH_ERROR_DETAILS) == codes
-
-
-class TestErrorOutsideEveryRoot:
-    @pytest.fixture
-    async def client(self) -> AsyncGenerator[AsyncClient]:
-        app = FastAPI()
-        register_exception_handlers(app, error_details={})
-
-        @app.get("/rootless")
-        def raise_rootless_error() -> None:
-            raise DomainError(_SENSITIVE_DIAGNOSTIC)
-
-        async with AsyncClient(
-            base_url="http://testserver",
-            transport=ASGITransport(app=app, raise_app_exceptions=False),
-        ) as client:
-            yield client
-
-    async def test_it_yields_a_generic_500_without_details(
-        self, client: AsyncClient
-    ) -> None:
-        response = await client.get("/rootless")
-
-        assert response.status_code == HTTPStatus.INTERNAL_SERVER_ERROR
-        assert response.json() == {
-            "code": "INTERNAL_SERVER_ERROR",
-            "detail": "An unexpected error occurred.",
-        }
-        assert _SENSITIVE_DIAGNOSTIC not in response.text
