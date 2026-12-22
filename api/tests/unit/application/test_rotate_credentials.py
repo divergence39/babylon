@@ -19,7 +19,6 @@ from babylon.auth.domain.value_objects import AuthenticationKey, UserId
 
 from .fakes import FakeUnitOfWork
 
-USERNAME_HASH = "MpY6dddb+ipakoYR7mxT69OdERLt+aocCgrztICn9X8="
 NEW_AUTHENTICATION_KEY = base64.b64encode(b"N" * 32).decode()
 NEW_SALT = base64.b64encode(b"T" * 32).decode()
 SESSION_TOKEN_HASH = base64.b64encode(b"H" * 32).decode()
@@ -43,13 +42,6 @@ def _command(
         "new_kdf_parallelism": 2,
         **overrides,
     })
-
-
-@pytest.fixture
-async def existing_user(uow, user_factory):
-    user = user_factory(USERNAME_HASH)
-    await uow.users.add(user)
-    return user
 
 
 @pytest.fixture

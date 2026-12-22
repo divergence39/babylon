@@ -14,7 +14,7 @@ from babylon.auth.domain.exceptions import (
 )
 from babylon.auth.domain.value_objects import AuthenticationKey, UsernameHash
 
-USERNAME_HASH = "MpY6dddb+ipakoYR7mxT69OdERLt+aocCgrztICn9X8="
+from .conftest import USERNAME_HASH
 
 
 def _command(authentication_key: str, **overrides: Any) -> RegisterUserCommandDTO:
@@ -62,10 +62,10 @@ class TestRegisterUser:
         assert user.authentication_verifier == expected
         assert user.authentication_verifier.value != authentication_key
 
+    @pytest.mark.usefixtures("existing_user")
     async def test_register_user_username_already_exists(
-        self, uow, verifier_deriver, username_indexer, authentication_key, user_factory
+        self, uow, verifier_deriver, username_indexer, authentication_key
     ):
-        await uow.users.add(user_factory(USERNAME_HASH))
         use_case = RegisterUser(uow, verifier_deriver, username_indexer)
 
         with pytest.raises(UserAlreadyExistsError):

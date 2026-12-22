@@ -23,6 +23,7 @@ from .fakes import (
     StubFallbackSaltGenerator,
 )
 
+USERNAME_HASH = "MpY6dddb+ipakoYR7mxT69OdERLt+aocCgrztICn9X8="
 AUTHENTICATION_KEY = base64.b64encode(b"K" * 32).decode()
 OTHER_AUTHENTICATION_KEY = base64.b64encode(b"O" * 32).decode()
 DEFAULT_SALT = base64.b64encode(b"B" * 32).decode()
@@ -97,3 +98,13 @@ def user_factory(
         )
 
     return _create_user
+
+
+@pytest.fixture
+async def existing_user(
+    uow: FakeUnitOfWork, user_factory: Callable[[str], User]
+) -> User:
+    """Provide a stored user, found under the index of ``USERNAME_HASH``."""
+    user = user_factory(USERNAME_HASH)
+    await uow.users.add(user)
+    return user

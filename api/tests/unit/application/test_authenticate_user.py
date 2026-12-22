@@ -23,17 +23,10 @@ from babylon.auth.domain.value_objects import (
     UsernameHash,
 )
 
+from .conftest import USERNAME_HASH
 from .fakes import FakeUnitOfWork
 
-EXISTING_USERNAME_HASH = "MpY6dddb+ipakoYR7mxT69OdERLt+aocCgrztICn9X8="
 UNKNOWN_USERNAME_HASH = "ziciPa56GT7tKXHt5xua255MCsQAAjsFQEQFfWcZyUU="
-
-
-@pytest.fixture
-async def existing_user(uow, user_factory):
-    user = user_factory(EXISTING_USERNAME_HASH)
-    await uow.users.add(user)
-    return user
 
 
 async def _store_session(
@@ -67,14 +60,14 @@ class TestAuthenticateUser:
         authentication_key,
     ):
         dto = AuthenticateUserCommandDTO(
-            username_hash=EXISTING_USERNAME_HASH, authentication_key=authentication_key
+            username_hash=USERNAME_HASH, authentication_key=authentication_key
         )
 
         response = await use_case(dto)
 
         assert isinstance(response, AuthenticateUserResponseDTO)
         assert response.session_token == session_token_service.issued[0].value
-        assert username_indexer.calls == [UsernameHash(EXISTING_USERNAME_HASH)]
+        assert username_indexer.calls == [UsernameHash(USERNAME_HASH)]
         assert uow.committed
 
     async def test_authenticating_opens_a_session_for_the_user(
@@ -87,7 +80,7 @@ class TestAuthenticateUser:
         authentication_key,
     ):
         dto = AuthenticateUserCommandDTO(
-            username_hash=EXISTING_USERNAME_HASH, authentication_key=authentication_key
+            username_hash=USERNAME_HASH, authentication_key=authentication_key
         )
 
         await use_case(dto)
@@ -110,7 +103,7 @@ class TestAuthenticateUser:
         authentication_key,
     ):
         dto = AuthenticateUserCommandDTO(
-            username_hash=EXISTING_USERNAME_HASH, authentication_key=authentication_key
+            username_hash=USERNAME_HASH, authentication_key=authentication_key
         )
 
         first = await use_case(dto)
@@ -148,7 +141,7 @@ class TestAuthenticateUser:
         self, use_case, uow, existing_user, other_authentication_key
     ):
         dto = AuthenticateUserCommandDTO(
-            username_hash=EXISTING_USERNAME_HASH,
+            username_hash=USERNAME_HASH,
             authentication_key=other_authentication_key,
         )
 
@@ -164,7 +157,7 @@ class TestAuthenticateUser:
     ):
         """Issue #32: what the database holds is not enough to authenticate."""
         dto = AuthenticateUserCommandDTO(
-            username_hash=EXISTING_USERNAME_HASH,
+            username_hash=USERNAME_HASH,
             authentication_key=existing_user.authentication_verifier.value,
         )
 
@@ -172,9 +165,7 @@ class TestAuthenticateUser:
             await use_case(dto)
 
     @pytest.mark.usefixtures("existing_user")
-    @pytest.mark.parametrize(
-        "username_hash", [EXISTING_USERNAME_HASH, UNKNOWN_USERNAME_HASH]
-    )
+    @pytest.mark.parametrize("username_hash", [USERNAME_HASH, UNKNOWN_USERNAME_HASH])
     async def test_a_malformed_key_is_rejected_before_looking_up_the_user(
         self, use_case, uow, username_hash
     ):
@@ -207,7 +198,7 @@ class TestExpiredSessionCleanup:
     @pytest.fixture
     def dto(self, authentication_key):
         return AuthenticateUserCommandDTO(
-            username_hash=EXISTING_USERNAME_HASH, authentication_key=authentication_key
+            username_hash=USERNAME_HASH, authentication_key=authentication_key
         )
 
     async def test_a_login_deletes_the_users_idle_expired_sessions(
