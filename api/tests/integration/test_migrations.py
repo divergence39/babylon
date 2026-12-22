@@ -6,8 +6,10 @@ import pytest
 from alembic import command
 from alembic.config import Config
 from alembic.script import ScriptDirectory
-from sqlalchemy import NullPool, text
+from sqlalchemy import CheckConstraint, NullPool, text
 from sqlalchemy.ext.asyncio import create_async_engine
+
+from babylon.shared.infrastructure.database.base import Base
 
 from .conftest import ALEMBIC_INI_PATH
 
@@ -54,6 +56,29 @@ def test_an_explicit_database_url_takes_precedence_over_the_environment(
     config.set_main_option("sqlalchemy.url", test_database_url)
 
     command.upgrade(config, "head")
+
+
+def test_the_migrated_database_matches_the_models(alembic_config: Config) -> None:
+    """A model changed without its migration would only fail once deployed."""
+    command.check(alembic_config)
+
+
+def test_the_migrated_database_has_the_check_constraints_of_the_models(
+    test_database_url: str,
+) -> None:
+    """Alembic does not compare check constraints."""
+    migrated = _run_sql(
+        test_database_url,
+        "SELECT conrelid::regclass::text, conname FROM pg_constraint "
+        "WHERE contype = 'c' AND connamespace = 'public'::regnamespace",
+    )
+
+    assert set(migrated) == {
+        (table.name, constraint.name)
+        for table in Base.metadata.tables.values()
+        for constraint in table.constraints
+        if isinstance(constraint, CheckConstraint)
+    }
 
 
 def _run_sql(database_url: str, sql: str) -> list[Any]:
