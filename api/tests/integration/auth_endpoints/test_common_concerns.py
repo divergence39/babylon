@@ -143,6 +143,7 @@ class TestSessionRejection:
         prepare_headers: _RejectedSessionSetup,
     ) -> None:
         headers = await prepare_headers(client, uow, authenticated_user)
+        without_session = await send_request(client, {})
 
         response = await send_request(client, headers)
 
@@ -152,6 +153,8 @@ class TestSessionRejection:
             "detail": AUTH_ERROR_DETAILS["INVALID_SESSION"],
         }
         assert response.headers["WWW-Authenticate"] == "Bearer"
+        assert response.content == without_session.content
+        assert response.headers == without_session.headers
 
 
 async def _probe_session(client: AsyncClient, token: str) -> Response:
