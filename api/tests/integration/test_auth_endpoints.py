@@ -378,9 +378,9 @@ class TestGetLoginOptions:
     @pytest.mark.parametrize(
         "invalid_request_data",
         [
-            {},  # Missing required field 'username_hash'
-            {"username_hash": ""},  # Empty string for 'username_hash'
-            {"username_hash": 12345},  # Invalid type for 'username_hash'
+            pytest.param({}, id="empty-body"),
+            pytest.param({"username_hash": ""}, id="username-hash-empty"),
+            pytest.param({"username_hash": 12345}, id="username-hash-not-a-string"),
         ],
     )
     async def test_get_login_options_with_invalid_request(
@@ -461,20 +461,32 @@ class TestLogin:
     @pytest.mark.parametrize(
         "invalid_request_data",
         [
-            {},
-            {
-                "username_hash": "",
-                "authentication_key": DEFAULT_AUTHENTICATION_KEY,
-            },
-            {"username_hash": UNKNOWN_USERNAME_HASH, "authentication_key": ""},
-            {
-                "username_hash": UNKNOWN_USERNAME_HASH,
-                "authentication_key": OVERSIZED_AUTHENTICATION_KEY,
-            },
-            {
-                "username_hash": UNKNOWN_USERNAME_HASH,
-                "authentication_key": NON_CANONICAL_AUTHENTICATION_KEY,
-            },
+            pytest.param({}, id="empty-body"),
+            pytest.param(
+                {
+                    "username_hash": "",
+                    "authentication_key": DEFAULT_AUTHENTICATION_KEY,
+                },
+                id="username-hash-empty",
+            ),
+            pytest.param(
+                {"username_hash": UNKNOWN_USERNAME_HASH, "authentication_key": ""},
+                id="key-empty",
+            ),
+            pytest.param(
+                {
+                    "username_hash": UNKNOWN_USERNAME_HASH,
+                    "authentication_key": OVERSIZED_AUTHENTICATION_KEY,
+                },
+                id="key-oversized",
+            ),
+            pytest.param(
+                {
+                    "username_hash": UNKNOWN_USERNAME_HASH,
+                    "authentication_key": NON_CANONICAL_AUTHENTICATION_KEY,
+                },
+                id="key-non-canonical",
+            ),
         ],
     )
     async def test_login_with_invalid_request(
@@ -517,10 +529,13 @@ class TestLoginSession:
     @pytest.mark.parametrize(
         ("lookup_value", "authentication_key"),
         [
-            (EXISTING_USER_LOOKUP_VALUE, OTHER_AUTHENTICATION_KEY),
-            (UNKNOWN_USERNAME_HASH, DEFAULT_AUTHENTICATION_KEY),
+            pytest.param(
+                EXISTING_USER_LOOKUP_VALUE, OTHER_AUTHENTICATION_KEY, id="wrong-key"
+            ),
+            pytest.param(
+                UNKNOWN_USERNAME_HASH, DEFAULT_AUTHENTICATION_KEY, id="unknown-user"
+            ),
         ],
-        ids=["wrong-key", "unknown-user"],
     )
     async def test_a_rejected_login_opens_no_session(
         self,
@@ -619,30 +634,78 @@ class TestRegisterUser:
     @pytest.mark.parametrize(
         "invalid_request_data",
         [
-            {},  # Missing all required fields
-            _valid_register_payload(username_hash=""),
-            _valid_register_payload(authentication_key=""),
-            _valid_register_payload(
-                authentication_key=NON_CANONICAL_AUTHENTICATION_KEY
+            pytest.param({}, id="empty-body"),
+            pytest.param(
+                _valid_register_payload(username_hash=""), id="username-hash-empty"
             ),
-            _valid_register_payload(salt=""),
-            _valid_register_payload(salt=OVERSIZED_SALT),
-            _valid_register_payload(salt=VALID_SALT[:-1]),  # 43 characters
-            _valid_register_payload(salt=VALID_SALT + "A"),  # 45 characters
-            _valid_register_payload(salt=base64.b64encode(b"a" * 31).decode()),
-            _valid_register_payload(salt=base64.b64encode(b"a" * 33).decode()),
-            _valid_register_payload(salt=VALID_SALT[:-2] + "9="),  # non-canonical
-            _valid_register_payload(authentication_key=OVERSIZED_AUTHENTICATION_KEY),
-            _valid_register_payload(kdf_memory_kb=-1),
-            _valid_register_payload(kdf_memory_kb=0),
-            _valid_register_payload(kdf_memory_kb=65_535),
-            _valid_register_payload(kdf_memory_kb=1_048_577),
-            _valid_register_payload(kdf_iterations=-1),
-            _valid_register_payload(kdf_iterations=0),
-            _valid_register_payload(kdf_iterations=2),
-            _valid_register_payload(kdf_iterations=11),
-            _valid_register_payload(kdf_parallelism=-1),
-            _valid_register_payload(kdf_parallelism=0),
+            pytest.param(
+                _valid_register_payload(authentication_key=""), id="key-empty"
+            ),
+            pytest.param(
+                _valid_register_payload(
+                    authentication_key=NON_CANONICAL_AUTHENTICATION_KEY
+                ),
+                id="key-non-canonical",
+            ),
+            pytest.param(_valid_register_payload(salt=""), id="salt-empty"),
+            pytest.param(
+                _valid_register_payload(salt=OVERSIZED_SALT), id="salt-oversized"
+            ),
+            pytest.param(
+                _valid_register_payload(salt=VALID_SALT[:-1]), id="salt-missing-padding"
+            ),
+            pytest.param(
+                _valid_register_payload(salt=VALID_SALT + "A"),
+                id="salt-extra-character",
+            ),
+            pytest.param(
+                _valid_register_payload(salt=base64.b64encode(b"a" * 31).decode()),
+                id="salt-31-bytes",
+            ),
+            pytest.param(
+                _valid_register_payload(salt=base64.b64encode(b"a" * 33).decode()),
+                id="salt-33-bytes",
+            ),
+            pytest.param(
+                _valid_register_payload(salt=VALID_SALT[:-2] + "9="),
+                id="salt-non-canonical",
+            ),
+            pytest.param(
+                _valid_register_payload(
+                    authentication_key=OVERSIZED_AUTHENTICATION_KEY
+                ),
+                id="key-oversized",
+            ),
+            pytest.param(
+                _valid_register_payload(kdf_memory_kb=-1), id="memory-negative"
+            ),
+            pytest.param(_valid_register_payload(kdf_memory_kb=0), id="memory-zero"),
+            pytest.param(
+                _valid_register_payload(kdf_memory_kb=65_535), id="memory-below-minimum"
+            ),
+            pytest.param(
+                _valid_register_payload(kdf_memory_kb=1_048_577),
+                id="memory-above-maximum",
+            ),
+            pytest.param(
+                _valid_register_payload(kdf_iterations=-1), id="iterations-negative"
+            ),
+            pytest.param(
+                _valid_register_payload(kdf_iterations=0), id="iterations-zero"
+            ),
+            pytest.param(
+                _valid_register_payload(kdf_iterations=2), id="iterations-below-minimum"
+            ),
+            pytest.param(
+                _valid_register_payload(kdf_iterations=11),
+                id="iterations-above-maximum",
+            ),
+            pytest.param(
+                _valid_register_payload(kdf_parallelism=-1), id="parallelism-negative"
+            ),
+            pytest.param(
+                _valid_register_payload(kdf_parallelism=0), id="parallelism-zero"
+            ),
         ],
     )
     async def test_register_user_with_invalid_request(
@@ -1006,7 +1069,11 @@ class TestRotateCredentials:
 
     @pytest.mark.usefixtures("authenticated_user")
     @pytest.mark.parametrize(
-        "headers", [{}, WRONG_SCHEME_HEADER], ids=["no-header", "basic-scheme"]
+        "headers",
+        [
+            pytest.param({}, id="no-header"),
+            pytest.param(WRONG_SCHEME_HEADER, id="basic-scheme"),
+        ],
     )
     async def test_a_rejected_request_does_not_rotate_the_credentials(
         self, client: AsyncClient, headers: dict[str, str]
@@ -1022,33 +1089,87 @@ class TestRotateCredentials:
     @pytest.mark.parametrize(
         "invalid_request_data",
         [
-            {},  # Missing all required fields
-            _valid_rotate_payload(current_authentication_key=""),
-            _valid_rotate_payload(new_authentication_key=""),
-            _valid_rotate_payload(
-                new_authentication_key=NON_CANONICAL_AUTHENTICATION_KEY
+            pytest.param({}, id="empty-body"),
+            pytest.param(
+                _valid_rotate_payload(current_authentication_key=""),
+                id="current-key-empty",
             ),
-            _valid_rotate_payload(new_salt=""),
-            _valid_rotate_payload(new_salt=OVERSIZED_SALT),
-            _valid_rotate_payload(new_salt=NEW_SALT[:-1]),  # 43 characters
-            _valid_rotate_payload(new_salt=NEW_SALT + "A"),  # 45 characters
-            _valid_rotate_payload(new_salt=base64.b64encode(b"b" * 31).decode()),
-            _valid_rotate_payload(new_salt=base64.b64encode(b"b" * 33).decode()),
-            _valid_rotate_payload(new_salt=NEW_SALT[:-2] + "9="),  # non-canonical
-            _valid_rotate_payload(
-                current_authentication_key=OVERSIZED_AUTHENTICATION_KEY
+            pytest.param(
+                _valid_rotate_payload(new_authentication_key=""), id="new-key-empty"
             ),
-            _valid_rotate_payload(new_authentication_key=OVERSIZED_AUTHENTICATION_KEY),
-            _valid_rotate_payload(new_kdf_memory_kb=-1),
-            _valid_rotate_payload(new_kdf_memory_kb=0),
-            _valid_rotate_payload(new_kdf_memory_kb=65_535),
-            _valid_rotate_payload(new_kdf_memory_kb=1_048_577),
-            _valid_rotate_payload(new_kdf_iterations=-1),
-            _valid_rotate_payload(new_kdf_iterations=0),
-            _valid_rotate_payload(new_kdf_iterations=2),
-            _valid_rotate_payload(new_kdf_iterations=11),
-            _valid_rotate_payload(new_kdf_parallelism=-1),
-            _valid_rotate_payload(new_kdf_parallelism=0),
+            pytest.param(
+                _valid_rotate_payload(
+                    new_authentication_key=NON_CANONICAL_AUTHENTICATION_KEY
+                ),
+                id="new-key-non-canonical",
+            ),
+            pytest.param(_valid_rotate_payload(new_salt=""), id="salt-empty"),
+            pytest.param(
+                _valid_rotate_payload(new_salt=OVERSIZED_SALT), id="salt-oversized"
+            ),
+            pytest.param(
+                _valid_rotate_payload(new_salt=NEW_SALT[:-1]), id="salt-missing-padding"
+            ),
+            pytest.param(
+                _valid_rotate_payload(new_salt=NEW_SALT + "A"),
+                id="salt-extra-character",
+            ),
+            pytest.param(
+                _valid_rotate_payload(new_salt=base64.b64encode(b"b" * 31).decode()),
+                id="salt-31-bytes",
+            ),
+            pytest.param(
+                _valid_rotate_payload(new_salt=base64.b64encode(b"b" * 33).decode()),
+                id="salt-33-bytes",
+            ),
+            pytest.param(
+                _valid_rotate_payload(new_salt=NEW_SALT[:-2] + "9="),
+                id="salt-non-canonical",
+            ),
+            pytest.param(
+                _valid_rotate_payload(
+                    current_authentication_key=OVERSIZED_AUTHENTICATION_KEY
+                ),
+                id="current-key-oversized",
+            ),
+            pytest.param(
+                _valid_rotate_payload(
+                    new_authentication_key=OVERSIZED_AUTHENTICATION_KEY
+                ),
+                id="new-key-oversized",
+            ),
+            pytest.param(
+                _valid_rotate_payload(new_kdf_memory_kb=-1), id="memory-negative"
+            ),
+            pytest.param(_valid_rotate_payload(new_kdf_memory_kb=0), id="memory-zero"),
+            pytest.param(
+                _valid_rotate_payload(new_kdf_memory_kb=65_535),
+                id="memory-below-minimum",
+            ),
+            pytest.param(
+                _valid_rotate_payload(new_kdf_memory_kb=1_048_577),
+                id="memory-above-maximum",
+            ),
+            pytest.param(
+                _valid_rotate_payload(new_kdf_iterations=-1), id="iterations-negative"
+            ),
+            pytest.param(
+                _valid_rotate_payload(new_kdf_iterations=0), id="iterations-zero"
+            ),
+            pytest.param(
+                _valid_rotate_payload(new_kdf_iterations=2),
+                id="iterations-below-minimum",
+            ),
+            pytest.param(
+                _valid_rotate_payload(new_kdf_iterations=11),
+                id="iterations-above-maximum",
+            ),
+            pytest.param(
+                _valid_rotate_payload(new_kdf_parallelism=-1), id="parallelism-negative"
+            ),
+            pytest.param(
+                _valid_rotate_payload(new_kdf_parallelism=0), id="parallelism-zero"
+            ),
         ],
     )
     async def test_rotate_credentials_with_invalid_request(
@@ -1258,37 +1379,40 @@ class TestAuthenticationKeyConfidentiality:
     @pytest.mark.parametrize(
         ("method", "path", "payload"),
         [
-            (
+            pytest.param(
                 "POST",
                 "/auth/login",
                 {
                     "username_hash": UNKNOWN_USERNAME_HASH,
                     "authentication_key": NON_CANONICAL_AUTHENTICATION_KEY,
                 },
+                id="login",
             ),
-            (
+            pytest.param(
                 "POST",
                 "/users",
                 _valid_register_payload(
                     authentication_key=NON_CANONICAL_AUTHENTICATION_KEY
                 ),
+                id="registration",
             ),
-            (
+            pytest.param(
                 "PUT",
                 "/users/me/credentials",
                 _valid_rotate_payload(
                     current_authentication_key=NON_CANONICAL_AUTHENTICATION_KEY
                 ),
+                id="rotation-current-key",
             ),
-            (
+            pytest.param(
                 "PUT",
                 "/users/me/credentials",
                 _valid_rotate_payload(
                     new_authentication_key=NON_CANONICAL_AUTHENTICATION_KEY
                 ),
+                id="rotation-new-key",
             ),
         ],
-        ids=["login", "register", "rotate", "rotate-new"],
     )
     async def test_a_malformed_key_is_neither_logged_nor_echoed(
         self,
@@ -1498,18 +1622,28 @@ class TestDatabaseUnavailable:
     @pytest.mark.parametrize(
         ("method", "path", "payload"),
         [
-            ("POST", "/auth/login-options", {"username_hash": UNKNOWN_USERNAME_HASH}),
-            (
+            pytest.param(
+                "POST",
+                "/auth/login-options",
+                {"username_hash": UNKNOWN_USERNAME_HASH},
+                id="login-options",
+            ),
+            pytest.param(
                 "POST",
                 "/auth/login",
                 {
                     "username_hash": UNKNOWN_USERNAME_HASH,
                     "authentication_key": DEFAULT_AUTHENTICATION_KEY,
                 },
+                id="login",
             ),
-            ("POST", "/users", _valid_register_payload()),
-            ("PUT", "/users/me/credentials", _valid_rotate_payload()),
-            ("DELETE", "/auth/session", None),
+            pytest.param(
+                "POST", "/users", _valid_register_payload(), id="registration"
+            ),
+            pytest.param(
+                "PUT", "/users/me/credentials", _valid_rotate_payload(), id="rotation"
+            ),
+            pytest.param("DELETE", "/auth/session", None, id="logout"),
         ],
     )
     async def test_endpoint_returns_503_when_database_is_unreachable(
@@ -1533,10 +1667,13 @@ class TestDatabaseUnavailable:
     @pytest.mark.parametrize(
         ("make_unreachable", "driver_message"),
         [
-            (_on_a_closed_port, "Connect call failed"),
-            (_with_a_wrong_password, "password authentication failed"),
+            pytest.param(_on_a_closed_port, "Connect call failed", id="closed-port"),
+            pytest.param(
+                _with_a_wrong_password,
+                "password authentication failed",
+                id="wrong-password",
+            ),
         ],
-        ids=["closed_port", "wrong_password"],
     )
     async def test_a_real_connection_failure_is_reported_as_503(
         self,
