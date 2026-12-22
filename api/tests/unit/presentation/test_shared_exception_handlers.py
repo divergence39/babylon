@@ -20,7 +20,7 @@ class _DummyPayload(BaseModel):
 
 
 class _UnexpectedError(Exception):
-    """A custom exception to simulate unexpected errors in tests."""
+    """Stands for any error that the application does not expect."""
 
 
 class _DriverError(Exception):
@@ -29,7 +29,6 @@ class _DriverError(Exception):
 
 @pytest.fixture
 def dummy_app() -> FastAPI:
-    """Create a dummy FastAPI application for testing."""
     app = FastAPI()
     register_exception_handlers(app, error_details={})
 
@@ -53,23 +52,21 @@ def dummy_app() -> FastAPI:
 
 
 @pytest.fixture
-async def async_client(dummy_app: FastAPI) -> AsyncGenerator[AsyncClient]:
-    """Create an asynchronous HTTP client for testing."""
+async def client(dummy_app: FastAPI) -> AsyncGenerator[AsyncClient]:
+    # The server raises an unmapped error again once it has answered: without
+    # raise_app_exceptions=False, the client would raise it instead of the response.
     async with AsyncClient(
-        base_url="http://testserver", transport=ASGITransport(app=dummy_app)
+        base_url="http://testserver",
+        transport=ASGITransport(app=dummy_app, raise_app_exceptions=False),
     ) as client:
         yield client
 
 
 class TestSharedExceptionHandlers:
-    """Verify that the shared exception handlers are correctly registered,
-    and return the expected responses."""
-
-    async def test_validation_error_returns_uniform_payload(
-        self,
-        async_client: AsyncClient,
+    async def test_an_invalid_request_answers_422_naming_the_field_and_the_rule(
+        self, client: AsyncClient
     ) -> None:
-        response = await async_client.post(
+        response = await client.post(
             "/test/validation-error",
             json={"value": "not-an-integer"},
         )
@@ -83,11 +80,10 @@ class TestSharedExceptionHandlers:
             ),
         }
 
-    async def test_database_unavailable_returns_503_without_internals(
-        self,
-        async_client: AsyncClient,
+    async def test_an_unavailable_database_answers_503_without_internals(
+        self, client: AsyncClient
     ) -> None:
-        response = await async_client.get("/test/database-unavailable")
+        response = await client.get("/test/database-unavailable")
 
         assert response.status_code == HTTPStatus.SERVICE_UNAVAILABLE
         assert response.json() == {
@@ -96,14 +92,12 @@ class TestSharedExceptionHandlers:
         }
         assert _DATABASE_DRIVER_DIAGNOSTIC not in response.text
 
-    async def test_database_unavailable_is_logged_without_driver_diagnostics(
-        self,
-        async_client: AsyncClient,
-        caplog: pytest.LogCaptureFixture,
+    async def test_an_unavailable_database_is_logged_without_driver_diagnostics(
+        self, client: AsyncClient, caplog: pytest.LogCaptureFixture
     ) -> None:
         # DEBUG level so that a leak through any log statement is caught.
         with caplog.at_level(logging.DEBUG):
-            await async_client.get("/test/database-unavailable")
+            await client.get("/test/database-unavailable")
 
         error_records = [r for r in caplog.records if r.levelno == logging.ERROR]
         assert len(error_records) == 1
@@ -114,18 +108,16 @@ class TestSharedExceptionHandlers:
         assert _DATABASE_DRIVER_DIAGNOSTIC not in caplog.text
 
     @pytest.mark.parametrize(
-        "route", ["/test/unexpected-error", "/test/rootless-domain-error"]
+        "route",
+        [
+            pytest.param("/test/unexpected-error", id="unexpected-error"),
+            pytest.param("/test/rootless-domain-error", id="rootless-domain-error"),
+        ],
     )
     async def test_an_unmapped_error_answers_a_generic_500(
-        self,
-        dummy_app: FastAPI,
-        route: str,
+        self, client: AsyncClient, route: str
     ) -> None:
-        async with AsyncClient(
-            base_url="http://testserver",
-            transport=ASGITransport(app=dummy_app, raise_app_exceptions=False),
-        ) as async_client:
-            response = await async_client.get(route)
+        response = await client.get(route)
 
         assert response.status_code == HTTPStatus.INTERNAL_SERVER_ERROR
         assert response.json() == {
@@ -134,17 +126,11 @@ class TestSharedExceptionHandlers:
         }
         assert _SENSITIVE_DIAGNOSTIC not in response.text
 
-    async def test_unexpected_error_is_logged_with_request_and_traceback(
-        self,
-        dummy_app: FastAPI,
-        caplog: pytest.LogCaptureFixture,
+    async def test_an_unexpected_error_is_logged_with_its_request_and_traceback(
+        self, client: AsyncClient, caplog: pytest.LogCaptureFixture
     ) -> None:
-        async with AsyncClient(
-            base_url="http://testserver",
-            transport=ASGITransport(app=dummy_app, raise_app_exceptions=False),
-        ) as async_client:
-            with caplog.at_level(logging.ERROR):
-                await async_client.get("/test/unexpected-error")
+        with caplog.at_level(logging.ERROR):
+            await client.get("/test/unexpected-error")
 
         record = next(r for r in caplog.records if r.levelno == logging.ERROR)
         assert record.getMessage() == (
@@ -154,13 +140,11 @@ class TestSharedExceptionHandlers:
         assert isinstance(record.exc_info[1], _UnexpectedError)
 
     async def test_a_rejected_request_body_is_never_logged(
-        self,
-        async_client: AsyncClient,
-        caplog: pytest.LogCaptureFixture,
+        self, client: AsyncClient, caplog: pytest.LogCaptureFixture
     ) -> None:
         """A rejected body may hold an authentication key."""
         with caplog.at_level(logging.DEBUG):
-            response = await async_client.post(
+            response = await client.post(
                 "/test/validation-error", json={"value": "confidential-value"}
             )
 
@@ -168,22 +152,16 @@ class TestSharedExceptionHandlers:
         assert "confidential-value" not in caplog.text
 
     async def test_the_headers_and_query_of_a_failed_request_are_never_logged(
-        self,
-        dummy_app: FastAPI,
-        caplog: pytest.LogCaptureFixture,
+        self, client: AsyncClient, caplog: pytest.LogCaptureFixture
     ) -> None:
         """The Authorization header holds the session token."""
-        async with AsyncClient(
-            base_url="http://testserver",
-            transport=ASGITransport(app=dummy_app, raise_app_exceptions=False),
-        ) as async_client:
-            # Limited to the application: the test client logs the URL it calls.
-            with caplog.at_level(logging.DEBUG, logger="babylon"):
-                await async_client.get(
-                    "/test/unexpected-error",
-                    headers={"Authorization": "Bearer confidential-token"},
-                    params={"filter": "confidential-query"},
-                )
+        # Limited to the application: the test client logs the URL it calls.
+        with caplog.at_level(logging.DEBUG, logger="babylon"):
+            await client.get(
+                "/test/unexpected-error",
+                headers={"Authorization": "Bearer confidential-token"},
+                params={"filter": "confidential-query"},
+            )
 
         assert "Unhandled exception occurred" in caplog.text
         assert "confidential-token" not in caplog.text

@@ -1,13 +1,10 @@
-from collections.abc import AsyncGenerator
 from http import HTTPStatus
 
 import pytest
 from fastapi import FastAPI
-from httpx import ASGITransport, AsyncClient
+from httpx import ASGITransport, AsyncClient, Response
 
-from babylon.auth.application.exceptions import (
-    UserNotFoundError,
-)
+from babylon.auth.application.exceptions import UserNotFoundError
 from babylon.auth.domain.exceptions import (
     InvalidCredentialsError,
     InvalidSessionError,
@@ -16,94 +13,67 @@ from babylon.auth.domain.exceptions import (
     UserValidationError,
 )
 from babylon.auth.presentation.error_details import AUTH_ERROR_DETAILS
+from babylon.shared.domain.exceptions import DomainError
 from babylon.shared.presentation.exception_handlers import register_exception_handlers
 
 
-@pytest.fixture
-def dummy_app() -> FastAPI:
-    """Create a dummy FastAPI application for testing."""
+async def _response_to(error: DomainError) -> Response:
+    """Return what a client receives when a route raises the error."""
     app = FastAPI()
     register_exception_handlers(app, error_details=AUTH_ERROR_DETAILS)
 
-    @app.get("/test/invalid-credentials")
-    def raise_invalid_credentials() -> None:
-        raise InvalidCredentialsError()
+    @app.get("/")
+    def raise_error() -> None:
+        raise error
 
-    @app.get("/test/invalid-session")
-    def raise_invalid_session() -> None:
-        raise InvalidSessionError()
-
-    @app.get("/test/user-not-found")
-    def raise_user_not_found() -> None:
-        user_id = "nonexistent_user"
-        raise UserNotFoundError(user_id=user_id)
-
-    @app.get("/test/user-already-exists")
-    def raise_user_already_exists() -> None:
-        raise UserAlreadyExistsError()
-
-    @app.get("/test/user-concurrency")
-    def raise_user_concurrency() -> None:
-        raise UserConcurrencyError(user_id="contended_user")
-
-    @app.get("/test/user-validation")
-    def raise_user_validation() -> None:
-        reason = "must be well-formed."
-        raise UserValidationError(reason)
-
-    return app
-
-
-@pytest.fixture
-async def async_client(dummy_app: FastAPI) -> AsyncGenerator[AsyncClient]:
-    """Create an asynchronous HTTP client for testing."""
     async with AsyncClient(
-        base_url="http://testserver", transport=ASGITransport(app=dummy_app)
+        base_url="http://testserver", transport=ASGITransport(app=app)
     ) as client:
-        yield client
+        return await client.get("/")
 
 
 class TestAuthExceptionHandlers:
-    """Verify that the auth exception handlers are correctly registered,
-    and return the expected responses."""
-
     @pytest.mark.parametrize(
-        ("route", "expected_status", "expected_body"),
+        ("error", "expected_status", "expected_body"),
         [
-            (
-                "/test/invalid-credentials",
+            pytest.param(
+                InvalidCredentialsError(),
                 HTTPStatus.UNAUTHORIZED,
                 {
                     "code": "INVALID_CREDENTIALS",
                     "detail": "Invalid authentication credentials provided.",
                 },
+                id="invalid-credentials",
             ),
-            (
-                "/test/invalid-session",
+            pytest.param(
+                InvalidSessionError(),
                 HTTPStatus.UNAUTHORIZED,
                 {
                     "code": "INVALID_SESSION",
                     "detail": "Authentication required or session expired.",
                 },
+                id="invalid-session",
             ),
-            (
-                "/test/user-not-found",
+            pytest.param(
+                UserNotFoundError(user_id="nonexistent_user"),
                 HTTPStatus.NOT_FOUND,
                 {
                     "code": "USER_NOT_FOUND",
                     "detail": "Requested user was not found.",
                 },
+                id="user-not-found",
             ),
-            (
-                "/test/user-already-exists",
+            pytest.param(
+                UserAlreadyExistsError(),
                 HTTPStatus.CONFLICT,
                 {
                     "code": "USER_ALREADY_EXISTS",
                     "detail": "User with given username already exists.",
                 },
+                id="user-already-exists",
             ),
-            (
-                "/test/user-concurrency",
+            pytest.param(
+                UserConcurrencyError(user_id="contended_user"),
                 HTTPStatus.CONFLICT,
                 {
                     "code": "USER_CONCURRENT_MODIFICATION",
@@ -112,36 +82,41 @@ class TestAuthExceptionHandlers:
                         "Reload and retry the operation."
                     ),
                 },
+                id="user-concurrency",
             ),
-            (
-                "/test/user-validation",
+            pytest.param(
+                UserValidationError("must be well-formed."),
                 HTTPStatus.UNPROCESSABLE_CONTENT,
                 {
                     "code": "VALIDATION_ERROR",
                     "detail": "Validation failed for User: must be well-formed.",
                 },
+                id="user-validation",
             ),
         ],
     )
-    async def test_domain_exceptions_map_to_exact_http_responses(
+    async def test_an_auth_error_answers_with_its_own_status_code_and_detail(
         self,
-        async_client: AsyncClient,
-        route: str,
+        error: DomainError,
         expected_status: HTTPStatus,
         expected_body: dict[str, str],
     ) -> None:
-        response = await async_client.get(route)
+        response = await _response_to(error)
 
         assert response.status_code == expected_status
         assert response.json() == expected_body
 
     @pytest.mark.parametrize(
-        "route", ["/test/invalid-credentials", "/test/invalid-session"]
+        "error",
+        [
+            pytest.param(InvalidCredentialsError(), id="invalid-credentials"),
+            pytest.param(InvalidSessionError(), id="invalid-session"),
+        ],
     )
     async def test_every_401_challenges_the_client_with_the_bearer_scheme(
-        self, async_client: AsyncClient, route: str
+        self, error: DomainError
     ) -> None:
-        response = await async_client.get(route)
+        response = await _response_to(error)
 
         assert response.status_code == HTTPStatus.UNAUTHORIZED
         assert response.headers["WWW-Authenticate"] == "Bearer"
