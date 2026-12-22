@@ -887,10 +887,11 @@ class TestRotateCredentials:
             username_index=compute_test_username_index(OTHER_USER_LOOKUP_VALUE).value,
         )
 
-        await _put_rotation(
+        response = await _put_rotation(
             client, authenticated_user.headers, user_id=str(other_user.id.value)
         )
 
+        assert response.status_code == HTTPStatus.NO_CONTENT
         other_login = await _post_login(
             client, OTHER_USER_LOOKUP_VALUE, DEFAULT_AUTHENTICATION_KEY
         )
@@ -1010,8 +1011,9 @@ class TestRotateCredentials:
     async def test_a_rejected_request_does_not_rotate_the_credentials(
         self, client: AsyncClient, headers: dict[str, str]
     ) -> None:
-        await _put_rotation(client, headers)
+        response = await _put_rotation(client, headers)
 
+        assert response.status_code == HTTPStatus.UNAUTHORIZED
         login = await _post_login(
             client, EXISTING_USER_LOOKUP_VALUE, DEFAULT_AUTHENTICATION_KEY
         )
@@ -1119,8 +1121,9 @@ class TestLogout:
         db_session: AsyncSession,
         authenticated_user: AuthenticatedUser,
     ) -> None:
-        await _delete_session(client, _bearer(UNSTORED_SESSION_TOKEN))
+        response = await _delete_session(client, _bearer(UNSTORED_SESSION_TOKEN))
 
+        assert response.status_code == HTTPStatus.UNAUTHORIZED
         assert await _stored_token_hashes(db_session) == {
             _hash_of(authenticated_user.token)
         }
