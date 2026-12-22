@@ -1,42 +1,24 @@
 import base64
 import hashlib
 import hmac
-from typing import cast
 
 import pytest
 
 from babylon.auth.domain.exceptions import UsernameIndexValidationError
 from babylon.auth.domain.value_objects import UsernameIndex
-
-VALID_INDEX = "ziciPa56GT7tKXHt5xua255MCsQAAjsFQEQFfWcZyUU="
+from tests.unit.base64_cases import VALID_BASE64
 
 
 class TestUsernameIndex:
-    def test_accepts_the_base64_encoding_of_an_hmac_sha256_digest(self) -> None:
+    def test_the_encoding_of_an_hmac_sha256_digest_is_accepted(self) -> None:
         digest = hmac.new(b"p" * 32, b"lookup value", hashlib.sha256).digest()
         encoded = base64.b64encode(digest).decode()
 
         assert UsernameIndex(encoded).value == encoded
 
-    @pytest.mark.parametrize(
-        "invalid_index",
-        [
-            None,  # not a string
-            "",  # empty
-            "Spike_Spiegel",  # a plain username
-            "a" * 44,  # no padding: decodes to 33 bytes
-            "a" * 42 + "==",  # two padding characters: decodes to 31 bytes
-            "MpY6dddb-ipakoYR7mxT69OdERLt_aocCgrztICn9X8=",  # URL-safe alphabet
-            VALID_INDEX + "\n",  # trailing newline
-            # Same digest as a valid value, but the unused bits are set.
-            "MpY6dddb+ipakoYR7mxT69OdERLt+aocCgrztICn9X9=",
-        ],
-    )
-    def test_rejects_values_that_are_not_a_canonical_base64_digest(
-        self, invalid_index: str | None
-    ) -> None:
+    def test_a_plain_username_is_rejected(self) -> None:
         with pytest.raises(UsernameIndexValidationError):
-            UsernameIndex(cast(str, invalid_index))
+            UsernameIndex("Spike_Spiegel")
 
     def test_rejection_does_not_echo_the_rejected_value(self) -> None:
         rejected = "Spike_Spiegel"
@@ -51,10 +33,10 @@ class TestUsernameIndexConfidentiality:
     """The index identifies a user in storage: it must not be logged."""
 
     def test_repr_and_str_do_not_reveal_the_index(self) -> None:
-        index = UsernameIndex(VALID_INDEX)
+        index = UsernameIndex(VALID_BASE64)
 
-        assert VALID_INDEX not in repr(index)
-        assert VALID_INDEX not in str(index)
+        assert VALID_BASE64 not in repr(index)
+        assert VALID_BASE64 not in str(index)
 
     def test_a_container_repr_does_not_reveal_the_index(self) -> None:
-        assert VALID_INDEX not in repr([UsernameIndex(VALID_INDEX)])
+        assert VALID_BASE64 not in repr([UsernameIndex(VALID_BASE64)])

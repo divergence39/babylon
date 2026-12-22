@@ -1,55 +1,25 @@
-import base64
 import traceback
-from typing import cast
 
 import pytest
 
 from babylon.auth.domain.exceptions import SessionTokenValidationError
 from babylon.auth.domain.value_objects import SessionToken
-
-VALID_TOKEN = base64.b64encode(bytes(range(32))).decode()
-
-
-class TestSessionToken:
-    def test_accepts_the_canonical_base64_encoding_of_32_bytes(self) -> None:
-        assert SessionToken(VALID_TOKEN).value == VALID_TOKEN
-
-    @pytest.mark.parametrize(
-        "invalid_token",
-        [
-            "",  # empty
-            None,  # not a string
-            "a" * 43,  # too short
-            "a" * 44,  # Base64 alphabet but no padding: decodes to 33 bytes
-            "a" * 42 + "==",  # two padding characters: decodes to 31 bytes
-            "!" * 44,  # right length, not Base64
-            VALID_TOKEN + "\n",  # trailing newline
-            "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh-=",  # URL-safe alphabet
-            # Decodes to the same 32 bytes as VALID_TOKEN but sets the two unused
-            # bits of the last character, so it is not the canonical encoding.
-            "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh9=",
-        ],
-    )
-    def test_rejects_values_that_are_not_a_canonical_base64_32_byte_token(
-        self, invalid_token: str | None
-    ) -> None:
-        with pytest.raises(SessionTokenValidationError):
-            SessionToken(cast(str, invalid_token))
+from tests.unit.base64_cases import VALID_BASE64
 
 
 class TestSessionTokenConfidentiality:
     """The token is a bearer credential: no representation of it may carry it."""
 
     def test_repr_and_str_do_not_reveal_the_token(self) -> None:
-        token = SessionToken(VALID_TOKEN)
+        token = SessionToken(VALID_BASE64)
 
-        assert VALID_TOKEN not in repr(token)
-        assert VALID_TOKEN not in str(token)
+        assert VALID_BASE64 not in repr(token)
+        assert VALID_BASE64 not in str(token)
 
     def test_validation_error_does_not_echo_the_rejected_value(self) -> None:
         # Almost a valid token: exactly what a client typo or a truncated log
         # would contain, so it must not be echoed back.
-        rejected_token = VALID_TOKEN[:-2] + "9="
+        rejected_token = VALID_BASE64[:-2] + "9="
 
         with pytest.raises(SessionTokenValidationError) as error_info:
             SessionToken(rejected_token)

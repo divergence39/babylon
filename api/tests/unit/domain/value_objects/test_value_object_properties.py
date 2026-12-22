@@ -5,10 +5,20 @@ What is specific to one of them is tested in its own file.
 
 import base64
 from dataclasses import FrozenInstanceError
+from typing import cast
 from uuid import UUID
 
 import pytest
 
+from babylon.auth.domain.exceptions import (
+    AuthenticationKeyValidationError,
+    AuthenticationVerifierValidationError,
+    MasterPasswordSaltValidationError,
+    SessionTokenHashValidationError,
+    SessionTokenValidationError,
+    UsernameHashValidationError,
+    UsernameIndexValidationError,
+)
 from babylon.auth.domain.value_objects import (
     AggregateVersion,
     AuthenticationKey,
@@ -21,14 +31,104 @@ from babylon.auth.domain.value_objects import (
     UsernameHash,
     UsernameIndex,
 )
+from babylon.shared.domain.exceptions import DomainValidationError
+from tests.unit.base64_cases import (
+    CANONICAL_BASE64_CASES,
+    MALFORMED_BASE64_CASES,
+    VALID_BASE64,
+)
 
-VALUE = base64.b64encode(bytes(range(32))).decode()
 # Equal text in another string object: a comparison by identity instead of by value
 # would pass if both sides held the same one.
-VALUE_COPY = VALUE.encode().decode()
-OTHER_VALUE = base64.b64encode(b"o" * 32).decode()
+VALID_BASE64_COPY = VALID_BASE64.encode().decode()
+OTHER_VALID_BASE64 = base64.b64encode(b"o" * 32).decode()
 UUID_V7 = UUID("017f22e2-79b0-7cc3-98c4-dc0c0c07398f")
 OTHER_UUID_V7 = UUID("017f22e2-79b0-7cc3-98c4-dc0c0c073990")
+
+type Base64ValueObject = (
+    AuthenticationKey
+    | AuthenticationVerifier
+    | SessionToken
+    | SessionTokenHash
+    | UsernameHash
+    | UsernameIndex
+    | MasterPasswordSalt
+)
+
+EACH_BASE64_VALUE_OBJECT_AND_ITS_ERROR = pytest.mark.parametrize(
+    ("value_object_class", "error_class"),
+    [
+        pytest.param(
+            AuthenticationKey,
+            AuthenticationKeyValidationError,
+            id="authentication-key",
+        ),
+        pytest.param(
+            AuthenticationVerifier,
+            AuthenticationVerifierValidationError,
+            id="authentication-verifier",
+        ),
+        pytest.param(SessionToken, SessionTokenValidationError, id="session-token"),
+        pytest.param(
+            SessionTokenHash, SessionTokenHashValidationError, id="session-token-hash"
+        ),
+        pytest.param(UsernameHash, UsernameHashValidationError, id="username-hash"),
+        pytest.param(UsernameIndex, UsernameIndexValidationError, id="username-index"),
+        pytest.param(
+            MasterPasswordSalt,
+            MasterPasswordSaltValidationError,
+            id="master-password-salt",
+        ),
+    ],
+)
+
+
+class TestCanonicalBase64:
+    @pytest.mark.parametrize("canonical_value", CANONICAL_BASE64_CASES)
+    @pytest.mark.parametrize(
+        "value_object_class",
+        [
+            pytest.param(AuthenticationKey, id="authentication-key"),
+            pytest.param(AuthenticationVerifier, id="authentication-verifier"),
+            pytest.param(SessionToken, id="session-token"),
+            pytest.param(SessionTokenHash, id="session-token-hash"),
+            pytest.param(UsernameHash, id="username-hash"),
+            pytest.param(UsernameIndex, id="username-index"),
+            pytest.param(MasterPasswordSalt, id="master-password-salt"),
+        ],
+    )
+    def test_the_canonical_encoding_of_32_bytes_is_accepted(
+        self, value_object_class: type[Base64ValueObject], canonical_value: str
+    ) -> None:
+        assert value_object_class(canonical_value).value == canonical_value
+
+    @pytest.mark.parametrize("malformed_value", MALFORMED_BASE64_CASES)
+    @EACH_BASE64_VALUE_OBJECT_AND_ITS_ERROR
+    def test_any_other_text_is_rejected(
+        self,
+        value_object_class: type[Base64ValueObject],
+        error_class: type[DomainValidationError],
+        malformed_value: str,
+    ) -> None:
+        with pytest.raises(error_class, match="canonical Base64"):
+            value_object_class(malformed_value)
+
+    @pytest.mark.parametrize(
+        "not_a_string",
+        [
+            pytest.param(VALID_BASE64.encode(), id="bytes"),
+            pytest.param(None, id="none"),
+        ],
+    )
+    @EACH_BASE64_VALUE_OBJECT_AND_ITS_ERROR
+    def test_a_value_that_is_not_a_string_is_rejected(
+        self,
+        value_object_class: type[Base64ValueObject],
+        error_class: type[DomainValidationError],
+        not_a_string: object,
+    ) -> None:
+        with pytest.raises(error_class, match="must be a string"):
+            value_object_class(cast(str, not_a_string))
 
 
 class TestEquality:
@@ -36,32 +136,38 @@ class TestEquality:
         ("first", "second"),
         [
             pytest.param(
-                AuthenticationKey(VALUE),
-                AuthenticationKey(VALUE_COPY),
+                AuthenticationKey(VALID_BASE64),
+                AuthenticationKey(VALID_BASE64_COPY),
                 id="authentication-key",
             ),
             pytest.param(
-                AuthenticationVerifier(VALUE),
-                AuthenticationVerifier(VALUE_COPY),
+                AuthenticationVerifier(VALID_BASE64),
+                AuthenticationVerifier(VALID_BASE64_COPY),
                 id="authentication-verifier",
             ),
             pytest.param(
-                SessionToken(VALUE), SessionToken(VALUE_COPY), id="session-token"
+                SessionToken(VALID_BASE64),
+                SessionToken(VALID_BASE64_COPY),
+                id="session-token",
             ),
             pytest.param(
-                SessionTokenHash(VALUE),
-                SessionTokenHash(VALUE_COPY),
+                SessionTokenHash(VALID_BASE64),
+                SessionTokenHash(VALID_BASE64_COPY),
                 id="session-token-hash",
             ),
             pytest.param(
-                UsernameHash(VALUE), UsernameHash(VALUE_COPY), id="username-hash"
+                UsernameHash(VALID_BASE64),
+                UsernameHash(VALID_BASE64_COPY),
+                id="username-hash",
             ),
             pytest.param(
-                UsernameIndex(VALUE), UsernameIndex(VALUE_COPY), id="username-index"
+                UsernameIndex(VALID_BASE64),
+                UsernameIndex(VALID_BASE64_COPY),
+                id="username-index",
             ),
             pytest.param(
-                MasterPasswordSalt(VALUE),
-                MasterPasswordSalt(VALUE_COPY),
+                MasterPasswordSalt(VALID_BASE64),
+                MasterPasswordSalt(VALID_BASE64_COPY),
                 id="master-password-salt",
             ),
             pytest.param(
@@ -82,32 +188,38 @@ class TestEquality:
         ("first", "second"),
         [
             pytest.param(
-                AuthenticationKey(VALUE),
-                AuthenticationKey(OTHER_VALUE),
+                AuthenticationKey(VALID_BASE64),
+                AuthenticationKey(OTHER_VALID_BASE64),
                 id="authentication-key",
             ),
             pytest.param(
-                AuthenticationVerifier(VALUE),
-                AuthenticationVerifier(OTHER_VALUE),
+                AuthenticationVerifier(VALID_BASE64),
+                AuthenticationVerifier(OTHER_VALID_BASE64),
                 id="authentication-verifier",
             ),
             pytest.param(
-                SessionToken(VALUE), SessionToken(OTHER_VALUE), id="session-token"
+                SessionToken(VALID_BASE64),
+                SessionToken(OTHER_VALID_BASE64),
+                id="session-token",
             ),
             pytest.param(
-                SessionTokenHash(VALUE),
-                SessionTokenHash(OTHER_VALUE),
+                SessionTokenHash(VALID_BASE64),
+                SessionTokenHash(OTHER_VALID_BASE64),
                 id="session-token-hash",
             ),
             pytest.param(
-                UsernameHash(VALUE), UsernameHash(OTHER_VALUE), id="username-hash"
+                UsernameHash(VALID_BASE64),
+                UsernameHash(OTHER_VALID_BASE64),
+                id="username-hash",
             ),
             pytest.param(
-                UsernameIndex(VALUE), UsernameIndex(OTHER_VALUE), id="username-index"
+                UsernameIndex(VALID_BASE64),
+                UsernameIndex(OTHER_VALID_BASE64),
+                id="username-index",
             ),
             pytest.param(
-                MasterPasswordSalt(VALUE),
-                MasterPasswordSalt(OTHER_VALUE),
+                MasterPasswordSalt(VALID_BASE64),
+                MasterPasswordSalt(OTHER_VALID_BASE64),
                 id="master-password-salt",
             ),
             pytest.param(
@@ -137,17 +249,19 @@ class TestEquality:
     @pytest.mark.parametrize(
         "value_object",
         [
-            pytest.param(AuthenticationKey(VALUE), id="authentication-key"),
-            pytest.param(AuthenticationVerifier(VALUE), id="authentication-verifier"),
-            pytest.param(SessionToken(VALUE), id="session-token"),
-            pytest.param(SessionTokenHash(VALUE), id="session-token-hash"),
+            pytest.param(AuthenticationKey(VALID_BASE64), id="authentication-key"),
+            pytest.param(
+                AuthenticationVerifier(VALID_BASE64), id="authentication-verifier"
+            ),
+            pytest.param(SessionToken(VALID_BASE64), id="session-token"),
+            pytest.param(SessionTokenHash(VALID_BASE64), id="session-token-hash"),
         ],
     )
     def test_a_value_object_does_not_equal_another_type_with_the_same_value(
         self, value_object: object
     ) -> None:
         """These four write their own comparison instead of the generated one."""
-        assert value_object != MasterPasswordSalt(VALUE)
+        assert value_object != MasterPasswordSalt(VALID_BASE64)
 
 
 class TestImmutability:
@@ -155,26 +269,45 @@ class TestImmutability:
         ("value_object", "field", "new_value"),
         [
             pytest.param(
-                AuthenticationKey(VALUE), "value", OTHER_VALUE, id="authentication-key"
+                AuthenticationKey(VALID_BASE64),
+                "value",
+                OTHER_VALID_BASE64,
+                id="authentication-key",
             ),
             pytest.param(
-                AuthenticationVerifier(VALUE),
+                AuthenticationVerifier(VALID_BASE64),
                 "value",
-                OTHER_VALUE,
+                OTHER_VALID_BASE64,
                 id="authentication-verifier",
             ),
-            pytest.param(SessionToken(VALUE), "value", OTHER_VALUE, id="session-token"),
             pytest.param(
-                SessionTokenHash(VALUE), "value", OTHER_VALUE, id="session-token-hash"
-            ),
-            pytest.param(UsernameHash(VALUE), "value", OTHER_VALUE, id="username-hash"),
-            pytest.param(
-                UsernameIndex(VALUE), "value", OTHER_VALUE, id="username-index"
-            ),
-            pytest.param(
-                MasterPasswordSalt(VALUE),
+                SessionToken(VALID_BASE64),
                 "value",
-                OTHER_VALUE,
+                OTHER_VALID_BASE64,
+                id="session-token",
+            ),
+            pytest.param(
+                SessionTokenHash(VALID_BASE64),
+                "value",
+                OTHER_VALID_BASE64,
+                id="session-token-hash",
+            ),
+            pytest.param(
+                UsernameHash(VALID_BASE64),
+                "value",
+                OTHER_VALID_BASE64,
+                id="username-hash",
+            ),
+            pytest.param(
+                UsernameIndex(VALID_BASE64),
+                "value",
+                OTHER_VALID_BASE64,
+                id="username-index",
+            ),
+            pytest.param(
+                MasterPasswordSalt(VALID_BASE64),
+                "value",
+                OTHER_VALID_BASE64,
                 id="master-password-salt",
             ),
             pytest.param(
