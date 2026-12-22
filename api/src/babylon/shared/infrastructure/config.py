@@ -4,7 +4,7 @@ import itertools
 import secrets
 from typing import Final, Self
 
-from pydantic import Field, PostgresDsn, SecretStr, model_validator
+from pydantic import Field, PostgresDsn, Secret, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 # Every server secret, by field name. Each must be generated independently, or
@@ -16,7 +16,7 @@ _INDEPENDENT_SECRETS: Final = ("fallback_salt_key", "auth_pepper", "username_pep
 class Settings(BaseSettings):
     """Base configuration for the Babylon application."""
 
-    database_url: PostgresDsn
+    database_url: Secret[PostgresDsn]
 
     fallback_salt_key: SecretStr = Field(min_length=32)
 

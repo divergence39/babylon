@@ -1,9 +1,12 @@
+from collections.abc import Callable
+
 import pytest
 from pydantic import SecretStr, ValidationError
 
 from babylon.shared.infrastructure.config import _INDEPENDENT_SECRETS, Settings
 
-DATABASE_URL = "postgresql+asyncpg://user:password@localhost/dbname"
+DATABASE_CREDENTIAL = "db-credential"
+DATABASE_URL = f"postgresql+asyncpg://user:{DATABASE_CREDENTIAL}@localhost/dbname"
 VALID_KEY = "valid-key-" + "x" * 30
 VALID_AUTH_PEPPER = "valid-pepper-" + "p" * 30
 VALID_USERNAME_PEPPER = "valid-pepper-" + "u" * 30
@@ -32,7 +35,43 @@ class TestDatabaseUrl:
     def test_database_url_is_read_from_the_environment(self) -> None:
         settings = Settings(_env_file=None)
 
-        assert str(settings.database_url) == DATABASE_URL
+        assert str(settings.database_url.get_secret_value()) == DATABASE_URL
+
+    @pytest.mark.parametrize(
+        "represent",
+        [repr, str, Settings.model_dump_json],
+        ids=["repr", "str", "model_dump_json"],
+    )
+    def test_database_password_is_not_exposed_by_a_representation(
+        self, represent: Callable[[Settings], str]
+    ) -> None:
+        settings = Settings(_env_file=None)
+
+        assert DATABASE_CREDENTIAL not in represent(settings)
+
+    # The URLs are short on purpose: pydantic truncates a long input it echoes,
+    # which would hide the credential and let a leak pass.
+    @pytest.mark.parametrize(
+        "malformed_url",
+        [
+            f"mysql://u:{DATABASE_CREDENTIAL}@h/db",
+            f"postgresql://u:{DATABASE_CREDENTIAL}@h:99999/db",
+            DATABASE_CREDENTIAL,
+        ],
+        ids=["wrong scheme", "invalid port", "not a url"],
+    )
+    def test_malformed_database_url_is_rejected_without_echoing_it(
+        self, monkeypatch: pytest.MonkeyPatch, malformed_url: str
+    ) -> None:
+        monkeypatch.setenv("DATABASE_URL", malformed_url)
+
+        with pytest.raises(ValidationError) as error_info:
+            Settings(_env_file=None)
+
+        assert [error["loc"] for error in error_info.value.errors()] == [
+            ("database_url",)
+        ]
+        assert DATABASE_CREDENTIAL not in str(error_info.value)
 
     def test_missing_database_url_is_rejected(
         self, monkeypatch: pytest.MonkeyPatch
