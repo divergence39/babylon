@@ -272,7 +272,6 @@ def clock() -> _SettableClock:
 @pytest.fixture
 def create_registered_user(
     uow: SqlAlchemyUnitOfWork,
-    user_factory: type[UserFactory],
 ) -> Callable[..., Awaitable[User]]:
     """Provide an async factory to persist customized Users in the test DB.
 
@@ -284,7 +283,7 @@ def create_registered_user(
         overrides.setdefault(
             "username_index", _username_index_of(EXISTING_USER_LOOKUP_VALUE)
         )
-        user = user_factory.build(**overrides)
+        user = UserFactory.build(**overrides)
         async with uow:
             await uow.users.add(user)
             await uow.commit()

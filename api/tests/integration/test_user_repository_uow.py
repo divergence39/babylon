@@ -35,10 +35,9 @@ from .factories import UserFactory, sensitive_values
 
 async def test_save_and_find_user_returns_pure_domain_entity(
     uow: SqlAlchemyUnitOfWork,
-    user_factory: type[UserFactory],
 ) -> None:
     """Asserts that a user can be saved and retrieved by ID as a pure Domain Entity."""
-    user = user_factory.build()
+    user = UserFactory.build()
 
     async with uow:
         await uow.users.add(user)
@@ -58,11 +57,10 @@ async def test_save_and_find_user_returns_pure_domain_entity(
 
 async def test_last_modification_time_set_on_insert(
     uow: SqlAlchemyUnitOfWork,
-    user_factory: type[UserFactory],
     db_session: AsyncSession,
 ) -> None:
     """Asserts inserts record a timezone-aware last modification timestamp."""
-    user = user_factory.build()
+    user = UserFactory.build()
 
     async with uow:
         await uow.users.add(user)
@@ -85,11 +83,10 @@ async def test_last_modification_time_set_on_insert(
 
 async def test_last_modification_time_updates_on_change(
     uow: SqlAlchemyUnitOfWork,
-    user_factory: type[UserFactory],
     db_session: AsyncSession,
 ) -> None:
     """Asserts updates bump the last modification timestamp."""
-    user = user_factory.build()
+    user = UserFactory.build()
 
     async with uow:
         await uow.users.add(user)
@@ -130,11 +127,10 @@ async def test_last_modification_time_updates_on_change(
 
 async def test_save_without_commit_does_not_persist(
     uow: SqlAlchemyUnitOfWork,
-    user_factory: type[UserFactory],
     session_factory: async_sessionmaker[AsyncSession],
 ) -> None:
     """Asserts data is not committed unless commit() is called explicitly."""
-    user = user_factory.build()
+    user = UserFactory.build()
 
     async with uow:
         await uow.users.add(user)
@@ -148,11 +144,10 @@ async def test_save_without_commit_does_not_persist(
 
 async def test_unique_violation_rolls_back_and_allows_retry(
     uow: SqlAlchemyUnitOfWork,
-    user_factory: type[UserFactory],
 ) -> None:
     """Asserts a deterministic unique-constraint failure rolls back cleanly."""
     test_username_index = "MpY6dddb+ipakoYR7mxT69OdERLt+aocCgrztICn9X8="
-    user = user_factory.build(
+    user = UserFactory.build(
         user_id="018e6d2a-4f51-7000-8000-000000000010",
         username_index=test_username_index,
     )
@@ -161,7 +156,7 @@ async def test_unique_violation_rolls_back_and_allows_retry(
         await uow.users.add(user)
         await uow.commit()
 
-    duplicate = user_factory.build(
+    duplicate = UserFactory.build(
         user_id="018e6d2a-4f51-7000-8000-000000000011",
         username_index=user.username_index.value,
     )
@@ -173,7 +168,7 @@ async def test_unique_violation_rolls_back_and_allows_retry(
 
     test_username_index_retry = "ziciPa56GT7tKXHt5xua255MCsQAAjsFQEQFfWcZyUU="
 
-    retry_user = user_factory.build(
+    retry_user = UserFactory.build(
         user_id="018e6d2a-4f51-7000-8000-000000000012",
         username_index=test_username_index_retry,
     )
@@ -191,11 +186,10 @@ async def test_unique_violation_rolls_back_and_allows_retry(
 
 async def test_find_by_username_index_returns_pure_domain_entity(
     uow: SqlAlchemyUnitOfWork,
-    user_factory: type[UserFactory],
 ) -> None:
     """Asserts retrieval by username index rehydrates the domain entity."""
     test_username_index = "ziciPa56GT7tKXHt5xua255MCsQAAjsFQEQFfWcZyUU="
-    user = user_factory.build(username_index=test_username_index)
+    user = UserFactory.build(username_index=test_username_index)
 
     async with uow:
         await uow.users.add(user)
@@ -211,10 +205,9 @@ async def test_find_by_username_index_returns_pure_domain_entity(
 
 async def test_find_by_id_returns_none_if_not_found(
     uow: SqlAlchemyUnitOfWork,
-    user_factory: type[UserFactory],
 ) -> None:
     """Asserts retrieving a missing User returns None."""
-    user = user_factory.build()
+    user = UserFactory.build()
 
     async with uow:
         retrieved_user = await uow.users.find_by_id(user.id)
@@ -224,7 +217,6 @@ async def test_find_by_id_returns_none_if_not_found(
 
 async def test_prevent_duplicate_canonical_usernames(
     uow: SqlAlchemyUnitOfWork,
-    user_factory: type[UserFactory],
 ) -> None:
     """
     Asserts trying to persist two Users with identically canonicalized usernames
@@ -233,10 +225,10 @@ async def test_prevent_duplicate_canonical_usernames(
 
     username_index = "MpY6dddb+ipakoYR7mxT69OdERLt+aocCgrztICn9X8="
 
-    user1 = user_factory.build(
+    user1 = UserFactory.build(
         user_id="018e6d2a4f5170008000000000000001", username_index=username_index
     )
-    user2 = user_factory.build(
+    user2 = UserFactory.build(
         user_id="018e6d2a4f5170008000000000000002", username_index=username_index
     )
 
@@ -255,14 +247,13 @@ async def test_prevent_duplicate_canonical_usernames(
 
 async def test_update_to_a_taken_username_index_raises_user_already_exists(
     uow: SqlAlchemyUnitOfWork,
-    user_factory: type[UserFactory],
 ) -> None:
     """Asserts the update path translates the username unique violation too."""
     taken_index = "MpY6dddb+ipakoYR7mxT69OdERLt+aocCgrztICn9X8="
-    owner = user_factory.build(
+    owner = UserFactory.build(
         user_id="018e6d2a4f5170008000000000000003", username_index=taken_index
     )
-    other = user_factory.build(
+    other = UserFactory.build(
         user_id="018e6d2a4f5170008000000000000004",
         username_index="ziciPa56GT7tKXHt5xua255MCsQAAjsFQEQFfWcZyUU=",
     )
@@ -272,7 +263,7 @@ async def test_update_to_a_taken_username_index_raises_user_already_exists(
         await uow.users.add(other)
         await uow.commit()
 
-    other_with_taken_index = user_factory.build(
+    other_with_taken_index = UserFactory.build(
         user_id=other.id, username_index=taken_index
     )
     _rotate_credentials_times(other_with_taken_index, times=1, seed=100)
@@ -285,13 +276,12 @@ async def test_update_to_a_taken_username_index_raises_user_already_exists(
 
 async def test_other_integrity_errors_are_not_reported_as_an_existing_username(
     uow: SqlAlchemyUnitOfWork,
-    user_factory: type[UserFactory],
 ) -> None:
     """Asserts a violated primary key is re-raised unchanged, not mistranslated."""
-    user = user_factory.build(
+    user = UserFactory.build(
         username_index="MpY6dddb+ipakoYR7mxT69OdERLt+aocCgrztICn9X8="
     )
-    same_id_other_username = user_factory.build(
+    same_id_other_username = UserFactory.build(
         user_id=user.id,
         username_index="ziciPa56GT7tKXHt5xua255MCsQAAjsFQEQFfWcZyUU=",
     )
@@ -308,10 +298,9 @@ async def test_other_integrity_errors_are_not_reported_as_an_existing_username(
 
 async def test_uow_rollback_prevents_persistence(
     uow: SqlAlchemyUnitOfWork,
-    user_factory: type[UserFactory],
 ) -> None:
     """Asserts that raising an exception inside UOW rolls back the transaction."""
-    user = user_factory.build()
+    user = UserFactory.build()
 
     with pytest.raises(ValueError, match="fail"):  # noqa: PT012
         async with uow:
@@ -326,10 +315,9 @@ async def test_uow_rollback_prevents_persistence(
 
 async def test_update_existing_user(
     uow: SqlAlchemyUnitOfWork,
-    user_factory: type[UserFactory],
 ) -> None:
     """Asserts that calling update on a persisted user updates their record."""
-    user = user_factory.build()
+    user = UserFactory.build()
     original_version = user.version
 
     async with uow:
@@ -367,11 +355,10 @@ async def test_update_existing_user(
 
 async def test_find_by_id_reports_invalid_stored_row_as_corrupted(
     uow: SqlAlchemyUnitOfWork,
-    user_factory: type[UserFactory],
     corrupt_user_record: Callable[[UserId], Awaitable[None]],
 ) -> None:
     """Asserts a stored row that breaks domain rules is reported as corrupted."""
-    user = user_factory.build()
+    user = UserFactory.build()
     async with uow:
         await uow.users.add(user)
         await uow.commit()
@@ -389,11 +376,10 @@ async def test_find_by_id_reports_invalid_stored_row_as_corrupted(
 
 async def test_find_by_username_index_reports_invalid_stored_row_as_corrupted(
     uow: SqlAlchemyUnitOfWork,
-    user_factory: type[UserFactory],
     corrupt_user_record: Callable[[UserId], Awaitable[None]],
 ) -> None:
     """Asserts a stored row that breaks domain rules is reported as corrupted."""
-    user = user_factory.build()
+    user = UserFactory.build()
     async with uow:
         await uow.users.add(user)
         await uow.commit()
@@ -420,7 +406,6 @@ async def test_find_by_username_index_reports_invalid_stored_row_as_corrupted(
 )
 async def test_find_by_id_reports_wrongly_typed_stored_kdf_parameter_as_corrupted(
     uow: SqlAlchemyUnitOfWork,
-    user_factory: type[UserFactory],
     overwrite_stored_kdf_parameter: Callable[[UserId, str, str], Awaitable[None]],
     parameter: str,
     json_value: str,
@@ -429,7 +414,7 @@ async def test_find_by_id_reports_wrongly_typed_stored_kdf_parameter_as_corrupte
 
     The parameter is not coerced to a valid value.
     """
-    user = user_factory.build()
+    user = UserFactory.build()
     async with uow:
         await uow.users.add(user)
         await uow.commit()
@@ -455,12 +440,11 @@ async def test_find_by_id_reports_wrongly_typed_stored_kdf_parameter_as_corrupte
 )
 async def test_find_by_id_reports_malformed_stored_kdf_configuration_as_corrupted(
     uow: SqlAlchemyUnitOfWork,
-    user_factory: type[UserFactory],
     overwrite_stored_kdf_configuration: Callable[[UserId, str], Awaitable[None]],
     json_value: str,
 ) -> None:
     """Asserts a stored KDF configuration of the wrong shape is reported corrupted."""
-    user = user_factory.build()
+    user = UserFactory.build()
     async with uow:
         await uow.users.add(user)
         await uow.commit()
@@ -475,11 +459,10 @@ async def test_find_by_id_reports_malformed_stored_kdf_configuration_as_corrupte
 
 async def test_find_by_id_accepts_extra_keys_in_stored_kdf_configuration(
     uow: SqlAlchemyUnitOfWork,
-    user_factory: type[UserFactory],
     overwrite_stored_kdf_configuration: Callable[[UserId, str], Awaitable[None]],
 ) -> None:
     """Asserts extra keys in a stored KDF configuration are not corruption."""
-    user = user_factory.build()
+    user = UserFactory.build()
     async with uow:
         await uow.users.add(user)
         await uow.commit()
@@ -504,11 +487,10 @@ async def test_find_by_id_accepts_extra_keys_in_stored_kdf_configuration(
 
 async def test_concurrent_updates_raise_conflict(
     session_factory: async_sessionmaker[AsyncSession],
-    user_factory: type[UserFactory],
 ) -> None:
     """Asserts concurrent updates surface as a UserConcurrencyError."""
     uow_setup = SqlAlchemyUnitOfWork(session_factory=session_factory)
-    user = user_factory.build()
+    user = UserFactory.build()
     async with uow_setup:
         await uow_setup.users.add(user)
         await uow_setup.commit()
@@ -580,10 +562,9 @@ def _rotate_credentials_times(user: User, times: int, seed: int) -> None:
 
 async def test_update_after_several_changes_is_not_a_conflict(
     uow: SqlAlchemyUnitOfWork,
-    user_factory: type[UserFactory],
 ) -> None:
     """Asserts an update is accepted however many times the version was bumped."""
-    user = user_factory.build()
+    user = UserFactory.build()
     async with uow:
         await uow.users.add(user)
         await uow.commit()
@@ -605,10 +586,9 @@ async def test_update_after_several_changes_is_not_a_conflict(
 
 async def test_stale_update_is_rejected_however_many_times_it_bumped_the_version(
     session_factory: async_sessionmaker[AsyncSession],
-    user_factory: type[UserFactory],
 ) -> None:
     """Asserts a stale writer cannot overwrite a newer row by bumping more often."""
-    user = user_factory.build()
+    user = UserFactory.build()
     async with SqlAlchemyUnitOfWork(session_factory=session_factory) as uow_setup:
         await uow_setup.users.add(user)
         await uow_setup.commit()
@@ -642,10 +622,9 @@ async def test_stale_update_is_rejected_however_many_times_it_bumped_the_version
 
 async def test_find_by_id_for_update_returns_none_if_not_found(
     uow: SqlAlchemyUnitOfWork,
-    user_factory: type[UserFactory],
 ) -> None:
     """Asserts a reserving read of a missing user returns None."""
-    user = user_factory.build()
+    user = UserFactory.build()
 
     async with uow:
         retrieved_user = await uow.users.find_by_id_for_update(user.id)
@@ -655,10 +634,9 @@ async def test_find_by_id_for_update_returns_none_if_not_found(
 
 async def test_find_by_username_index_for_update_returns_none_if_not_found(
     uow: SqlAlchemyUnitOfWork,
-    user_factory: type[UserFactory],
 ) -> None:
     """Asserts a reserving read of a missing username index returns None."""
-    user = user_factory.build()
+    user = UserFactory.build()
 
     async with uow:
         retrieved_user = await uow.users.find_by_username_index_for_update(
@@ -670,7 +648,6 @@ async def test_find_by_username_index_for_update_returns_none_if_not_found(
 
 async def test_a_reservation_ends_with_a_rollback(
     committing_session_factory: async_sessionmaker[AsyncSession],
-    user_factory: type[UserFactory],
 ) -> None:
     """A unit of work that ends without committing leaves the user free to reserve.
 
@@ -678,7 +655,7 @@ async def test_a_reservation_ends_with_a_rollback(
     The engine's lock timeout turns a reservation that outlives its unit of work
     into an error instead of a hang.
     """
-    user = user_factory.build()
+    user = UserFactory.build()
     async with SqlAlchemyUnitOfWork(session_factory=committing_session_factory) as uow:
         await uow.users.add(user)
         await uow.commit()

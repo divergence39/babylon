@@ -18,8 +18,6 @@ from testcontainers.postgres import PostgresContainer
 from babylon.auth.domain.value_objects import UserId
 from babylon.auth.infrastructure.database.uow import SqlAlchemyUnitOfWork
 
-from .factories import UserFactory
-
 _TEST_DB_USER = os.getenv("TEST_DB_USER", "zk_admin")
 _TEST_DB_PASSWORD = os.getenv("TEST_DB_PASSWORD", "local_development_password")
 _TEST_DB_NAME = os.getenv("TEST_DB_NAME", "zk_vault_test")
@@ -222,9 +220,3 @@ def corrupt_stored_sessions(
             await session.commit()
 
     return _corrupt
-
-
-@pytest.fixture
-def user_factory() -> type[UserFactory]:
-    """Expose the UserFactory for integration tests."""
-    return UserFactory
