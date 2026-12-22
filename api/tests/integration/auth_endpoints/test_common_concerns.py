@@ -258,7 +258,6 @@ class TestUsernameBlindIndex:
         self, client: AsyncClient, caplog: pytest.LogCaptureFixture
     ) -> None:
         payload = valid_register_payload(username_hash=EXISTING_USER_LOOKUP_VALUE)
-        username_index = compute_test_username_index(EXISTING_USER_LOOKUP_VALUE).value
 
         with caplog.at_level(logging.DEBUG):
             responses = [
@@ -271,12 +270,27 @@ class TestUsernameBlindIndex:
                 await post_login(
                     client, EXISTING_USER_LOOKUP_VALUE, OTHER_AUTHENTICATION_KEY
                 ),
+                await post_login_options(client, UNKNOWN_USERNAME_HASH),
+                await post_login(
+                    client, UNKNOWN_USERNAME_HASH, payload["authentication_key"]
+                ),
             ]
 
-        for username_value in (EXISTING_USER_LOOKUP_VALUE, username_index):
-            assert username_value not in caplog.text
-            for response in responses:
-                assert username_value not in response.text
+        assert [response.status_code for response in responses] == [
+            HTTPStatus.CREATED,
+            HTTPStatus.CONFLICT,
+            HTTPStatus.OK,
+            HTTPStatus.OK,
+            HTTPStatus.UNAUTHORIZED,
+            HTTPStatus.OK,
+            HTTPStatus.UNAUTHORIZED,
+        ]
+        for lookup_value in (EXISTING_USER_LOOKUP_VALUE, UNKNOWN_USERNAME_HASH):
+            username_index = compute_test_username_index(lookup_value).value
+            for username_value in (lookup_value, username_index):
+                assert username_value not in caplog.text
+                for response in responses:
+                    assert username_value not in response.text
 
 
 class TestAuthenticationKeyConfidentiality:
