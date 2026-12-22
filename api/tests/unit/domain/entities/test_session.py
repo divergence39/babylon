@@ -180,6 +180,12 @@ class TestSessionExpiry:
         with pytest.raises(SessionValidationError, match="now must be timezone-aware"):
             _session().is_expired(ISSUED_AT.replace(tzinfo=None))
 
+    def test_a_now_that_is_not_a_datetime_is_rejected(self) -> None:
+        text: Any = "2026-01-01T12:05:00Z"
+
+        with pytest.raises(SessionValidationError, match="now must be a datetime"):
+            _session().is_expired(text)
+
 
 class TestSessionRecordingInterval:
     def test_recording_is_due_a_minute_after_the_last_use(self) -> None:
@@ -204,6 +210,12 @@ class TestSessionRecordingInterval:
     def test_a_naive_now_is_rejected(self) -> None:
         with pytest.raises(SessionValidationError, match="now must be timezone-aware"):
             _session().is_use_recording_due(ISSUED_AT.replace(tzinfo=None))
+
+    def test_a_now_that_is_not_a_datetime_is_rejected(self) -> None:
+        text: Any = "2026-01-01T12:05:00Z"
+
+        with pytest.raises(SessionValidationError, match="now must be a datetime"):
+            _session().is_use_recording_due(text)
 
 
 class TestSessionRecordUse:
