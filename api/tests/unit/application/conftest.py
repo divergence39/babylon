@@ -19,28 +19,17 @@ from tests.fake_clock import FakeClock
 
 from .fakes import (
     FakeAuthenticationVerifierDeriver,
+    FakeFallbackSaltGenerator,
     FakeSessionTokenService,
     FakeUnitOfWork,
     FakeUsernameIndexer,
-    StubFallbackSaltGenerator,
 )
 
+# What the client of the existing user sends to be found and to authenticate.
 USERNAME_HASH = "MpY6dddb+ipakoYR7mxT69OdERLt+aocCgrztICn9X8="
 AUTHENTICATION_KEY = base64.b64encode(b"K" * 32).decode()
+# A well-formed key that belongs to no user.
 OTHER_AUTHENTICATION_KEY = base64.b64encode(b"O" * 32).decode()
-DEFAULT_SALT = base64.b64encode(b"B" * 32).decode()
-
-
-@pytest.fixture
-def authentication_key() -> str:
-    """The key the users built by ``user_factory`` authenticate with."""
-    return AUTHENTICATION_KEY
-
-
-@pytest.fixture
-def other_authentication_key() -> str:
-    """A well-formed key that belongs to no user built by ``user_factory``."""
-    return OTHER_AUTHENTICATION_KEY
 
 
 @pytest.fixture
@@ -49,8 +38,8 @@ def uow() -> FakeUnitOfWork:
 
 
 @pytest.fixture
-def salt_generator() -> StubFallbackSaltGenerator:
-    return StubFallbackSaltGenerator()
+def salt_generator() -> FakeFallbackSaltGenerator:
+    return FakeFallbackSaltGenerator()
 
 
 @pytest.fixture
@@ -73,46 +62,23 @@ def clock() -> FakeClock:
     return FakeClock()
 
 
-class BuildUser(Protocol):
-    def __call__(
-        self, username_hash: str, salt: str = ..., kdf_mem: int = ...
-    ) -> User: ...
-
-
 @pytest.fixture
-def user_factory(
-    authentication_key: str, username_indexer: FakeUsernameIndexer
-) -> BuildUser:
-    """Build a user stored under the index of the given lookup value."""
-    # A separate deriver, so the one injected in the use case only records the
-    # calls made by the use case itself.
-    verifier = FakeAuthenticationVerifierDeriver().derive_verifier(
-        AuthenticationKey(authentication_key)
-    )
-
-    def _create_user(
-        username_hash: str, salt: str = DEFAULT_SALT, kdf_mem: int = 65536
-    ) -> User:
-        username_index = username_indexer.compute_index(UsernameHash(username_hash))
-        # Only the use case under test may be observed calling the indexer.
-        username_indexer.calls.clear()
-        return User(
-            id=UserId(uuid.uuid7()),
-            version=AggregateVersion(1),
-            username_index=username_index,
-            salt=MasterPasswordSalt(salt),
-            authentication_verifier=verifier,
-            kdf_configuration=KdfConfiguration("argon2id", kdf_mem, 3, 4),
-        )
-
-    return _create_user
-
-
-@pytest.fixture
-async def existing_user(uow: FakeUnitOfWork, user_factory: BuildUser) -> User:
+async def existing_user(uow: FakeUnitOfWork) -> User:
     """Provide a stored user, found under the index of ``USERNAME_HASH``."""
-    user = user_factory(USERNAME_HASH)
+    # Its own doubles: the ones of the use case record only the use case's calls.
+    user = User(
+        id=UserId(uuid.uuid7()),
+        version=AggregateVersion(1),
+        username_index=FakeUsernameIndexer().compute_index(UsernameHash(USERNAME_HASH)),
+        salt=MasterPasswordSalt(base64.b64encode(b"B" * 32).decode()),
+        authentication_verifier=FakeAuthenticationVerifierDeriver().derive_verifier(
+            AuthenticationKey(AUTHENTICATION_KEY)
+        ),
+        # No parameter has its default value, which is what an unknown user is given.
+        kdf_configuration=KdfConfiguration("argon2id", 131_072, 5, 8),
+    )
     await uow.users.add(user)
+    await uow.commit()
     return user
 
 
@@ -155,6 +121,7 @@ def store_session(
             last_used_at=clock.now() - last_used_ago,
         )
         await uow.sessions.add(session)
+        await uow.commit()
         return token, session
 
     return _store

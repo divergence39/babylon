@@ -31,7 +31,7 @@ from babylon.auth.domain.value_objects import (
 )
 
 
-def _rehydrate(user: User) -> User:
+def _copy_user(user: User) -> User:
     """Rebuild a user from its state, as the SQLAlchemy adapter does from a row.
 
     The rebuilt user is detached from the original and treats its version as the
@@ -50,17 +50,15 @@ def _rehydrate(user: User) -> User:
 class FakeUserRepository(IUserRepository):
     def __init__(self) -> None:
         self._users: dict[UUID, User] = {}
+        self._committed: dict[UUID, User] = {}
 
     async def add(self, user: User) -> None:
         if user.id.value in self._users:
             raise UserAlreadyExistsError()
-        for existing_id, existing_user in self._users.items():
-            if (
-                existing_user.username_index == user.username_index
-                and existing_id != user.id.value
-            ):
+        for existing_user in self._users.values():
+            if existing_user.username_index == user.username_index:
                 raise UserAlreadyExistsError()
-        self._users[user.id.value] = _rehydrate(user)
+        self._users[user.id.value] = _copy_user(user)
 
     async def update(self, user: User) -> None:
         for existing_id, existing_user in self._users.items():
@@ -72,18 +70,18 @@ class FakeUserRepository(IUserRepository):
         existing_user = self._users[user.id.value]
         if existing_user.version != user.original_version:
             raise UserConcurrencyError(str(user.id.value))
-        self._users[user.id.value] = _rehydrate(user)
+        self._users[user.id.value] = _copy_user(user)
 
     async def find_by_id(self, id: UserId) -> User | None:
         user = self._users.get(id.value)
-        return None if user is None else _rehydrate(user)
+        return None if user is None else _copy_user(user)
 
     async def find_by_username_index(
         self, username_index: UsernameIndex
     ) -> User | None:
-        for u in self._users.values():
-            if u.username_index == username_index:
-                return _rehydrate(u)
+        for user in self._users.values():
+            if user.username_index == username_index:
+                return _copy_user(user)
         return None
 
     async def find_by_username_index_for_update(
@@ -95,6 +93,12 @@ class FakeUserRepository(IUserRepository):
     async def find_by_id_for_update(self, id: UserId) -> User | None:
         # A fake has no concurrent transactions, hence nothing to reserve.
         return await self.find_by_id(id)
+
+    def commit(self) -> None:
+        self._committed = dict(self._users)
+
+    def rollback(self) -> None:
+        self._users = dict(self._committed)
 
 
 def _copy_session(session: Session) -> Session:
@@ -110,6 +114,7 @@ def _copy_session(session: Session) -> Session:
 class FakeSessionRepository(ISessionRepository):
     def __init__(self) -> None:
         self._sessions: dict[SessionTokenHash, Session] = {}
+        self._committed: dict[SessionTokenHash, Session] = {}
 
     async def add(self, session: Session) -> None:
         self._sessions[session.token_hash] = _copy_session(session)
@@ -145,13 +150,27 @@ class FakeSessionRepository(ISessionRepository):
             if session.user_id != user_id
         }
 
+    def commit(self) -> None:
+        self._committed = dict(self._sessions)
+
+    def rollback(self) -> None:
+        self._sessions = dict(self._committed)
+
 
 class FakeUnitOfWork(IUnitOfWork):
+    """Discards the writes that are not committed, as a database does.
+
+    Unlike the real one, it gives access to the repositories outside its context,
+    so that tests can store data and read the outcome. What they store must be
+    committed too.
+    """
+
     def __init__(self) -> None:
         self._users = FakeUserRepository()
         self._sessions = FakeSessionRepository()
+        self._active = False
+        self.entered = False
         self.committed = False
-        self.rolled_back = False
 
     @property
     def users(self) -> FakeUserRepository:
@@ -162,8 +181,9 @@ class FakeUnitOfWork(IUnitOfWork):
         return self._sessions
 
     async def __aenter__(self) -> FakeUnitOfWork:
+        self._active = True
+        self.entered = True
         self.committed = False
-        self.rolled_back = False
         return self
 
     async def __aexit__(
@@ -172,17 +192,22 @@ class FakeUnitOfWork(IUnitOfWork):
         exc_val: BaseException | None,
         exc_tb: types.TracebackType | None,
     ) -> None:
-        if exc_type is not None or not self.committed:
-            await self.rollback()
+        # Even after a commit: closing the real session discards later writes.
+        await self.rollback()
+        self._active = False
 
     async def commit(self) -> None:
-        self.committed = True
+        self._users.commit()
+        self._sessions.commit()
+        # A commit outside the context is a test storing its data, not the use case.
+        self.committed = self._active
 
     async def rollback(self) -> None:
-        self.rolled_back = True
+        self._users.rollback()
+        self._sessions.rollback()
 
 
-class StubFallbackSaltGenerator(IFallbackSaltGenerator):
+class FakeFallbackSaltGenerator(IFallbackSaltGenerator):
     """Returns a fixed valid salt and records the username hashes it was asked for."""
 
     SALT = MasterPasswordSalt(base64.b64encode(b"S" * 32).decode())

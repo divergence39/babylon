@@ -4,14 +4,17 @@ import pytest
 
 from babylon.auth.application.authenticate_session import AuthenticatedSessionDTO
 from babylon.auth.application.revoke_session import RevokeSession
+from babylon.auth.domain.entities import Session
 from babylon.auth.domain.value_objects import UserId
 
 from .conftest import StoreSession
-from .fakes import FakeSessionTokenService, FakeUnitOfWork
+from .fakes import FakeUnitOfWork
 
 
-def _authenticated(token_hash: str) -> AuthenticatedSessionDTO:
-    return AuthenticatedSessionDTO(user_id=uuid.uuid7(), session_token_hash=token_hash)
+def _authenticated(session: Session) -> AuthenticatedSessionDTO:
+    return AuthenticatedSessionDTO(
+        user_id=session.user_id.value, session_token_hash=session.token_hash.value
+    )
 
 
 @pytest.fixture
@@ -25,7 +28,7 @@ class TestRevokeSession:
     ) -> None:
         _, session = await store_session()
 
-        await use_case(_authenticated(session.token_hash.value))
+        await use_case(_authenticated(session))
 
         assert await uow.sessions.find_by_token_hash(session.token_hash) is None
 
@@ -36,7 +39,7 @@ class TestRevokeSession:
         _, revoked = await store_session(user_id=user_id)
         _, kept = await store_session(user_id=user_id)
 
-        await use_case(_authenticated(revoked.token_hash.value))
+        await use_case(_authenticated(revoked))
 
         assert await uow.sessions.find_by_token_hash(kept.token_hash) is not None
 
@@ -45,14 +48,14 @@ class TestRevokeSession:
     ) -> None:
         _, session = await store_session()
 
-        await use_case(_authenticated(session.token_hash.value))
+        await use_case(_authenticated(session))
 
         assert uow.committed
-        assert not uow.rolled_back
 
     async def test_revoking_a_session_that_is_already_gone_succeeds(
-        self, use_case: RevokeSession, session_token_service: FakeSessionTokenService
+        self, use_case: RevokeSession, store_session: StoreSession
     ) -> None:
-        gone = session_token_service.hash_token(session_token_service.generate_token())
+        _, session = await store_session()
+        await use_case(_authenticated(session))
 
-        await use_case(_authenticated(gone.value))
+        await use_case(_authenticated(session))

@@ -4,12 +4,13 @@ from datetime import timedelta
 import pytest
 
 from babylon.auth.application.authenticate_session import (
-    AuthenticatedSessionDTO,
     AuthenticateSession,
     AuthenticateSessionQueryDTO,
 )
 from babylon.auth.domain.entities import (
+    SESSION_ABSOLUTE_LIFETIME,
     SESSION_IDLE_TIMEOUT,
+    SESSION_USE_RECORDING_INTERVAL,
 )
 from babylon.auth.domain.exceptions import InvalidSessionError
 from tests.fake_clock import FakeClock
@@ -37,7 +38,6 @@ class TestAuthenticateSession:
 
         authenticated = await use_case(AuthenticateSessionQueryDTO(token.value))
 
-        assert isinstance(authenticated, AuthenticatedSessionDTO)
         assert authenticated.user_id == session.user_id.value
         assert authenticated.session_token_hash == session.token_hash.value
 
@@ -55,40 +55,56 @@ class TestAuthenticateSession:
         assert not uow.committed
 
     async def test_a_missing_token_is_rejected(
-        self, use_case: AuthenticateSession
+        self, use_case: AuthenticateSession, uow: FakeUnitOfWork
     ) -> None:
         with pytest.raises(InvalidSessionError):
             await use_case(AuthenticateSessionQueryDTO(None))
 
+        assert not uow.entered
+
     async def test_a_malformed_token_is_rejected_as_an_invalid_session(
-        self, use_case: AuthenticateSession
+        self, use_case: AuthenticateSession, uow: FakeUnitOfWork
     ) -> None:
         # A uniform 401: a validation error would let a caller tell a malformed
         # token from an unknown one (specification section 5.3, Rejection).
         with pytest.raises(InvalidSessionError):
             await use_case(AuthenticateSessionQueryDTO("not-base64"))
 
-    @pytest.mark.parametrize("rejection", ["malformed", "expired"])
-    async def test_a_rejection_leaves_no_token_in_the_exception_chain(
-        self, use_case: AuthenticateSession, store_session: StoreSession, rejection: str
-    ) -> None:
-        token, _ = await store_session(last_used_ago=SESSION_IDLE_TIMEOUT)
-        presented = {"malformed": _REJECTED_VALUE, "expired": token.value}[rejection]
+        assert not uow.entered
 
+    async def test_a_malformed_token_is_absent_from_the_traceback(
+        self, use_case: AuthenticateSession
+    ) -> None:
         with pytest.raises(InvalidSessionError) as raised:
-            await use_case(AuthenticateSessionQueryDTO(presented))
+            await use_case(AuthenticateSessionQueryDTO(_REJECTED_VALUE))
 
         # The traceback is what a log record carries.
         rendered = "".join(traceback.format_exception(raised.value))
-        assert presented not in rendered
+        assert _REJECTED_VALUE not in rendered
+
+    async def test_an_expired_token_is_absent_from_the_traceback(
+        self, use_case: AuthenticateSession, store_session: StoreSession
+    ) -> None:
+        token, _ = await store_session(last_used_ago=SESSION_IDLE_TIMEOUT)
+
+        with pytest.raises(InvalidSessionError) as raised:
+            await use_case(AuthenticateSessionQueryDTO(token.value))
+
+        rendered = "".join(traceback.format_exception(raised.value))
+        assert token.value not in rendered
 
     async def test_a_session_idle_for_the_timeout_is_rejected(
-        self, use_case: AuthenticateSession, store_session: StoreSession
+        self,
+        use_case: AuthenticateSession,
+        uow: FakeUnitOfWork,
+        store_session: StoreSession,
     ) -> None:
         token, _ = await store_session(last_used_ago=SESSION_IDLE_TIMEOUT)
 
         with pytest.raises(InvalidSessionError):
             await use_case(AuthenticateSessionQueryDTO(token.value))
+
+        assert not uow.committed
 
     async def test_an_expired_session_is_not_refreshed(
         self,
@@ -100,6 +116,69 @@ class TestAuthenticateSession:
 
         with pytest.raises(InvalidSessionError):
             await use_case(AuthenticateSessionQueryDTO(token.value))
+
+        stored = await uow.sessions.find_by_token_hash(session.token_hash)
+        assert stored is not None
+        assert stored.last_used_at == session.last_used_at
+        assert not uow.committed
+
+    async def test_a_session_open_for_the_absolute_lifetime_is_rejected(
+        self,
+        use_case: AuthenticateSession,
+        uow: FakeUnitOfWork,
+        store_session: StoreSession,
+    ) -> None:
+        # Just used, so neither the idle timeout nor recording the use rejects it.
+        token, _ = await store_session(issued_ago=SESSION_ABSOLUTE_LIFETIME)
+
+        with pytest.raises(InvalidSessionError):
+            await use_case(AuthenticateSessionQueryDTO(token.value))
+
+        assert not uow.committed
+
+    async def test_a_session_open_for_just_under_the_absolute_lifetime_is_valid(
+        self, use_case: AuthenticateSession, store_session: StoreSession
+    ) -> None:
+        token, session = await store_session(
+            issued_ago=SESSION_ABSOLUTE_LIFETIME - timedelta(seconds=1)
+        )
+
+        authenticated = await use_case(AuthenticateSessionQueryDTO(token.value))
+
+        assert authenticated.user_id == session.user_id.value
+
+
+class TestUseRecording:
+    async def test_a_use_is_recorded_once_the_interval_has_passed(
+        self,
+        use_case: AuthenticateSession,
+        uow: FakeUnitOfWork,
+        clock: FakeClock,
+        store_session: StoreSession,
+    ) -> None:
+        token, session = await store_session(
+            last_used_ago=SESSION_USE_RECORDING_INTERVAL
+        )
+
+        await use_case(AuthenticateSessionQueryDTO(token.value))
+
+        stored = await uow.sessions.find_by_token_hash(session.token_hash)
+        assert stored is not None
+        assert stored.last_used_at == clock.now()
+        assert uow.committed
+
+    async def test_a_use_within_the_interval_writes_nothing(
+        self,
+        use_case: AuthenticateSession,
+        uow: FakeUnitOfWork,
+        store_session: StoreSession,
+    ) -> None:
+        # Otherwise every request would write to the database.
+        token, session = await store_session(
+            last_used_ago=SESSION_USE_RECORDING_INTERVAL - timedelta(seconds=1)
+        )
+
+        await use_case(AuthenticateSessionQueryDTO(token.value))
 
         stored = await uow.sessions.find_by_token_hash(session.token_hash)
         assert stored is not None

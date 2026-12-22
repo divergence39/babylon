@@ -1,3 +1,4 @@
+import base64
 from typing import Any
 
 import pytest
@@ -5,16 +6,23 @@ import pytest
 from babylon.auth.application.register import (
     RegisterUser,
     RegisterUserCommandDTO,
-    RegisterUserResponseDTO,
 )
 from babylon.auth.domain.exceptions import (
     AuthenticationKeyValidationError,
+    KdfConfigurationValidationError,
+    MasterPasswordSaltValidationError,
     UserAlreadyExistsError,
     UsernameHashValidationError,
 )
-from babylon.auth.domain.value_objects import AuthenticationKey, UsernameHash
+from babylon.auth.domain.value_objects import (
+    AggregateVersion,
+    AuthenticationKey,
+    KdfConfiguration,
+    UserId,
+    UsernameHash,
+)
 
-from .conftest import USERNAME_HASH
+from .conftest import AUTHENTICATION_KEY, USERNAME_HASH
 from .fakes import (
     FakeAuthenticationVerifierDeriver,
     FakeUnitOfWork,
@@ -22,10 +30,10 @@ from .fakes import (
 )
 
 
-def _command(authentication_key: str, **overrides: Any) -> RegisterUserCommandDTO:
+def _command(**overrides: Any) -> RegisterUserCommandDTO:
     return RegisterUserCommandDTO(**{
         "username_hash": USERNAME_HASH,
-        "authentication_key": authentication_key,
+        "authentication_key": AUTHENTICATION_KEY,
         "salt": "Y2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2NjY2M=",
         "kdf_memory_kb": 65536,
         "kdf_iterations": 3,
@@ -44,16 +52,14 @@ def use_case(
 
 
 class TestRegisterUser:
-    async def test_registered_user_is_stored_under_the_index_of_the_lookup_value(
+    async def test_a_registered_user_is_stored_under_the_index_of_the_lookup_value(
         self,
         use_case: RegisterUser,
         uow: FakeUnitOfWork,
         username_indexer: FakeUsernameIndexer,
-        authentication_key: str,
     ) -> None:
-        response = await use_case(_command(authentication_key))
+        response = await use_case(_command())
 
-        assert isinstance(response, RegisterUserResponseDTO)
         assert uow.committed
         user = await uow.users.find_by_username_index(
             username_indexer.compute_index(UsernameHash(USERNAME_HASH))
@@ -62,57 +68,86 @@ class TestRegisterUser:
         assert user.id.value == response.user_id
         assert user.username_index.value != USERNAME_HASH
 
-    async def test_stores_the_verifier_of_the_key_and_not_the_key(
+    async def test_the_verifier_of_the_key_is_stored_and_not_the_key(
         self,
         use_case: RegisterUser,
         uow: FakeUnitOfWork,
         verifier_deriver: FakeAuthenticationVerifierDeriver,
         username_indexer: FakeUsernameIndexer,
-        authentication_key: str,
     ) -> None:
-        await use_case(_command(authentication_key))
+        await use_case(_command())
 
         user = await uow.users.find_by_username_index(
             username_indexer.compute_index(UsernameHash(USERNAME_HASH))
         )
         expected = verifier_deriver.derive_verifier(
-            AuthenticationKey(authentication_key)
+            AuthenticationKey(AUTHENTICATION_KEY)
         )
         assert user is not None
         assert user.authentication_verifier == expected
-        assert user.authentication_verifier.value != authentication_key
+        assert user.authentication_verifier.value != AUTHENTICATION_KEY
+
+    async def test_the_salt_and_the_kdf_parameters_of_the_client_are_stored(
+        self, use_case: RegisterUser, uow: FakeUnitOfWork
+    ) -> None:
+        # A replaced value would make the client derive another key at login.
+        salt = base64.b64encode(b"D" * 32).decode()
+
+        response = await use_case(
+            _command(
+                salt=salt,
+                kdf_memory_kb=100_000,
+                kdf_iterations=5,
+                kdf_parallelism=2,
+            )
+        )
+
+        user = await uow.users.find_by_id(UserId(response.user_id))
+        assert user is not None
+        assert user.salt.value == salt
+        assert user.kdf_configuration == KdfConfiguration("argon2id", 100_000, 5, 2)
+
+    async def test_a_registered_user_starts_at_version_1(
+        self, use_case: RegisterUser, uow: FakeUnitOfWork
+    ) -> None:
+        response = await use_case(_command())
+
+        user = await uow.users.find_by_id(UserId(response.user_id))
+        assert user is not None
+        assert user.version == AggregateVersion(1)
 
     @pytest.mark.usefixtures("existing_user")
-    async def test_register_user_username_already_exists(
-        self, use_case: RegisterUser, uow: FakeUnitOfWork, authentication_key: str
+    async def test_a_taken_username_is_rejected(
+        self, use_case: RegisterUser, uow: FakeUnitOfWork
     ) -> None:
         with pytest.raises(UserAlreadyExistsError):
-            await use_case(_command(authentication_key))
+            await use_case(_command())
 
         assert not uow.committed
-        assert uow.rolled_back
 
-    async def test_register_user_invalid_domain_details(
+    @pytest.mark.parametrize(
+        ("invalid_input", "error"),
+        [
+            pytest.param(
+                {"username_hash": "a"}, UsernameHashValidationError, id="username-hash"
+            ),
+            pytest.param(
+                {"authentication_key": "a"}, AuthenticationKeyValidationError, id="key"
+            ),
+            pytest.param({"salt": "a"}, MasterPasswordSaltValidationError, id="salt"),
+            pytest.param(
+                {"kdf_memory_kb": 1}, KdfConfigurationValidationError, id="kdf"
+            ),
+        ],
+    )
+    async def test_invalid_input_is_rejected_before_any_persistence(
         self,
         use_case: RegisterUser,
         uow: FakeUnitOfWork,
-        username_indexer: FakeUsernameIndexer,
-        authentication_key: str,
+        invalid_input: dict[str, Any],
+        error: type[Exception],
     ) -> None:
-        command = _command(authentication_key, username_hash="a")
+        with pytest.raises(error):
+            await use_case(_command(**invalid_input))
 
-        with pytest.raises(UsernameHashValidationError):
-            await use_case(command)
-
-        assert username_indexer.calls == []
-        assert not uow.committed
-        assert not uow.rolled_back
-
-    async def test_a_malformed_key_is_rejected_before_any_persistence(
-        self, use_case: RegisterUser, uow: FakeUnitOfWork
-    ) -> None:
-        with pytest.raises(AuthenticationKeyValidationError):
-            await use_case(_command("not-a-key"))
-
-        assert not uow.committed
-        assert not uow.rolled_back
+        assert not uow.entered
