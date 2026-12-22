@@ -30,7 +30,6 @@ USERNAME_HASH = "MpY6dddb+ipakoYR7mxT69OdERLt+aocCgrztICn9X8="
 AUTHENTICATION_KEY = base64.b64encode(b"K" * 32).decode()
 # A well-formed key that belongs to no user.
 OTHER_AUTHENTICATION_KEY = base64.b64encode(b"O" * 32).decode()
-DEFAULT_SALT = base64.b64encode(b"B" * 32).decode()
 
 
 @pytest.fixture
@@ -63,43 +62,21 @@ def clock() -> FakeClock:
     return FakeClock()
 
 
-class BuildUser(Protocol):
-    def __call__(
-        self, username_hash: str, salt: str = ..., kdf_mem: int = ...
-    ) -> User: ...
-
-
 @pytest.fixture
-def user_factory(username_indexer: FakeUsernameIndexer) -> BuildUser:
-    """Build a user stored under the index of the given lookup value."""
-    # A separate deriver, so the one injected in the use case only records the
-    # calls made by the use case itself.
-    verifier = FakeAuthenticationVerifierDeriver().derive_verifier(
-        AuthenticationKey(AUTHENTICATION_KEY)
-    )
-
-    def _create_user(
-        username_hash: str, salt: str = DEFAULT_SALT, kdf_mem: int = 65536
-    ) -> User:
-        username_index = username_indexer.compute_index(UsernameHash(username_hash))
-        # Only the use case under test may be observed calling the indexer.
-        username_indexer.calls.clear()
-        return User(
-            id=UserId(uuid.uuid7()),
-            version=AggregateVersion(1),
-            username_index=username_index,
-            salt=MasterPasswordSalt(salt),
-            authentication_verifier=verifier,
-            kdf_configuration=KdfConfiguration("argon2id", kdf_mem, 3, 4),
-        )
-
-    return _create_user
-
-
-@pytest.fixture
-async def existing_user(uow: FakeUnitOfWork, user_factory: BuildUser) -> User:
+async def existing_user(uow: FakeUnitOfWork) -> User:
     """Provide a stored user, found under the index of ``USERNAME_HASH``."""
-    user = user_factory(USERNAME_HASH)
+    # Its own doubles: the ones of the use case record only the use case's calls.
+    user = User(
+        id=UserId(uuid.uuid7()),
+        version=AggregateVersion(1),
+        username_index=FakeUsernameIndexer().compute_index(UsernameHash(USERNAME_HASH)),
+        salt=MasterPasswordSalt(base64.b64encode(b"B" * 32).decode()),
+        authentication_verifier=FakeAuthenticationVerifierDeriver().derive_verifier(
+            AuthenticationKey(AUTHENTICATION_KEY)
+        ),
+        # None is the default an unknown user is given: the two must be told apart.
+        kdf_configuration=KdfConfiguration("argon2id", 131_072, 5, 8),
+    )
     await uow.users.add(user)
     await uow.commit()
     return user

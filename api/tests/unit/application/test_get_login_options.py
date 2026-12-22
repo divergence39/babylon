@@ -1,6 +1,3 @@
-import base64
-import uuid
-
 import pytest
 
 from babylon.auth.application.get_login_options import (
@@ -11,18 +8,11 @@ from babylon.auth.domain.entities import User
 from babylon.auth.domain.exceptions import UsernameHashValidationError
 from babylon.auth.domain.value_objects import (
     DEFAULT_KDF_CONFIGURATION,
-    AggregateVersion,
-    AuthenticationKey,
-    KdfConfiguration,
-    MasterPasswordSalt,
-    UserId,
     UsernameHash,
-    UsernameIndex,
 )
 
-from .conftest import AUTHENTICATION_KEY, USERNAME_HASH, BuildUser
+from .conftest import USERNAME_HASH
 from .fakes import (
-    FakeAuthenticationVerifierDeriver,
     FakeFallbackSaltGenerator,
     FakeUnitOfWork,
     FakeUsernameIndexer,
@@ -45,22 +35,17 @@ class TestGetLoginOptions:
         uow: FakeUnitOfWork,
         salt_generator: FakeFallbackSaltGenerator,
         username_indexer: FakeUsernameIndexer,
-        user_factory: BuildUser,
+        existing_user: User,
     ) -> None:
-        valid_base64_salt = "UkVBTF9TQUxUX1ZBTFVFXzEyM19SRUFMX1NBTFRfMTI="
-        existing_user = user_factory(
-            USERNAME_HASH, salt=valid_base64_salt, kdf_mem=100000
-        )
-        await uow.users.add(existing_user)
-        await uow.commit()
-
         dto = GetLoginOptionsQueryDTO(username_hash=USERNAME_HASH)
 
         response = await use_case(dto)
-        assert response.salt == valid_base64_salt
-        assert response.kdf_memory_kb == 100000
-        assert response.kdf_iterations == 3
-        assert response.kdf_parallelism == 4
+
+        kdf = existing_user.kdf_configuration
+        assert response.salt == existing_user.salt.value
+        assert response.kdf_memory_kb == kdf.memory_kb
+        assert response.kdf_iterations == kdf.iterations
+        assert response.kdf_parallelism == kdf.parallelism
         assert salt_generator.calls == []
         assert username_indexer.calls == [UsernameHash(USERNAME_HASH)]
         assert not uow.committed
@@ -82,28 +67,16 @@ class TestGetLoginOptions:
         assert response.kdf_parallelism == DEFAULT_KDF_CONFIGURATION.parallelism
         assert not uow.committed
 
-    async def test_user_stored_under_the_raw_lookup_value_is_not_found(
+    async def test_a_stored_index_sent_as_the_lookup_value_finds_nobody(
         self,
         use_case: GetLoginOptions,
-        uow: FakeUnitOfWork,
         salt_generator: FakeFallbackSaltGenerator,
-        verifier_deriver: FakeAuthenticationVerifierDeriver,
+        existing_user: User,
     ) -> None:
         """The lookup must query the index, never the value sent by the client."""
-        user_keyed_by_lookup_value = User(
-            id=UserId(uuid.uuid7()),
-            version=AggregateVersion(1),
-            username_index=UsernameIndex(USERNAME_HASH),
-            salt=MasterPasswordSalt(base64.b64encode(b"B" * 32).decode()),
-            authentication_verifier=verifier_deriver.derive_verifier(
-                AuthenticationKey(AUTHENTICATION_KEY)
-            ),
-            kdf_configuration=KdfConfiguration("argon2id", 100000, 3, 4),
+        response = await use_case(
+            GetLoginOptionsQueryDTO(username_hash=existing_user.username_index.value)
         )
-        await uow.users.add(user_keyed_by_lookup_value)
-        await uow.commit()
-
-        response = await use_case(GetLoginOptionsQueryDTO(username_hash=USERNAME_HASH))
 
         assert response.salt == salt_generator.SALT.value
 
