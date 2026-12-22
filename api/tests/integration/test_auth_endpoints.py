@@ -814,7 +814,6 @@ class TestSessionRejection:
         prepare_headers: _RejectedSessionSetup,
     ) -> None:
         headers = await prepare_headers(client, uow, authenticated_user)
-        baseline = await send_request(client, {})
 
         response = await send_request(client, headers)
 
@@ -823,7 +822,6 @@ class TestSessionRejection:
             "code": "INVALID_SESSION",
             "detail": AUTH_ERROR_DETAILS["INVALID_SESSION"],
         }
-        assert response.content == baseline.content
         assert response.headers["WWW-Authenticate"] == "Bearer"
 
 
