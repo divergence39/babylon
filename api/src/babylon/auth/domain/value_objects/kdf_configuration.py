@@ -36,16 +36,31 @@ class KdfConfiguration:
                 reason=f"Only '{_SUPPORTED_ALGO}' is supported.",
             )
 
+        if isinstance(self.memory_kb, bool) or not isinstance(self.memory_kb, int):
+            raise KdfConfigurationValidationError(
+                reason="KDF memory must be an integer.",
+            )
+
         if not (MIN_MEMORY_KB <= self.memory_kb <= MAX_MEMORY_KB):
             raise KdfConfigurationValidationError(
                 reason=f"KDF memory must be between "
                 f"{MIN_MEMORY_KB} and {MAX_MEMORY_KB} KiB.",
             )
 
+        if isinstance(self.iterations, bool) or not isinstance(self.iterations, int):
+            raise KdfConfigurationValidationError(
+                reason="KDF iterations must be an integer.",
+            )
+
         if not (MIN_ITERATIONS <= self.iterations <= MAX_ITERATIONS):
             raise KdfConfigurationValidationError(
                 reason=f"KDF iterations must be between "
                 f"{MIN_ITERATIONS} and {MAX_ITERATIONS}.",
+            )
+
+        if isinstance(self.parallelism, bool) or not isinstance(self.parallelism, int):
+            raise KdfConfigurationValidationError(
+                reason="KDF parallelism must be an integer.",
             )
 
         if not (MIN_PARALLELISM <= self.parallelism <= MAX_PARALLELISM):

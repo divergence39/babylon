@@ -1,4 +1,5 @@
 from dataclasses import FrozenInstanceError
+from typing import cast
 
 import pytest
 
@@ -69,6 +70,54 @@ class TestKdfConfiguration:
     ) -> None:
         with pytest.raises(KdfConfigurationValidationError):
             KdfConfiguration(algorithm, memory_kb, iterations, parallelism)
+
+    @pytest.mark.parametrize(
+        ("memory_kb", "iterations", "parallelism", "expected_reason"),
+        [
+            (True, 3, 4, "KDF memory must be an integer"),
+            (65_536.5, 3, 4, "KDF memory must be an integer"),
+            (65_536.0, 3, 4, "KDF memory must be an integer"),
+            ("65536", 3, 4, "KDF memory must be an integer"),
+            (65_536, True, 4, "KDF iterations must be an integer"),
+            (65_536, 3.5, 4, "KDF iterations must be an integer"),
+            (65_536, 3.0, 4, "KDF iterations must be an integer"),
+            (65_536, "3", 4, "KDF iterations must be an integer"),
+            (65_536, 3, True, "KDF parallelism must be an integer"),
+            (65_536, 3, 4.5, "KDF parallelism must be an integer"),
+            (65_536, 3, 4.0, "KDF parallelism must be an integer"),
+            (65_536, 3, "4", "KDF parallelism must be an integer"),
+        ],
+        ids=[
+            "memory-bool",
+            "memory-fractional-float",
+            "memory-whole-float",
+            "memory-str",
+            "iterations-bool",
+            "iterations-fractional-float",
+            "iterations-whole-float",
+            "iterations-str",
+            "parallelism-bool",
+            "parallelism-fractional-float",
+            "parallelism-whole-float",
+            "parallelism-str",
+        ],
+    )
+    def test_cannot_create_non_integer_configuration(
+        self,
+        memory_kb: object,
+        iterations: object,
+        parallelism: object,
+        expected_reason: str,
+    ) -> None:
+        # Bounds checks only compare: without a type check, bool and float values
+        # that fall within the bounds would be accepted.
+        with pytest.raises(KdfConfigurationValidationError, match=expected_reason):
+            KdfConfiguration(
+                "argon2id",
+                cast(int, memory_kb),
+                cast(int, iterations),
+                cast(int, parallelism),
+            )
 
     def test_configurations_must_be_immutable(self) -> None:
         # Validation only runs at construction: mutating a field would bypass it.
