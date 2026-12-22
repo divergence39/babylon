@@ -20,6 +20,11 @@ SECRETS = {
     "username_pepper": USERNAME_PEPPER,
 }
 TOO_SHORT_VALUE = "short-secret-key"
+REPRESENTATIONS = [
+    pytest.param(repr, id="repr"),
+    pytest.param(str, id="str"),
+    pytest.param(Settings.model_dump_json, id="model_dump_json"),
+]
 
 
 @pytest.fixture(autouse=True)
@@ -34,12 +39,8 @@ class TestDatabaseUrl:
 
         assert str(settings.database_url.get_secret_value()) == DATABASE_URL
 
-    @pytest.mark.parametrize(
-        "represent",
-        [repr, str, Settings.model_dump_json],
-        ids=["repr", "str", "model_dump_json"],
-    )
-    def test_database_password_is_not_exposed_by_a_representation(
+    @pytest.mark.parametrize("represent", REPRESENTATIONS)
+    def test_the_database_password_is_not_exposed_by_a_representation(
         self, represent: Callable[[Settings], str]
     ) -> None:
         settings = Settings(_env_file=None)
@@ -132,10 +133,13 @@ class TestServerSecrets:
 
         assert getattr(settings, secret).get_secret_value() == "s" * 32
 
-    def test_a_secret_is_not_exposed_by_a_representation(self, secret: str) -> None:
+    @pytest.mark.parametrize("represent", REPRESENTATIONS)
+    def test_a_secret_is_not_exposed_by_a_representation(
+        self, secret: str, represent: Callable[[Settings], str]
+    ) -> None:
         settings = Settings(_env_file=None)
 
-        assert SECRETS[secret] not in repr(settings)
+        assert SECRETS[secret] not in represent(settings)
 
 
 class TestSecretIndependence:
