@@ -5,7 +5,6 @@ from __future__ import annotations
 import types
 from collections.abc import Callable
 
-from sqlalchemy.exc import OperationalError, TimeoutError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from babylon.auth.domain.ports import IUnitOfWork
@@ -13,7 +12,9 @@ from babylon.auth.infrastructure.database.repositories import (
     SqlAlchemySessionRepository,
     SqlAlchemyUserRepository,
 )
-from babylon.shared.infrastructure.database.exceptions import DatabaseUnavailableError
+from babylon.shared.infrastructure.database.availability import (
+    reporting_unavailability,
+)
 
 
 class UnitOfWorkSessionNotInitializedError(RuntimeError):
@@ -78,18 +79,14 @@ class SqlAlchemyUnitOfWork(IUnitOfWork):
 
     async def commit(self) -> None:
         """Commit the active transaction."""
-        try:
+        with reporting_unavailability():
             await self._get_session().commit()
             self._committed = True
-        except (OperationalError, TimeoutError) as exc:
-            raise DatabaseUnavailableError() from exc
 
     async def rollback(self) -> None:
         """Rollback the active transaction."""
-        try:
+        with reporting_unavailability():
             await self._get_session().rollback()
-        except (OperationalError, TimeoutError) as exc:
-            raise DatabaseUnavailableError() from exc
 
     def _get_session(self) -> AsyncSession:
         if self._session is None:

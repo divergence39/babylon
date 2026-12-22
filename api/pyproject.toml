@@ -110,6 +110,10 @@ module = ["pytest"]
 ignore_missing_imports = true
 
 [[tool.mypy.overrides]]
+module = ["asyncpg"]
+ignore_missing_imports = true
+
+[[tool.mypy.overrides]]
 module = "testcontainers.*"
 ignore_missing_imports = true
 
