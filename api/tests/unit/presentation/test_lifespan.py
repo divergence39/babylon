@@ -1,6 +1,6 @@
 import pytest
 from fastapi import FastAPI
-from sqlalchemy.ext.asyncio import AsyncEngine, async_sessionmaker
+from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 from starlette.datastructures import State
 
 from babylon.main import app
@@ -8,7 +8,7 @@ from babylon.shared.presentation.lifespan import lifespan
 from tests.settings_environment import FALLBACK_SALT_KEY, set_settings_environment
 
 
-async def test_the_application_starts_with_its_settings_and_session_factory(
+async def test_the_application_starts_with_its_settings_and_opens_sessions(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """The endpoint tests replace the dependencies that read them."""
@@ -18,10 +18,10 @@ async def test_the_application_starts_with_its_settings_and_session_factory(
 
     async with app.router.lifespan_context(app):
         settings = app.state.settings
-        session_factory = app.state.session_factory
+        session = app.state.session_factory()
 
     assert settings.fallback_salt_key.get_secret_value() == FALLBACK_SALT_KEY
-    assert isinstance(session_factory, async_sessionmaker)
+    assert isinstance(session, AsyncSession)
 
 
 async def test_the_lifespan_disposes_the_engine_when_an_exception_escapes_the_context(
