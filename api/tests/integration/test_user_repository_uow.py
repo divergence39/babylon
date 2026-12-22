@@ -422,6 +422,38 @@ async def test_find_by_username_index_reports_invalid_stored_row_as_corrupted(
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("parameter", "json_value"),
+    [
+        ("iterations", "3.5"),
+        ("parallelism", "true"),
+        ("memory_kb", '"x"'),
+    ],
+    ids=["fractional-float", "boolean", "non-numeric-string"],
+)
+async def test_find_by_id_reports_wrongly_typed_stored_kdf_parameter_as_corrupted(
+    uow: SqlAlchemyUnitOfWork,
+    user_factory: type[UserFactory],
+    overwrite_stored_kdf_parameter: Callable[[UserId, str, str], Awaitable[None]],
+    parameter: str,
+    json_value: str,
+) -> None:
+    """Asserts a stored KDF parameter of the wrong type is not coerced."""
+    user = user_factory.build()
+    async with uow:
+        await uow.users.add(user)
+        await uow.commit()
+    await overwrite_stored_kdf_parameter(user.id, parameter, json_value)
+
+    with pytest.raises(CorruptedRecordError) as error_info:
+        async with uow:
+            await uow.users.find_by_id(user.id)
+
+    assert isinstance(error_info.value.__cause__, DomainValidationError)
+    assert str(user.id.value) in str(error_info.value)
+
+
+@pytest.mark.asyncio
 async def test_concurrent_updates_raise_conflict(
     session_factory: async_sessionmaker[AsyncSession],
     user_factory: type[UserFactory],
