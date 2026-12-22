@@ -8,11 +8,12 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from babylon.auth.infrastructure.database.models import UserModel
-from tests.integration.factories import EXISTING_USER_LOOKUP_VALUE, derive_test_verifier
+from tests.integration.factories import NEW_SALT, derive_test_verifier
 from tests.integration.persistence import read_stored_verifier
 
 from .api_requests import (
     NON_CANONICAL_AUTHENTICATION_KEY,
+    OTHER_AUTHENTICATION_KEY,
     OVERSIZED_AUTHENTICATION_KEY,
     OVERSIZED_SALT,
     VALID_SALT,
@@ -64,17 +65,25 @@ class TestRegisterUser:
 
         assert response.status_code == HTTPStatus.CREATED
 
-    async def test_a_second_registration_with_the_same_lookup_value_conflicts(
+    async def test_a_taken_username_cannot_be_registered_again_with_other_credentials(
         self, client: AsyncClient
     ) -> None:
-        payload = valid_register_payload(username_hash=EXISTING_USER_LOOKUP_VALUE)
+        """Otherwise anyone could take over an account by registering its username."""
+        first_payload = valid_register_payload()
+        second_payload = valid_register_payload(
+            authentication_key=OTHER_AUTHENTICATION_KEY, salt=NEW_SALT
+        )
 
-        first = await client.post("/users", json=payload)
-        second = await client.post("/users", json=payload)
+        first = await client.post("/users", json=first_payload)
+        second = await client.post("/users", json=second_payload)
 
         assert first.status_code == HTTPStatus.CREATED
         assert second.status_code == HTTPStatus.CONFLICT
         assert second.json()["code"] == "USER_ALREADY_EXISTS"
+        owner_login = await post_login(
+            client, first_payload["username_hash"], first_payload["authentication_key"]
+        )
+        assert owner_login.status_code == HTTPStatus.OK
 
     async def test_the_stored_value_is_the_peppered_verifier_and_not_the_key(
         self,
