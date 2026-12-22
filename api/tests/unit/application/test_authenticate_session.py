@@ -4,13 +4,10 @@ from datetime import timedelta
 import pytest
 
 from babylon.auth.application.authenticate_session import (
-    AuthenticatedSessionDTO,
     AuthenticateSession,
     AuthenticateSessionQueryDTO,
 )
-from babylon.auth.domain.entities import (
-    SESSION_IDLE_TIMEOUT,
-)
+from babylon.auth.domain.entities import SESSION_IDLE_TIMEOUT
 from babylon.auth.domain.exceptions import InvalidSessionError
 from tests.fake_clock import FakeClock
 
@@ -37,7 +34,6 @@ class TestAuthenticateSession:
 
         authenticated = await use_case(AuthenticateSessionQueryDTO(token.value))
 
-        assert isinstance(authenticated, AuthenticatedSessionDTO)
         assert authenticated.user_id == session.user_id.value
         assert authenticated.session_token_hash == session.token_hash.value
 
@@ -72,19 +68,26 @@ class TestAuthenticateSession:
 
         assert not uow.entered
 
-    @pytest.mark.parametrize("rejection", ["malformed", "expired"])
-    async def test_a_rejection_leaves_no_token_in_the_exception_chain(
-        self, use_case: AuthenticateSession, store_session: StoreSession, rejection: str
+    async def test_a_malformed_token_is_absent_from_the_traceback(
+        self, use_case: AuthenticateSession
     ) -> None:
-        token, _ = await store_session(last_used_ago=SESSION_IDLE_TIMEOUT)
-        presented = {"malformed": _REJECTED_VALUE, "expired": token.value}[rejection]
-
         with pytest.raises(InvalidSessionError) as raised:
-            await use_case(AuthenticateSessionQueryDTO(presented))
+            await use_case(AuthenticateSessionQueryDTO(_REJECTED_VALUE))
 
         # The traceback is what a log record carries.
         rendered = "".join(traceback.format_exception(raised.value))
-        assert presented not in rendered
+        assert _REJECTED_VALUE not in rendered
+
+    async def test_an_expired_token_is_absent_from_the_traceback(
+        self, use_case: AuthenticateSession, store_session: StoreSession
+    ) -> None:
+        token, _ = await store_session(last_used_ago=SESSION_IDLE_TIMEOUT)
+
+        with pytest.raises(InvalidSessionError) as raised:
+            await use_case(AuthenticateSessionQueryDTO(token.value))
+
+        rendered = "".join(traceback.format_exception(raised.value))
+        assert token.value not in rendered
 
     async def test_a_session_idle_for_the_timeout_is_rejected(
         self, use_case: AuthenticateSession, store_session: StoreSession

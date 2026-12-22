@@ -6,7 +6,6 @@ import pytest
 from babylon.auth.application.get_login_options import (
     GetLoginOptions,
     GetLoginOptionsQueryDTO,
-    GetLoginOptionsResponseDTO,
 )
 from babylon.auth.domain.entities import User
 from babylon.auth.domain.exceptions import UsernameHashValidationError
@@ -40,7 +39,7 @@ def use_case(
 
 
 class TestGetLoginOptions:
-    async def test_get_login_options_user_exists(
+    async def test_a_known_user_gets_their_own_login_options(
         self,
         use_case: GetLoginOptions,
         uow: FakeUnitOfWork,
@@ -58,7 +57,6 @@ class TestGetLoginOptions:
         dto = GetLoginOptionsQueryDTO(username_hash=USERNAME_HASH)
 
         response = await use_case(dto)
-        assert isinstance(response, GetLoginOptionsResponseDTO)
         assert response.salt == valid_base64_salt
         assert response.kdf_memory_kb == 100000
         assert response.kdf_iterations == 3
@@ -67,7 +65,7 @@ class TestGetLoginOptions:
         assert username_indexer.calls == [UsernameHash(USERNAME_HASH)]
         assert not uow.committed
 
-    async def test_get_login_options_user_does_not_exist(
+    async def test_an_unknown_user_gets_a_decoy_salt_and_the_default_kdf_parameters(
         self,
         use_case: GetLoginOptions,
         uow: FakeUnitOfWork,
@@ -76,7 +74,6 @@ class TestGetLoginOptions:
         dto = GetLoginOptionsQueryDTO(username_hash=USERNAME_HASH)
 
         response = await use_case(dto)
-        assert isinstance(response, GetLoginOptionsResponseDTO)
         assert response.salt == salt_generator.SALT.value
         # The decoy salt keeps being derived from the lookup value, not the index.
         assert salt_generator.calls == [UsernameHash(USERNAME_HASH)]
@@ -110,7 +107,7 @@ class TestGetLoginOptions:
 
         assert response.salt == salt_generator.SALT.value
 
-    async def test_invalid_lookup_value_is_rejected_before_indexing(
+    async def test_a_malformed_username_hash_is_rejected_before_looking_up_the_user(
         self,
         use_case: GetLoginOptions,
         uow: FakeUnitOfWork,

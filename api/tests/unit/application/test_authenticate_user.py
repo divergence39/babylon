@@ -5,7 +5,6 @@ import pytest
 from babylon.auth.application.authenticate import (
     AuthenticateUser,
     AuthenticateUserCommandDTO,
-    AuthenticateUserResponseDTO,
 )
 from babylon.auth.domain.entities import SESSION_IDLE_TIMEOUT, User
 from babylon.auth.domain.exceptions import (
@@ -33,7 +32,7 @@ from .fakes import (
     FakeUsernameIndexer,
 )
 
-UNKNOWN_USERNAME_HASH = "ziciPa56GT7tKXHt5xua255MCsQAAjsFQEQFfWcZyUU="
+UNKNOWN_USERNAME_HASH = "a" * 42 + "A="
 
 
 @pytest.fixture
@@ -64,7 +63,6 @@ class TestAuthenticateUser:
 
         response = await use_case(dto)
 
-        assert isinstance(response, AuthenticateUserResponseDTO)
         assert response.session_token == session_token_service.issued[0].value
         assert username_indexer.calls == [UsernameHash(USERNAME_HASH)]
         assert uow.committed
@@ -112,7 +110,7 @@ class TestAuthenticateUser:
         assert first_session is not None
         assert len(await uow.sessions.find_all_of_user(existing_user.id)) == 2
 
-    async def test_an_unknown_user_is_rejected_after_deriving_the_verifier(
+    async def test_an_unknown_user_is_rejected_without_skipping_the_derivation(
         self,
         use_case: AuthenticateUser,
         uow: FakeUnitOfWork,

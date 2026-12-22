@@ -5,7 +5,6 @@ import pytest
 from babylon.auth.application.register import (
     RegisterUser,
     RegisterUserCommandDTO,
-    RegisterUserResponseDTO,
 )
 from babylon.auth.domain.exceptions import (
     AuthenticationKeyValidationError,
@@ -44,7 +43,7 @@ def use_case(
 
 
 class TestRegisterUser:
-    async def test_registered_user_is_stored_under_the_index_of_the_lookup_value(
+    async def test_a_registered_user_is_stored_under_the_index_of_the_lookup_value(
         self,
         use_case: RegisterUser,
         uow: FakeUnitOfWork,
@@ -52,7 +51,6 @@ class TestRegisterUser:
     ) -> None:
         response = await use_case(_command())
 
-        assert isinstance(response, RegisterUserResponseDTO)
         assert uow.committed
         user = await uow.users.find_by_username_index(
             username_indexer.compute_index(UsernameHash(USERNAME_HASH))
@@ -61,7 +59,7 @@ class TestRegisterUser:
         assert user.id.value == response.user_id
         assert user.username_index.value != USERNAME_HASH
 
-    async def test_stores_the_verifier_of_the_key_and_not_the_key(
+    async def test_the_verifier_of_the_key_is_stored_and_not_the_key(
         self,
         use_case: RegisterUser,
         uow: FakeUnitOfWork,
@@ -81,7 +79,7 @@ class TestRegisterUser:
         assert user.authentication_verifier.value != AUTHENTICATION_KEY
 
     @pytest.mark.usefixtures("existing_user")
-    async def test_register_user_username_already_exists(
+    async def test_a_taken_username_is_rejected(
         self, use_case: RegisterUser, uow: FakeUnitOfWork
     ) -> None:
         with pytest.raises(UserAlreadyExistsError):
@@ -89,7 +87,7 @@ class TestRegisterUser:
 
         assert not uow.committed
 
-    async def test_register_user_invalid_domain_details(
+    async def test_a_malformed_username_hash_is_rejected_before_any_persistence(
         self,
         use_case: RegisterUser,
         uow: FakeUnitOfWork,

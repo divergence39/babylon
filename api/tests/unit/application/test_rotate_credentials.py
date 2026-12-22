@@ -143,7 +143,7 @@ class TestRotateCredentials:
         existing_user: User,
         key_field: str,
     ) -> None:
-        # A validation error raised after the lookup would reveal who exists.
+        # The work done must not depend on what the store holds.
         command = _command(**{
             key_field: "$argon2id$v=19$m=65536,t=3,p=4$c29tZXNhbHQ$YQ"
         })
