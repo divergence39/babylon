@@ -102,7 +102,7 @@ class TestServerSecrets:
 
         assert [error["loc"] for error in error_info.value.errors()] == [(secret,)]
 
-    def test_a_too_short_secret_is_rejected_without_echoing_it(
+    def test_a_rejected_secret_is_not_echoed(
         self, monkeypatch: pytest.MonkeyPatch, secret: str
     ) -> None:
         monkeypatch.setenv(secret.upper(), TOO_SHORT_VALUE)
@@ -110,8 +110,27 @@ class TestServerSecrets:
         with pytest.raises(ValidationError) as error_info:
             Settings(_env_file=None)
 
-        assert [error["loc"] for error in error_info.value.errors()] == [(secret,)]
         assert TOO_SHORT_VALUE not in str(error_info.value)
+
+    @pytest.mark.parametrize("length", [0, 31])
+    def test_a_secret_shorter_than_32_characters_is_rejected(
+        self, monkeypatch: pytest.MonkeyPatch, secret: str, length: int
+    ) -> None:
+        monkeypatch.setenv(secret.upper(), "s" * length)
+
+        with pytest.raises(ValidationError) as error_info:
+            Settings(_env_file=None)
+
+        assert [error["loc"] for error in error_info.value.errors()] == [(secret,)]
+
+    def test_a_secret_of_32_characters_is_accepted(
+        self, monkeypatch: pytest.MonkeyPatch, secret: str
+    ) -> None:
+        monkeypatch.setenv(secret.upper(), "s" * 32)
+
+        settings = Settings(_env_file=None)
+
+        assert getattr(settings, secret).get_secret_value() == "s" * 32
 
     def test_a_secret_is_not_exposed_by_a_representation(self, secret: str) -> None:
         settings = Settings(_env_file=None)
