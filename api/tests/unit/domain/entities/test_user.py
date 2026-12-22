@@ -189,6 +189,24 @@ class TestUserCredentialRotation:
                 new_kdf_configuration=OTHER_KDF_CONFIGURATION,
             )
 
+    def test_a_rotation_with_a_wrong_current_verifier_leaves_the_user_unchanged(
+        self,
+    ) -> None:
+        user = _user()
+
+        with pytest.raises(InvalidCredentialsError):
+            user.rotate_credentials(
+                current_authentication_verifier=WRONG_VERIFIER,
+                new_salt=OTHER_SALT,
+                new_authentication_verifier=OTHER_VERIFIER,
+                new_kdf_configuration=OTHER_KDF_CONFIGURATION,
+            )
+
+        assert user.salt == SALT
+        assert user.authentication_verifier == VERIFIER
+        assert user.kdf_configuration == KDF_CONFIGURATION
+        assert user.version == VERSION
+
     @pytest.mark.parametrize(
         ("argument", "reason"),
         [
