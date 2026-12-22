@@ -117,13 +117,7 @@ ignore_missing_imports = true
 module = "testcontainers.*"
 ignore_missing_imports = true
 
+# The immutability tests assign to a frozen field, which mypy reports as misc.
 [[tool.mypy.overrides]]
-module = [
-    "tests.*",
-    "api.tests.*"
-]
-disallow_untyped_defs = false
-check_untyped_defs = true
-warn_unused_ignores = true
+module = "tests.unit.domain.value_objects.*"
 disable_error_code = ["misc"]
-disallow_untyped_decorators = false
