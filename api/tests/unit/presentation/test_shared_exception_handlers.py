@@ -103,7 +103,10 @@ class TestSharedExceptionHandlers:
         assert response.status_code == HTTPStatus.SERVICE_UNAVAILABLE
         assert response.json() == {
             "code": "DATABASE_UNAVAILABLE",
-            "detail": "The service is temporarily unavailable. Please retry later.",
+            "detail": (
+                "The service is temporarily unavailable. "
+                "A requested change may have been applied."
+            ),
         }
         assert _DATABASE_DRIVER_DIAGNOSTIC not in response.text
 

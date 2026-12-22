@@ -84,7 +84,11 @@ def register_exception_handlers(app: FastAPI, error_details: Mapping[str, str]) 
         return error_response(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
             code="DATABASE_UNAVAILABLE",
-            detail="The service is temporarily unavailable. Please retry later.",
+            # A write may have been applied: DatabaseUnavailableError explains why.
+            detail=(
+                "The service is temporarily unavailable. "
+                "A requested change may have been applied."
+            ),
         )
 
     @app.exception_handler(Exception)
