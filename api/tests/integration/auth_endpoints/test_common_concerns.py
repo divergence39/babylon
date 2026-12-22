@@ -28,7 +28,6 @@ from tests.integration.factories import (
 from tests.integration.persistence import store_session_with_token
 
 from .api_requests import (
-    NEW_USERNAME_HASH,
     NON_CANONICAL_AUTHENTICATION_KEY,
     OTHER_AUTHENTICATION_KEY,
     UNKNOWN_USERNAME_HASH,
@@ -339,52 +338,70 @@ class TestAuthenticationKeyConfidentiality:
         assert NON_CANONICAL_AUTHENTICATION_KEY not in response.text
         assert NON_CANONICAL_AUTHENTICATION_KEY not in caplog.text
 
-    async def test_a_well_formed_key_is_neither_logged_nor_echoed(
+    async def test_the_key_of_a_registration_is_neither_logged_nor_echoed(
         self, client: AsyncClient, caplog: pytest.LogCaptureFixture
     ) -> None:
         with caplog.at_level(logging.DEBUG):
-            registration = await client.post("/users", json=valid_register_payload())
+            accepted = await client.post("/users", json=valid_register_payload())
             conflict = await client.post("/users", json=valid_register_payload())
+
+        assert accepted.status_code == HTTPStatus.CREATED
+        assert conflict.status_code == HTTPStatus.CONFLICT
+        assert DEFAULT_AUTHENTICATION_KEY not in caplog.text
+        assert DEFAULT_AUTHENTICATION_KEY not in accepted.text
+        assert DEFAULT_AUTHENTICATION_KEY not in conflict.text
+
+    async def test_the_key_of_a_login_is_neither_logged_nor_echoed(
+        self,
+        client: AsyncClient,
+        create_registered_user: CreateRegisteredUser,
+        caplog: pytest.LogCaptureFixture,
+    ) -> None:
+        await create_registered_user()
+
+        with caplog.at_level(logging.DEBUG):
+            accepted = await post_login(
+                client, EXISTING_USER_LOOKUP_VALUE, DEFAULT_AUTHENTICATION_KEY
+            )
+            wrong_key = await post_login(
+                client, EXISTING_USER_LOOKUP_VALUE, OTHER_AUTHENTICATION_KEY
+            )
             unknown_user = await post_login(
                 client, UNKNOWN_USERNAME_HASH, OTHER_AUTHENTICATION_KEY
             )
-            wrong_key = await post_login(
-                client, NEW_USERNAME_HASH, OTHER_AUTHENTICATION_KEY
-            )
-            login = await post_login(
-                client, NEW_USERNAME_HASH, DEFAULT_AUTHENTICATION_KEY
-            )
-            headers = bearer(login.json()["session_token"])
-            rejected_rotation = await put_rotation(
-                client, headers, current_authentication_key=OTHER_AUTHENTICATION_KEY
-            )
-            rotation = await put_rotation(client, headers)
 
-        responses = [
-            registration,
-            conflict,
-            unknown_user,
-            wrong_key,
-            login,
-            rejected_rotation,
-            rotation,
-        ]
-        assert [response.status_code for response in responses] == [
-            HTTPStatus.CREATED,
-            HTTPStatus.CONFLICT,
-            HTTPStatus.UNAUTHORIZED,
-            HTTPStatus.UNAUTHORIZED,
-            HTTPStatus.OK,
-            HTTPStatus.UNAUTHORIZED,
-            HTTPStatus.NO_CONTENT,
-        ]
+        assert accepted.status_code == HTTPStatus.OK
+        assert wrong_key.status_code == HTTPStatus.UNAUTHORIZED
+        assert unknown_user.status_code == HTTPStatus.UNAUTHORIZED
+        for key in (DEFAULT_AUTHENTICATION_KEY, OTHER_AUTHENTICATION_KEY):
+            assert key not in caplog.text
+            for response in (accepted, wrong_key, unknown_user):
+                assert key not in response.text
+
+    async def test_the_keys_of_a_rotation_are_neither_logged_nor_echoed(
+        self,
+        client: AsyncClient,
+        authenticated_user: AuthenticatedUser,
+        caplog: pytest.LogCaptureFixture,
+    ) -> None:
+        with caplog.at_level(logging.DEBUG):
+            wrong_key = await put_rotation(
+                client,
+                authenticated_user.headers,
+                current_authentication_key=OTHER_AUTHENTICATION_KEY,
+            )
+            accepted = await put_rotation(client, authenticated_user.headers)
+
+        assert wrong_key.status_code == HTTPStatus.UNAUTHORIZED
+        assert accepted.status_code == HTTPStatus.NO_CONTENT
         for key in (
             DEFAULT_AUTHENTICATION_KEY,
             OTHER_AUTHENTICATION_KEY,
             NEW_AUTHENTICATION_KEY,
         ):
             assert key not in caplog.text
-            assert all(key not in response.text for response in responses)
+            for response in (wrong_key, accepted):
+                assert key not in response.text
 
 
 @pytest.fixture
