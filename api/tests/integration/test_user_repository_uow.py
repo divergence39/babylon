@@ -348,9 +348,10 @@ async def test_every_finder_reports_a_corrupted_user(
     )
 
 
-# Each value is one that a lenient read could repair, by padding it, trimming it or
-# ignoring its case. A malformed index cannot be searched for, and neither can an id
-# of another version, so each case uses a finder that reaches its record.
+# Each value is one that a lenient read could accept or repair. A malformed index cannot
+# be searched for, and neither can an id of another version, so each case uses a finder
+# that reaches its record. Each statement returns the id the record now has, which the
+# message names, and the value stored.
 @pytest.mark.parametrize(
     ("corruption", "bad_value", "find_user"),
     [

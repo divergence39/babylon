@@ -412,8 +412,8 @@ async def test_a_corrupted_column_of_a_session_is_reported_and_never_repaired(
 ) -> None:
     await store_sessions(uow, SessionFactory.build(user_id=user.id))
     async with session_factory() as db_session:
-        # The constraint keeps out a last use before the issue. It is back once the
-        # transaction of the test is rolled back.
+        # Only the last use needs it: the constraint keeps out one before the issue. It
+        # is back once the transaction of the test is rolled back.
         await db_session.execute(
             text(
                 "ALTER TABLE sessions DROP CONSTRAINT ck_sessions_last_use_after_issue"
