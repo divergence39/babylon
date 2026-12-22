@@ -21,11 +21,13 @@ from babylon.auth.presentation.dependencies import (
     get_authenticate_session_use_case,
     get_authenticated_session,
     get_authentication_verifier_deriver,
+    get_fallback_salt_generator,
     get_username_indexer,
 )
 from babylon.shared.infrastructure.config import Settings
 from tests.settings_environment import (
     AUTH_PEPPER,
+    FALLBACK_SALT_KEY,
     USERNAME_PEPPER,
     set_settings_environment,
 )
@@ -75,6 +77,22 @@ class TestGetUsernameIndexer:
         )
 
         assert base64.b64decode(index.value) == expected
+
+
+class TestGetFallbackSaltGenerator:
+    def test_the_generator_is_keyed_with_the_fallback_salt_key(
+        self, settings: Settings
+    ) -> None:
+        lookup_value = UsernameHash(base64.b64encode(KEY_BYTES).decode())
+        # Unlike the other adapters, this one hashes the Base64 text.
+        expected = hmac.new(
+            FALLBACK_SALT_KEY.encode(), lookup_value.value.encode(), hashlib.sha256
+        ).digest()
+
+        generator = get_fallback_salt_generator(_request_with(settings))
+        salt = generator.generate_fallback_salt(lookup_value)
+
+        assert base64.b64decode(salt.value) == expected
 
 
 class _RecordingUseCase:
