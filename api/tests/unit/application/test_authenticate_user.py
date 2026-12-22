@@ -69,6 +69,19 @@ class TestAuthenticateUser:
         assert response.session_token == session_token_service.issued[0].value
         assert uow.committed
 
+    @pytest.mark.usefixtures("existing_user")
+    async def test_the_user_is_looked_up_by_the_index_of_the_lookup_value(
+        self, use_case: AuthenticateUser, username_indexer: FakeUsernameIndexer
+    ) -> None:
+        """ADR-009: the index is the only value a user is searched by."""
+        await use_case(
+            AuthenticateUserCommandDTO(
+                username_hash=USERNAME_HASH, authentication_key=AUTHENTICATION_KEY
+            )
+        )
+
+        assert username_indexer.calls == [UsernameHash(USERNAME_HASH)]
+
     async def test_authenticating_opens_a_session_for_the_user(
         self,
         use_case: AuthenticateUser,
