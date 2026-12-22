@@ -145,18 +145,3 @@ class TestAuthExceptionHandlers:
 
         assert response.status_code == HTTPStatus.UNAUTHORIZED
         assert response.headers["WWW-Authenticate"] == "Bearer"
-
-    async def test_concurrency_error_does_not_leak_user_id(
-        self, async_client: AsyncClient
-    ) -> None:
-        response = await async_client.get("/test/user-concurrency")
-
-        assert "contended_user" not in response.text
-
-    async def test_other_domain_validation_errors_fall_back_to_shared_handler(
-        self, async_client: AsyncClient
-    ) -> None:
-        response = await async_client.get("/test/user-validation")
-
-        assert response.status_code == HTTPStatus.UNPROCESSABLE_CONTENT
-        assert response.json()["code"] == "VALIDATION_ERROR"

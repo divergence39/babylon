@@ -7,10 +7,11 @@ from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
 from pydantic import BaseModel
 
-from babylon.shared.domain.exceptions import DomainValidationError
+from babylon.shared.domain.exceptions import DomainError
 from babylon.shared.infrastructure.database.exceptions import DatabaseUnavailableError
 from babylon.shared.presentation.exception_handlers import register_exception_handlers
 
+_SENSITIVE_DIAGNOSTIC = "sensitive diagnostic"
 _DATABASE_DRIVER_DIAGNOSTIC = "SELECT ... WHERE authentication_verifier = 'leaky-value'"
 
 
@@ -38,11 +39,11 @@ def dummy_app() -> FastAPI:
 
     @app.get("/test/unexpected-error")
     def raise_unexpected_error() -> None:
-        raise _UnexpectedError()
+        raise _UnexpectedError(_SENSITIVE_DIAGNOSTIC)
 
-    @app.get("/test/domain-validation-error")
-    def raise_domain_validation_error() -> None:
-        raise DomainValidationError("Widget", "must be shiny.")
+    @app.get("/test/rootless-domain-error")
+    def raise_rootless_domain_error() -> None:
+        raise DomainError(_SENSITIVE_DIAGNOSTIC)
 
     @app.get("/test/database-unavailable")
     def raise_database_unavailable() -> None:
@@ -82,18 +83,6 @@ class TestSharedExceptionHandlers:
             ),
         }
 
-    async def test_domain_validation_error_returns_422_with_reason(
-        self,
-        async_client: AsyncClient,
-    ) -> None:
-        response = await async_client.get("/test/domain-validation-error")
-
-        assert response.status_code == HTTPStatus.UNPROCESSABLE_CONTENT
-        assert response.json() == {
-            "code": "VALIDATION_ERROR",
-            "detail": "Validation failed for Widget: must be shiny.",
-        }
-
     async def test_database_unavailable_returns_503_without_internals(
         self,
         async_client: AsyncClient,
@@ -124,21 +113,26 @@ class TestSharedExceptionHandlers:
         # Driver messages embed SQL parameters, which may contain credential hashes.
         assert _DATABASE_DRIVER_DIAGNOSTIC not in caplog.text
 
-    async def test_unexpected_error_returns_500(
+    @pytest.mark.parametrize(
+        "route", ["/test/unexpected-error", "/test/rootless-domain-error"]
+    )
+    async def test_an_unmapped_error_answers_a_generic_500(
         self,
         dummy_app: FastAPI,
+        route: str,
     ) -> None:
         async with AsyncClient(
             base_url="http://testserver",
             transport=ASGITransport(app=dummy_app, raise_app_exceptions=False),
         ) as async_client:
-            response = await async_client.get("/test/unexpected-error")
+            response = await async_client.get(route)
 
         assert response.status_code == HTTPStatus.INTERNAL_SERVER_ERROR
         assert response.json() == {
             "code": "INTERNAL_SERVER_ERROR",
             "detail": "An unexpected error occurred.",
         }
+        assert _SENSITIVE_DIAGNOSTIC not in response.text
 
     async def test_unexpected_error_is_logged_with_request_and_traceback(
         self,
