@@ -19,10 +19,9 @@ from babylon.auth.infrastructure.database.uow import (
 from babylon.shared.domain.exceptions import DomainValidationError
 from babylon.shared.infrastructure.database.exceptions import CorruptedRecordError
 
-from .factories import SessionFactory, UserFactory
+from .factories import OTHER_USER_ID, SessionFactory, UserFactory
 
 ISSUED_AT = SessionFactory.DEFAULT_ISSUED_AT
-OTHER_USER_ID = "018e6c4e-5e13-7fa3-aecd-8c4cc87ed166"
 OTHER_USERNAME_INDEX = "T09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT08="
 
 

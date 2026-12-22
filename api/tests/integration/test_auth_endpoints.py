@@ -23,8 +23,6 @@ from babylon.auth.domain.value_objects import (
     AuthenticationKey,
     SessionToken,
     UserId,
-    UsernameHash,
-    UsernameIndex,
 )
 from babylon.auth.infrastructure.crypto.hmac_authentication_verifier_deriver import (
     HmacAuthenticationVerifierDeriver,
@@ -64,29 +62,29 @@ from tests.fake_clock import FakeClock
 
 from .factories import (
     DEFAULT_AUTHENTICATION_KEY,
+    EXISTING_USER_LOOKUP_VALUE,
+    NEW_AUTHENTICATION_KEY,
+    NEW_SALT,
+    OTHER_USER_ID,
     TEST_AUTH_PEPPER,
+    TEST_USERNAME_PEPPER,
     SessionFactory,
     UserFactory,
+    compute_test_username_index,
     sensitive_values,
 )
 
-# Lookup value the client sends for the user built by create_registered_user.
-EXISTING_USER_LOOKUP_VALUE = "ziciPa56GT7tKXHt5xua255MCsQAAjsFQEQFfWcZyUU="
 UNKNOWN_USERNAME_HASH = "a" * 42 + "A="
 OTHER_UNKNOWN_USERNAME_HASH = "b" * 42 + "A="
 TEST_FALLBACK_SALT_KEY = b"k" * 32
-NEW_AUTHENTICATION_KEY = base64.b64encode(b"N" * 32).decode()
 OTHER_AUTHENTICATION_KEY = base64.b64encode(b"O" * 32).decode()
 # The same 32 bytes as DEFAULT_AUTHENTICATION_KEY, with the unused bits of the
 # last Base64 character set: well-formed but not canonical.
 NON_CANONICAL_AUTHENTICATION_KEY = DEFAULT_AUTHENTICATION_KEY[:-2] + "t="
-TEST_USERNAME_PEPPER = b"u" * 32
 # Well-formed apart from their size: only a length limit can reject them.
 VALID_SALT = base64.b64encode(b"a" * 32).decode()
-NEW_SALT = base64.b64encode(b"b" * 32).decode()
 OVERSIZED_SALT = "a" * 10_000
 OVERSIZED_AUTHENTICATION_KEY = "A" * 10_000
-OTHER_USER_ID = "018e6c4e-5e13-7fa3-aecd-8c4cc87ed166"
 _DRIVER_MESSAGE = "Connect call failed"
 # Well-formed Base64 of 32 bytes whose last character has the unused bits set.
 NON_CANONICAL_SESSION_TOKEN = "A" * 42 + "B="
@@ -109,12 +107,6 @@ def _override_dependencies(
     app.dependency_overrides[get_username_indexer] = lambda: HmacUsernameIndexer(
         pepper=TEST_USERNAME_PEPPER
     )
-
-
-def _username_index_of(lookup_value: str) -> UsernameIndex:
-    """Compute the index the API stores for a lookup value."""
-    indexer = HmacUsernameIndexer(pepper=TEST_USERNAME_PEPPER)
-    return indexer.compute_index(UsernameHash(lookup_value))
 
 
 @pytest.fixture
@@ -268,7 +260,7 @@ def create_registered_user(
 
     async def _create(**overrides: Any) -> User:
         overrides.setdefault(
-            "username_index", _username_index_of(EXISTING_USER_LOOKUP_VALUE)
+            "username_index", compute_test_username_index(EXISTING_USER_LOOKUP_VALUE)
         )
         user = UserFactory.build(**overrides)
         async with uow:
@@ -327,7 +319,7 @@ async def _read_stored_verifier(db_session: AsyncSession, lookup_value: str) -> 
     """Read the verifier column as a database dump would expose it."""
     result = await db_session.execute(
         select(UserModel.authentication_verifier).where(
-            UserModel.username_index == _username_index_of(lookup_value).value
+            UserModel.username_index == compute_test_username_index(lookup_value).value
         )
     )
     return result.scalar_one()
@@ -1020,7 +1012,9 @@ class TestRotateCredentials:
     ) -> None:
         other_user = await create_registered_user(
             user_id=OTHER_USER_ID,
-            username_index=_username_index_of(OTHER_UNKNOWN_USERNAME_HASH).value,
+            username_index=compute_test_username_index(
+                OTHER_UNKNOWN_USERNAME_HASH
+            ).value,
         )
         now = datetime.now(UTC)
         other_login = await _seed_session(uow, other_user, issued_at=now)
@@ -1040,7 +1034,9 @@ class TestRotateCredentials:
     ) -> None:
         other_user = await create_registered_user(
             user_id=OTHER_USER_ID,
-            username_index=_username_index_of(OTHER_UNKNOWN_USERNAME_HASH).value,
+            username_index=compute_test_username_index(
+                OTHER_UNKNOWN_USERNAME_HASH
+            ).value,
         )
 
         await _put_rotation(
@@ -1378,7 +1374,9 @@ class TestUsernameBlindIndex:
         stored_indexes = (
             await db_session.scalars(select(UserModel.username_index))
         ).all()
-        assert stored_indexes == [_username_index_of(EXISTING_USER_LOOKUP_VALUE).value]
+        assert stored_indexes == [
+            compute_test_username_index(EXISTING_USER_LOOKUP_VALUE).value
+        ]
         assert EXISTING_USER_LOOKUP_VALUE not in stored_indexes
 
     async def test_user_stored_under_the_raw_lookup_value_is_not_found(
@@ -1411,7 +1409,7 @@ class TestUsernameBlindIndex:
         self, client: AsyncClient, caplog: pytest.LogCaptureFixture
     ) -> None:
         payload = _valid_register_payload(username_hash=EXISTING_USER_LOOKUP_VALUE)
-        username_index = _username_index_of(EXISTING_USER_LOOKUP_VALUE).value
+        username_index = compute_test_username_index(EXISTING_USER_LOOKUP_VALUE).value
 
         with caplog.at_level(logging.DEBUG):
             responses = [

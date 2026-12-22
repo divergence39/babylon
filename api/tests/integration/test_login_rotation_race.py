@@ -51,7 +51,6 @@ from babylon.auth.domain.exceptions import InvalidCredentialsError
 from babylon.auth.domain.value_objects import (
     SessionToken,
     UserId,
-    UsernameHash,
     UsernameIndex,
 )
 from babylon.auth.infrastructure.crypto.hmac_authentication_verifier_deriver import (
@@ -69,16 +68,17 @@ from tests.fake_clock import FakeClock
 
 from .factories import (
     DEFAULT_AUTHENTICATION_KEY,
+    EXISTING_USER_LOOKUP_VALUE,
+    NEW_AUTHENTICATION_KEY,
+    NEW_SALT,
     TEST_AUTH_PEPPER,
+    TEST_USERNAME_PEPPER,
     SessionFactory,
     UserFactory,
+    compute_test_username_index,
     derive_test_verifier,
 )
 
-USERNAME_HASH = UsernameHash("MpY6dddb+ipakoYR7mxT69OdERLt+aocCgrztICn9X8=")
-USERNAME_PEPPER = b"u" * 32
-NEW_AUTHENTICATION_KEY = base64.b64encode(b"N" * 32).decode()
-NEW_SALT = base64.b64encode(b"T" * 32).decode()
 # The rotation only uses the user of its session, so the hash need not be stored.
 SESSION_TOKEN_HASH = base64.b64encode(b"H" * 32).decode()
 OTHER_NEW_AUTHENTICATION_KEY = base64.b64encode(b"O" * 32).decode()
@@ -88,12 +88,6 @@ LOCK_WAIT_DEADLINE_SECONDS = 5.0
 LOCK_POLL_INTERVAL_SECONDS = 0.02
 # A paused unit of work that nobody released ends instead of holding its locks.
 PAUSE_DEADLINE_SECONDS = 30.0
-
-
-def _username_index_of_user() -> str:
-    return (
-        HmacUsernameIndexer(pepper=USERNAME_PEPPER).compute_index(USERNAME_HASH).value
-    )
 
 
 def _build_unit_of_work(
@@ -108,7 +102,7 @@ async def committed_user(
 ) -> AsyncGenerator[User]:
     """Provide a stored user that logs in with the default Authentication Key."""
     user = UserFactory.build(
-        username_index=_username_index_of_user(),
+        username_index=compute_test_username_index(EXISTING_USER_LOOKUP_VALUE),
         authentication_key=DEFAULT_AUTHENTICATION_KEY,
     )
     async with _build_unit_of_work(committing_session_factory) as uow:
@@ -304,7 +298,7 @@ def _authenticate_user(
     return AuthenticateUser(
         unit_of_work,
         HmacAuthenticationVerifierDeriver(pepper=TEST_AUTH_PEPPER),
-        HmacUsernameIndexer(pepper=USERNAME_PEPPER),
+        HmacUsernameIndexer(pepper=TEST_USERNAME_PEPPER),
         Sha256SessionTokenService(),
         clock or SystemClock(),
     )
@@ -314,7 +308,7 @@ def _login(
     authentication_key: str = DEFAULT_AUTHENTICATION_KEY,
 ) -> AuthenticateUserCommandDTO:
     return AuthenticateUserCommandDTO(
-        username_hash=USERNAME_HASH.value, authentication_key=authentication_key
+        username_hash=EXISTING_USER_LOOKUP_VALUE, authentication_key=authentication_key
     )
 
 
