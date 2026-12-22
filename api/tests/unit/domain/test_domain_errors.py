@@ -1,11 +1,24 @@
+from collections.abc import Callable
+
 import pytest
 
 from babylon.auth.application.exceptions import UserNotFoundError
 from babylon.auth.domain.exceptions import (
+    AggregateVersionValidationError,
+    AuthenticationKeyValidationError,
+    AuthenticationVerifierValidationError,
     InvalidCredentialsError,
     InvalidSessionError,
+    KdfConfigurationValidationError,
+    MasterPasswordSaltValidationError,
+    SessionTokenHashValidationError,
+    SessionTokenValidationError,
+    SessionValidationError,
     UserAlreadyExistsError,
     UserConcurrencyError,
+    UserIdValidationError,
+    UsernameHashValidationError,
+    UsernameIndexValidationError,
     UserValidationError,
 )
 from babylon.shared.domain.exceptions import (
@@ -53,6 +66,33 @@ class TestSemanticRoots:
 
     def test_an_invalid_session_is_an_authentication_failure(self) -> None:
         assert issubclass(InvalidSessionError, AuthenticationError)
+
+
+class TestValidationErrorMessages:
+    @pytest.mark.parametrize(
+        ("error", "rejected_object"),
+        [
+            (UserValidationError, "User"),
+            (UserIdValidationError, "UserId"),
+            (UsernameHashValidationError, "UsernameHash"),
+            (UsernameIndexValidationError, "UsernameIndex"),
+            (MasterPasswordSaltValidationError, "MasterPasswordSalt"),
+            (AuthenticationKeyValidationError, "AuthenticationKey"),
+            (AuthenticationVerifierValidationError, "AuthenticationVerifier"),
+            (SessionTokenValidationError, "SessionToken"),
+            (SessionTokenHashValidationError, "SessionTokenHash"),
+            (SessionValidationError, "Session"),
+            (KdfConfigurationValidationError, "KdfConfiguration"),
+            (AggregateVersionValidationError, "AggregateVersion"),
+        ],
+    )
+    def test_a_validation_error_names_the_object_it_rejects(
+        self, error: Callable[[str], DomainValidationError], rejected_object: str
+    ) -> None:
+        """The message is returned to the client."""
+        assert error("must be valid.").message == (
+            f"Validation failed for {rejected_object}: must be valid."
+        )
 
 
 class TestErrorCodes:
