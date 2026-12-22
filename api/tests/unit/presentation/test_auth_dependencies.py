@@ -32,7 +32,9 @@ from tests.settings_environment import (
     set_settings_environment,
 )
 
-KEY_BYTES = bytes(range(32))
+# Not the input of the test vectors of the adapters: an adapter that ignored its
+# input could not match both.
+KEY_BYTES = bytes(range(64, 96))
 _STORED_HASH = base64.b64encode(bytes(range(32, 64))).decode()
 
 

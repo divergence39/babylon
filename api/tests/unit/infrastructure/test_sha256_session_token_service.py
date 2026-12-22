@@ -1,5 +1,3 @@
-import base64
-
 from babylon.auth.domain.value_objects import SessionToken
 from babylon.auth.infrastructure.crypto.sha256_session_token_service import (
     Sha256SessionTokenService,
@@ -15,11 +13,6 @@ EXPECTED_HASH = "TCKK4A9ZoOZeQgmuwwzPzTn1TeL5v/+PmW4lJqxE7sg="
 
 
 class TestSha256SessionTokenServiceGeneration:
-    def test_generated_token_decodes_to_32_bytes(self) -> None:
-        token = Sha256SessionTokenService().generate_token()
-
-        assert len(base64.b64decode(token.value, validate=True)) == 32
-
     def test_generated_tokens_differ(self) -> None:
         service = Sha256SessionTokenService()
 

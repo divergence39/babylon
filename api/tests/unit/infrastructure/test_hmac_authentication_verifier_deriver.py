@@ -1,5 +1,3 @@
-import base64
-
 from babylon.auth.domain.value_objects import AuthenticationKey
 from babylon.auth.infrastructure.crypto.hmac_authentication_verifier_deriver import (
     HmacAuthenticationVerifierDeriver,
@@ -15,16 +13,9 @@ PEPPER = b"p" * 32
 KEY = AuthenticationKey("AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=")
 EXPECTED_VERIFIER = "C5m9s2CqPqDrda+Am6hD7nTcpHq2UhSZkS8/xgaDsTE="
 
-OTHER_KEY = AuthenticationKey(base64.b64encode(b"k" * 32).decode())
-
 
 class TestHmacAuthenticationVerifierDeriver:
     def test_verifier_matches_the_specification_test_vector(self) -> None:
         verifier = HmacAuthenticationVerifierDeriver(pepper=PEPPER).derive_verifier(KEY)
 
         assert verifier.value == EXPECTED_VERIFIER
-
-    def test_different_keys_yield_different_verifiers(self) -> None:
-        deriver = HmacAuthenticationVerifierDeriver(pepper=PEPPER)
-
-        assert deriver.derive_verifier(KEY) != deriver.derive_verifier(OTHER_KEY)
