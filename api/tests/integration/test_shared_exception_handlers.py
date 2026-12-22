@@ -37,15 +37,15 @@ def dummy_app() -> FastAPI:
         return {"value": payload.value}
 
     @app.get("/test/unexpected-error")
-    def raise_unexpected_error():
+    def raise_unexpected_error() -> None:
         raise _UnexpectedError()
 
     @app.get("/test/domain-validation-error")
-    def raise_domain_validation_error():
+    def raise_domain_validation_error() -> None:
         raise DomainValidationError("Widget", "must be shiny.")
 
     @app.get("/test/database-unavailable")
-    def raise_database_unavailable():
+    def raise_database_unavailable() -> None:
         raise DatabaseUnavailableError() from _DriverError(_DATABASE_DRIVER_DIAGNOSTIC)
 
     return app

@@ -1,6 +1,5 @@
 import base64
 import uuid
-from collections.abc import Callable
 from datetime import timedelta
 from typing import Protocol
 
@@ -74,10 +73,16 @@ def clock() -> FakeClock:
     return FakeClock()
 
 
+class BuildUser(Protocol):
+    def __call__(
+        self, username_hash: str, salt: str = ..., kdf_mem: int = ...
+    ) -> User: ...
+
+
 @pytest.fixture
 def user_factory(
     authentication_key: str, username_indexer: FakeUsernameIndexer
-) -> Callable[[str, str, int], User]:
+) -> BuildUser:
     """Build a user stored under the index of the given lookup value."""
     # A separate deriver, so the one injected in the use case only records the
     # calls made by the use case itself.
@@ -104,9 +109,7 @@ def user_factory(
 
 
 @pytest.fixture
-async def existing_user(
-    uow: FakeUnitOfWork, user_factory: Callable[[str], User]
-) -> User:
+async def existing_user(uow: FakeUnitOfWork, user_factory: BuildUser) -> User:
     """Provide a stored user, found under the index of ``USERNAME_HASH``."""
     user = user_factory(USERNAME_HASH)
     await uow.users.add(user)

@@ -21,18 +21,33 @@ from babylon.auth.domain.value_objects import (
     UsernameIndex,
 )
 
-from .conftest import USERNAME_HASH
+from .conftest import USERNAME_HASH, BuildUser
+from .fakes import (
+    FakeAuthenticationVerifierDeriver,
+    FakeUnitOfWork,
+    FakeUsernameIndexer,
+    StubFallbackSaltGenerator,
+)
 
 
 @pytest.fixture
-def use_case(uow, salt_generator, username_indexer):
+def use_case(
+    uow: FakeUnitOfWork,
+    salt_generator: StubFallbackSaltGenerator,
+    username_indexer: FakeUsernameIndexer,
+) -> GetLoginOptions:
     return GetLoginOptions(uow, salt_generator, username_indexer)
 
 
 class TestGetLoginOptions:
     async def test_get_login_options_user_exists(
-        self, use_case, uow, salt_generator, username_indexer, user_factory
-    ):
+        self,
+        use_case: GetLoginOptions,
+        uow: FakeUnitOfWork,
+        salt_generator: StubFallbackSaltGenerator,
+        username_indexer: FakeUsernameIndexer,
+        user_factory: BuildUser,
+    ) -> None:
         valid_base64_salt = "UkVBTF9TQUxUX1ZBTFVFXzEyM19SRUFMX1NBTFRfMTI="
         existing_user = user_factory(
             USERNAME_HASH, salt=valid_base64_salt, kdf_mem=100000
@@ -52,8 +67,11 @@ class TestGetLoginOptions:
         assert not uow.committed
 
     async def test_get_login_options_user_does_not_exist(
-        self, use_case, uow, salt_generator
-    ):
+        self,
+        use_case: GetLoginOptions,
+        uow: FakeUnitOfWork,
+        salt_generator: StubFallbackSaltGenerator,
+    ) -> None:
         dto = GetLoginOptionsQueryDTO(username_hash=USERNAME_HASH)
 
         response = await use_case(dto)
@@ -68,8 +86,13 @@ class TestGetLoginOptions:
         assert uow.rolled_back
 
     async def test_user_stored_under_the_raw_lookup_value_is_not_found(
-        self, use_case, uow, salt_generator, verifier_deriver, authentication_key
-    ):
+        self,
+        use_case: GetLoginOptions,
+        uow: FakeUnitOfWork,
+        salt_generator: StubFallbackSaltGenerator,
+        verifier_deriver: FakeAuthenticationVerifierDeriver,
+        authentication_key: str,
+    ) -> None:
         """The lookup must query the index, never the value sent by the client."""
         user_keyed_by_lookup_value = User(
             id=UserId(uuid.uuid7()),
@@ -88,8 +111,8 @@ class TestGetLoginOptions:
         assert response.salt == salt_generator.SALT.value
 
     async def test_invalid_lookup_value_is_rejected_before_indexing(
-        self, use_case, username_indexer
-    ):
+        self, use_case: GetLoginOptions, username_indexer: FakeUsernameIndexer
+    ) -> None:
         with pytest.raises(UsernameHashValidationError):
             await use_case(GetLoginOptionsQueryDTO(username_hash="a"))
 
