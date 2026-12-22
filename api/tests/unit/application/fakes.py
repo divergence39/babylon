@@ -196,7 +196,8 @@ class FakeUnitOfWork(IUnitOfWork):
     async def commit(self) -> None:
         self._users.commit()
         self._sessions.commit()
-        self.committed = True
+        # A commit outside the context is a test storing its data, not the use case.
+        self.committed = self.entered
 
     async def rollback(self) -> None:
         self._users.rollback()

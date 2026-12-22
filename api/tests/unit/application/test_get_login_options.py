@@ -44,6 +44,7 @@ class TestGetLoginOptions:
         assert response.kdf_memory_kb == kdf.memory_kb
         assert response.kdf_iterations == kdf.iterations
         assert response.kdf_parallelism == kdf.parallelism
+        assert uow.entered
         assert not uow.committed
 
     async def test_an_unknown_user_gets_a_decoy_salt_and_the_default_kdf_parameters(
