@@ -24,16 +24,16 @@ from babylon.auth.domain.value_objects import (
 from .conftest import USERNAME_HASH, BuildUser
 from .fakes import (
     FakeAuthenticationVerifierDeriver,
+    FakeFallbackSaltGenerator,
     FakeUnitOfWork,
     FakeUsernameIndexer,
-    StubFallbackSaltGenerator,
 )
 
 
 @pytest.fixture
 def use_case(
     uow: FakeUnitOfWork,
-    salt_generator: StubFallbackSaltGenerator,
+    salt_generator: FakeFallbackSaltGenerator,
     username_indexer: FakeUsernameIndexer,
 ) -> GetLoginOptions:
     return GetLoginOptions(uow, salt_generator, username_indexer)
@@ -44,7 +44,7 @@ class TestGetLoginOptions:
         self,
         use_case: GetLoginOptions,
         uow: FakeUnitOfWork,
-        salt_generator: StubFallbackSaltGenerator,
+        salt_generator: FakeFallbackSaltGenerator,
         username_indexer: FakeUsernameIndexer,
         user_factory: BuildUser,
     ) -> None:
@@ -71,7 +71,7 @@ class TestGetLoginOptions:
         self,
         use_case: GetLoginOptions,
         uow: FakeUnitOfWork,
-        salt_generator: StubFallbackSaltGenerator,
+        salt_generator: FakeFallbackSaltGenerator,
     ) -> None:
         dto = GetLoginOptionsQueryDTO(username_hash=USERNAME_HASH)
 
@@ -89,7 +89,7 @@ class TestGetLoginOptions:
         self,
         use_case: GetLoginOptions,
         uow: FakeUnitOfWork,
-        salt_generator: StubFallbackSaltGenerator,
+        salt_generator: FakeFallbackSaltGenerator,
         verifier_deriver: FakeAuthenticationVerifierDeriver,
         authentication_key: str,
     ) -> None:

@@ -31,7 +31,7 @@ from babylon.auth.domain.value_objects import (
 )
 
 
-def _rehydrate(user: User) -> User:
+def _copy_user(user: User) -> User:
     """Rebuild a user from its state, as the SQLAlchemy adapter does from a row.
 
     The rebuilt user is detached from the original and treats its version as the
@@ -55,13 +55,10 @@ class FakeUserRepository(IUserRepository):
     async def add(self, user: User) -> None:
         if user.id.value in self._users:
             raise UserAlreadyExistsError()
-        for existing_id, existing_user in self._users.items():
-            if (
-                existing_user.username_index == user.username_index
-                and existing_id != user.id.value
-            ):
+        for existing_user in self._users.values():
+            if existing_user.username_index == user.username_index:
                 raise UserAlreadyExistsError()
-        self._users[user.id.value] = _rehydrate(user)
+        self._users[user.id.value] = _copy_user(user)
 
     async def update(self, user: User) -> None:
         for existing_id, existing_user in self._users.items():
@@ -73,18 +70,18 @@ class FakeUserRepository(IUserRepository):
         existing_user = self._users[user.id.value]
         if existing_user.version != user.original_version:
             raise UserConcurrencyError(str(user.id.value))
-        self._users[user.id.value] = _rehydrate(user)
+        self._users[user.id.value] = _copy_user(user)
 
     async def find_by_id(self, id: UserId) -> User | None:
         user = self._users.get(id.value)
-        return None if user is None else _rehydrate(user)
+        return None if user is None else _copy_user(user)
 
     async def find_by_username_index(
         self, username_index: UsernameIndex
     ) -> User | None:
-        for u in self._users.values():
-            if u.username_index == username_index:
-                return _rehydrate(u)
+        for user in self._users.values():
+            if user.username_index == username_index:
+                return _copy_user(user)
         return None
 
     async def find_by_username_index_for_update(
@@ -206,7 +203,7 @@ class FakeUnitOfWork(IUnitOfWork):
         self._sessions.rollback()
 
 
-class StubFallbackSaltGenerator(IFallbackSaltGenerator):
+class FakeFallbackSaltGenerator(IFallbackSaltGenerator):
     """Returns a fixed valid salt and records the username hashes it was asked for."""
 
     SALT = MasterPasswordSalt(base64.b64encode(b"S" * 32).decode())

@@ -19,10 +19,10 @@ from tests.fake_clock import FakeClock
 
 from .fakes import (
     FakeAuthenticationVerifierDeriver,
+    FakeFallbackSaltGenerator,
     FakeSessionTokenService,
     FakeUnitOfWork,
     FakeUsernameIndexer,
-    StubFallbackSaltGenerator,
 )
 
 USERNAME_HASH = "MpY6dddb+ipakoYR7mxT69OdERLt+aocCgrztICn9X8="
@@ -49,8 +49,8 @@ def uow() -> FakeUnitOfWork:
 
 
 @pytest.fixture
-def salt_generator() -> StubFallbackSaltGenerator:
-    return StubFallbackSaltGenerator()
+def salt_generator() -> FakeFallbackSaltGenerator:
+    return FakeFallbackSaltGenerator()
 
 
 @pytest.fixture
