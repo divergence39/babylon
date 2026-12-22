@@ -2,14 +2,13 @@ import base64
 import logging
 import socket
 from collections.abc import AsyncGenerator, Awaitable, Callable
-from contextlib import asynccontextmanager
 from datetime import UTC, datetime, timedelta
 from http import HTTPStatus
-from typing import Any, NamedTuple, Protocol, cast
+from typing import Any, cast
 from uuid import UUID
 
 import pytest
-from httpx import ASGITransport, AsyncClient, Response
+from httpx import AsyncClient, Response
 from sqlalchemy import URL, make_url, select, update
 from sqlalchemy.ext.asyncio import (
     AsyncSession,
@@ -18,16 +17,7 @@ from sqlalchemy.ext.asyncio import (
 )
 
 from babylon.auth.domain.entities import User
-from babylon.auth.domain.value_objects import SessionToken, UserId, UsernameIndex
-from babylon.auth.infrastructure.crypto.hmac_authentication_verifier_deriver import (
-    HmacAuthenticationVerifierDeriver,
-)
-from babylon.auth.infrastructure.crypto.hmac_fallback_salt_generator import (
-    HmacFallbackSaltGenerator,
-)
-from babylon.auth.infrastructure.crypto.hmac_username_indexer import (
-    HmacUsernameIndexer,
-)
+from babylon.auth.domain.value_objects import UserId
 from babylon.auth.infrastructure.crypto.sha256_session_token_service import (
     Sha256SessionTokenService,
 )
@@ -37,94 +27,52 @@ from babylon.auth.infrastructure.database.repositories import (
     SqlAlchemyUserRepository,
 )
 from babylon.auth.infrastructure.database.uow import SqlAlchemyUnitOfWork
-from babylon.auth.presentation.dependencies import (
-    get_authentication_verifier_deriver,
-    get_clock,
-    get_fallback_salt_generator,
-    get_uow,
-    get_username_indexer,
-)
 from babylon.auth.presentation.error_details import AUTH_ERROR_DETAILS
-from babylon.main import app
 from babylon.shared.infrastructure.database.exceptions import DatabaseUnavailableError
 from tests.fake_clock import FakeClock
-
-from .factories import (
+from tests.integration.factories import (
     DEFAULT_AUTHENTICATION_KEY,
     EXISTING_USER_LOOKUP_VALUE,
     NEW_AUTHENTICATION_KEY,
     NEW_SALT,
     OTHER_USER_ID,
-    TEST_AUTH_PEPPER,
-    TEST_USERNAME_PEPPER,
-    UserFactory,
     compute_test_username_index,
     derive_test_verifier,
     sensitive_values,
 )
-from .persistence import store_session_with_token, store_user
+from tests.integration.persistence import (
+    hash_of,
+    read_stored_token_hashes,
+    read_stored_verifier,
+    store_session_with_token,
+)
 
-UNKNOWN_USERNAME_HASH = "a" * 42 + "A="
+from .api_requests import (
+    NEW_USERNAME_HASH,
+    NON_CANONICAL_AUTHENTICATION_KEY,
+    OTHER_AUTHENTICATION_KEY,
+    OVERSIZED_AUTHENTICATION_KEY,
+    OVERSIZED_SALT,
+    UNKNOWN_USERNAME_HASH,
+    UNSTORED_SESSION_TOKEN,
+    VALID_SALT,
+    WRONG_SCHEME_HEADER,
+    bearer,
+    delete_session,
+    post_login,
+    post_login_options,
+    put_rotation,
+    valid_register_payload,
+    valid_rotate_payload,
+)
+from .conftest import AuthenticatedUser, CreateRegisteredUser, api_client
+
 OTHER_UNKNOWN_USERNAME_HASH = "b" * 42 + "A="
-# Sent by the user that a test registers through the API.
-NEW_USERNAME_HASH = "c" * 42 + "A="
 # Sent by a second user, stored next to the existing one.
 OTHER_USER_LOOKUP_VALUE = "d" * 42 + "A="
-TEST_FALLBACK_SALT_KEY = b"k" * 32
-OTHER_AUTHENTICATION_KEY = base64.b64encode(b"O" * 32).decode()
-# The same 32 bytes as DEFAULT_AUTHENTICATION_KEY, with the unused bits of the
-# last Base64 character set: well-formed but not canonical.
-NON_CANONICAL_AUTHENTICATION_KEY = DEFAULT_AUTHENTICATION_KEY[:-2] + "t="
-VALID_SALT = base64.b64encode(b"a" * 32).decode()
-# Valid Base64, but of 7,500 bytes instead of 32.
-OVERSIZED_SALT = "a" * 10_000
-OVERSIZED_AUTHENTICATION_KEY = "A" * 10_000
 _DRIVER_MESSAGE = "Connect call failed"
 # Well-formed Base64 of 32 bytes whose last character has the unused bits set.
 NON_CANONICAL_SESSION_TOKEN = "A" * 42 + "B="
-WRONG_SCHEME_HEADER = {"Authorization": "Basic dXNlcjpwYXNz"}
-# Canonical, but no test ever stores a session under it.
-UNSTORED_SESSION_TOKEN = base64.b64encode(b"u" * 32).decode()
-
-
-@asynccontextmanager
-async def _api_client(
-    session_factory: Callable[[], AsyncSession], *, raise_app_exceptions: bool = True
-) -> AsyncGenerator[AsyncClient]:
-    """Open a client of the application, storing through the given sessions.
-
-    The dependencies that need the lifespan, which ASGITransport skips, are
-    replaced while the client is open.
-    """
-    app.dependency_overrides[get_uow] = lambda: SqlAlchemyUnitOfWork(
-        session_factory=session_factory
-    )
-    app.dependency_overrides[get_fallback_salt_generator] = lambda: (
-        HmacFallbackSaltGenerator(key=TEST_FALLBACK_SALT_KEY)
-    )
-    app.dependency_overrides[get_authentication_verifier_deriver] = lambda: (
-        HmacAuthenticationVerifierDeriver(pepper=TEST_AUTH_PEPPER)
-    )
-    app.dependency_overrides[get_username_indexer] = lambda: HmacUsernameIndexer(
-        pepper=TEST_USERNAME_PEPPER
-    )
-    transport = ASGITransport(app=app, raise_app_exceptions=raise_app_exceptions)
-    try:
-        async with AsyncClient(
-            transport=transport, base_url="http://testserver"
-        ) as api_client:
-            yield api_client
-    finally:
-        app.dependency_overrides.clear()
-
-
-@pytest.fixture
-async def client(
-    session_factory: async_sessionmaker[AsyncSession],
-) -> AsyncGenerator[AsyncClient]:
-    """Provide a client of the application, storing in the test database."""
-    async with _api_client(session_factory) as test_client:
-        yield test_client
 
 
 @pytest.fixture
@@ -136,7 +84,7 @@ async def non_raising_client(
     Starlette re-raises unhandled exceptions after sending the 500 response, which
     the default ASGITransport would propagate into the test.
     """
-    async with _api_client(session_factory, raise_app_exceptions=False) as test_client:
+    async with api_client(session_factory, raise_app_exceptions=False) as test_client:
         yield test_client
 
 
@@ -207,99 +155,10 @@ async def _commit_competing_write(
 @pytest.fixture
 async def unreachable_database_client() -> AsyncGenerator[AsyncClient]:
     """Provide a client whose unit of work cannot reach the database."""
-    async with _api_client(
+    async with api_client(
         lambda: cast(AsyncSession, _UnreachableDatabaseSession())
     ) as test_client:
         yield test_client
-
-
-@pytest.fixture
-def clock() -> FakeClock:
-    """Provide the clock the API reads, starting at the current instant.
-
-    Starting at the real time keeps tests that seed sessions relative to it valid;
-    a test that needs another instant moves the clock forward explicitly.
-    """
-    fake_clock = FakeClock(datetime.now(UTC))
-    app.dependency_overrides[get_clock] = lambda: fake_clock
-    return fake_clock
-
-
-_EXISTING_USER_INDEX = compute_test_username_index(EXISTING_USER_LOOKUP_VALUE)
-
-
-class CreateRegisteredUser(Protocol):
-    """Stores a user, by default one that logs in with EXISTING_USER_LOOKUP_VALUE."""
-
-    async def __call__(
-        self, *, user_id: str = ..., username_index: str | UsernameIndex = ...
-    ) -> User: ...
-
-
-@pytest.fixture
-def create_registered_user(uow: SqlAlchemyUnitOfWork) -> CreateRegisteredUser:
-    async def _create(
-        *,
-        user_id: str | None = None,
-        username_index: str | UsernameIndex = _EXISTING_USER_INDEX,
-    ) -> User:
-        user = UserFactory.build(user_id=user_id, username_index=username_index)
-        await store_user(uow, user)
-        return user
-
-    return _create
-
-
-def _valid_register_payload(**overrides: Any) -> dict[str, Any]:
-    return {
-        "username_hash": NEW_USERNAME_HASH,
-        "authentication_key": DEFAULT_AUTHENTICATION_KEY,
-        "salt": VALID_SALT,
-        "kdf_memory_kb": 65536,
-        "kdf_iterations": 10,
-        "kdf_parallelism": 8,
-        **overrides,
-    }
-
-
-def _valid_rotate_payload(**overrides: Any) -> dict[str, Any]:
-    return {
-        "current_authentication_key": DEFAULT_AUTHENTICATION_KEY,
-        "new_authentication_key": NEW_AUTHENTICATION_KEY,
-        "new_salt": NEW_SALT,
-        "new_kdf_memory_kb": 65536,
-        "new_kdf_iterations": 10,
-        "new_kdf_parallelism": 4,
-        **overrides,
-    }
-
-
-async def _post_login_options(client: AsyncClient, username_hash: str) -> Response:
-    return await client.post(
-        "/auth/login-options", json={"username_hash": username_hash}
-    )
-
-
-async def _post_login(
-    client: AsyncClient, username_hash: str, authentication_key: str
-) -> Response:
-    return await client.post(
-        "/auth/login",
-        json={
-            "username_hash": username_hash,
-            "authentication_key": authentication_key,
-        },
-    )
-
-
-async def _read_stored_verifier(db_session: AsyncSession, lookup_value: str) -> str:
-    """Read the verifier column as a database dump would expose it."""
-    result = await db_session.execute(
-        select(UserModel.authentication_verifier).where(
-            UserModel.username_index == compute_test_username_index(lookup_value).value
-        )
-    )
-    return result.scalar_one()
 
 
 class TestGetLoginOptions:
@@ -310,7 +169,7 @@ class TestGetLoginOptions:
     ) -> None:
         existing_user = await create_registered_user()
 
-        response = await _post_login_options(client, EXISTING_USER_LOOKUP_VALUE)
+        response = await post_login_options(client, EXISTING_USER_LOOKUP_VALUE)
 
         assert response.status_code == HTTPStatus.OK
         assert response.json() == {
@@ -328,8 +187,8 @@ class TestGetLoginOptions:
         """A visible difference would tell an attacker which usernames exist."""
         await create_registered_user()
 
-        real = await _post_login_options(client, EXISTING_USER_LOOKUP_VALUE)
-        decoy = await _post_login_options(client, UNKNOWN_USERNAME_HASH)
+        real = await post_login_options(client, EXISTING_USER_LOOKUP_VALUE)
+        decoy = await post_login_options(client, UNKNOWN_USERNAME_HASH)
 
         assert real.status_code == decoy.status_code == HTTPStatus.OK
         real_body, decoy_body = real.json(), decoy.json()
@@ -345,16 +204,16 @@ class TestGetLoginOptions:
     async def test_an_unknown_user_gets_the_same_salt_on_every_request(
         self, client: AsyncClient
     ) -> None:
-        first = await _post_login_options(client, UNKNOWN_USERNAME_HASH)
-        second = await _post_login_options(client, UNKNOWN_USERNAME_HASH)
+        first = await post_login_options(client, UNKNOWN_USERNAME_HASH)
+        second = await post_login_options(client, UNKNOWN_USERNAME_HASH)
 
         assert first.json()["salt"] == second.json()["salt"]
 
     async def test_different_unknown_users_get_different_salts(
         self, client: AsyncClient
     ) -> None:
-        first = await _post_login_options(client, UNKNOWN_USERNAME_HASH)
-        second = await _post_login_options(client, OTHER_UNKNOWN_USERNAME_HASH)
+        first = await post_login_options(client, UNKNOWN_USERNAME_HASH)
+        second = await post_login_options(client, OTHER_UNKNOWN_USERNAME_HASH)
 
         assert first.json()["salt"] != second.json()["salt"]
 
@@ -383,7 +242,7 @@ class TestLogin:
     ) -> None:
         await create_registered_user()
 
-        response = await _post_login(
+        response = await post_login(
             client, EXISTING_USER_LOOKUP_VALUE, DEFAULT_AUTHENTICATION_KEY
         )
 
@@ -403,10 +262,10 @@ class TestLogin:
         """Any difference would tell an attacker which usernames exist."""
         await create_registered_user()
 
-        wrong_key = await _post_login(
+        wrong_key = await post_login(
             client, EXISTING_USER_LOOKUP_VALUE, OTHER_AUTHENTICATION_KEY
         )
-        unknown_user = await _post_login(
+        unknown_user = await post_login(
             client, UNKNOWN_USERNAME_HASH, OTHER_AUTHENTICATION_KEY
         )
 
@@ -423,14 +282,14 @@ class TestLogin:
         db_session: AsyncSession,
     ) -> None:
         """Issue #32: a database dump must not be enough to log in (pass-the-hash)."""
-        payload = _valid_register_payload()
+        payload = valid_register_payload()
         registration = await client.post("/users", json=payload)
         assert registration.status_code == HTTPStatus.CREATED
-        stored_verifier = await _read_stored_verifier(
+        stored_verifier = await read_stored_verifier(
             db_session, payload["username_hash"]
         )
 
-        response = await _post_login(client, payload["username_hash"], stored_verifier)
+        response = await post_login(client, payload["username_hash"], stored_verifier)
 
         assert response.status_code == HTTPStatus.UNAUTHORIZED
         assert response.json()["code"] == "INVALID_CREDENTIALS"
@@ -491,14 +350,14 @@ class TestLoginSession:
     ) -> None:
         existing_user = await create_registered_user()
 
-        response = await _post_login(
+        response = await post_login(
             client, EXISTING_USER_LOOKUP_VALUE, DEFAULT_AUTHENTICATION_KEY
         )
 
         token = response.json()["session_token"]
         (stored,) = await _stored_sessions(db_session)
         assert stored.user_id == existing_user.id.value
-        assert stored.token_hash == _hash_of(token)
+        assert stored.token_hash == hash_of(token)
         row_values = (stored.token_hash, str(stored.user_id), str(stored.issued_at))
         assert all(token not in value for value in row_values)
 
@@ -523,7 +382,7 @@ class TestLoginSession:
     ) -> None:
         await create_registered_user()
 
-        response = await _post_login(client, lookup_value, authentication_key)
+        response = await post_login(client, lookup_value, authentication_key)
 
         assert response.status_code == HTTPStatus.UNAUTHORIZED
         assert await _stored_sessions(db_session) == []
@@ -533,17 +392,17 @@ class TestRegisterUser:
     async def test_a_registered_user_can_log_in_and_gets_back_the_options_they_sent(
         self, client: AsyncClient
     ) -> None:
-        payload = _valid_register_payload()
+        payload = valid_register_payload()
 
         response = await client.post("/users", json=payload)
 
         assert response.status_code == HTTPStatus.CREATED
-        login = await _post_login(
+        login = await post_login(
             client, payload["username_hash"], payload["authentication_key"]
         )
         assert login.status_code == HTTPStatus.OK
         assert "session_token" in login.json()
-        options = await _post_login_options(client, payload["username_hash"])
+        options = await post_login_options(client, payload["username_hash"])
         assert options.json() == {
             "salt": payload["salt"],
             "kdf_memory_kb": payload["kdf_memory_kb"],
@@ -554,7 +413,7 @@ class TestRegisterUser:
     async def test_a_registration_returns_the_id_of_the_stored_user(
         self, client: AsyncClient, db_session: AsyncSession
     ) -> None:
-        response = await client.post("/users", json=_valid_register_payload())
+        response = await client.post("/users", json=valid_register_payload())
 
         assert response.status_code == HTTPStatus.CREATED
         stored_id = (await db_session.scalars(select(UserModel.id))).one()
@@ -563,7 +422,7 @@ class TestRegisterUser:
     async def test_a_registration_with_the_maximum_kdf_parameters_is_accepted(
         self, client: AsyncClient
     ) -> None:
-        payload = _valid_register_payload(
+        payload = valid_register_payload(
             kdf_memory_kb=1_048_576, kdf_iterations=10, kdf_parallelism=16
         )
 
@@ -574,7 +433,7 @@ class TestRegisterUser:
     async def test_a_second_registration_with_the_same_lookup_value_conflicts(
         self, client: AsyncClient
     ) -> None:
-        payload = _valid_register_payload(username_hash=EXISTING_USER_LOOKUP_VALUE)
+        payload = valid_register_payload(username_hash=EXISTING_USER_LOOKUP_VALUE)
 
         first = await client.post("/users", json=payload)
         second = await client.post("/users", json=payload)
@@ -588,12 +447,12 @@ class TestRegisterUser:
         client: AsyncClient,
         db_session: AsyncSession,
     ) -> None:
-        payload = _valid_register_payload()
+        payload = valid_register_payload()
 
         response = await client.post("/users", json=payload)
 
         assert response.status_code == HTTPStatus.CREATED
-        stored_verifier = await _read_stored_verifier(
+        stored_verifier = await read_stored_verifier(
             db_session, payload["username_hash"]
         )
         assert stored_verifier != payload["authentication_key"]
@@ -605,75 +464,71 @@ class TestRegisterUser:
         [
             pytest.param({}, id="empty-body"),
             pytest.param(
-                _valid_register_payload(username_hash=""), id="username-hash-empty"
+                valid_register_payload(username_hash=""), id="username-hash-empty"
             ),
+            pytest.param(valid_register_payload(authentication_key=""), id="key-empty"),
             pytest.param(
-                _valid_register_payload(authentication_key=""), id="key-empty"
-            ),
-            pytest.param(
-                _valid_register_payload(
+                valid_register_payload(
                     authentication_key=NON_CANONICAL_AUTHENTICATION_KEY
                 ),
                 id="key-non-canonical",
             ),
-            pytest.param(_valid_register_payload(salt=""), id="salt-empty"),
+            pytest.param(valid_register_payload(salt=""), id="salt-empty"),
             pytest.param(
-                _valid_register_payload(salt=OVERSIZED_SALT), id="salt-oversized"
+                valid_register_payload(salt=OVERSIZED_SALT), id="salt-oversized"
             ),
             pytest.param(
-                _valid_register_payload(salt=VALID_SALT[:-1]), id="salt-missing-padding"
+                valid_register_payload(salt=VALID_SALT[:-1]), id="salt-missing-padding"
             ),
             pytest.param(
-                _valid_register_payload(salt=VALID_SALT + "A"),
+                valid_register_payload(salt=VALID_SALT + "A"),
                 id="salt-extra-character",
             ),
             pytest.param(
-                _valid_register_payload(salt=base64.b64encode(b"a" * 31).decode()),
+                valid_register_payload(salt=base64.b64encode(b"a" * 31).decode()),
                 id="salt-31-bytes",
             ),
             pytest.param(
-                _valid_register_payload(salt=base64.b64encode(b"a" * 33).decode()),
+                valid_register_payload(salt=base64.b64encode(b"a" * 33).decode()),
                 id="salt-33-bytes",
             ),
             pytest.param(
-                _valid_register_payload(salt=VALID_SALT[:-2] + "9="),
+                valid_register_payload(salt=VALID_SALT[:-2] + "9="),
                 id="salt-non-canonical",
             ),
             pytest.param(
-                _valid_register_payload(
-                    authentication_key=OVERSIZED_AUTHENTICATION_KEY
-                ),
+                valid_register_payload(authentication_key=OVERSIZED_AUTHENTICATION_KEY),
                 id="key-oversized",
             ),
             pytest.param(
-                _valid_register_payload(kdf_memory_kb=-1), id="memory-negative"
+                valid_register_payload(kdf_memory_kb=-1), id="memory-negative"
             ),
-            pytest.param(_valid_register_payload(kdf_memory_kb=0), id="memory-zero"),
+            pytest.param(valid_register_payload(kdf_memory_kb=0), id="memory-zero"),
             pytest.param(
-                _valid_register_payload(kdf_memory_kb=65_535), id="memory-below-minimum"
+                valid_register_payload(kdf_memory_kb=65_535), id="memory-below-minimum"
             ),
             pytest.param(
-                _valid_register_payload(kdf_memory_kb=1_048_577),
+                valid_register_payload(kdf_memory_kb=1_048_577),
                 id="memory-above-maximum",
             ),
             pytest.param(
-                _valid_register_payload(kdf_iterations=-1), id="iterations-negative"
+                valid_register_payload(kdf_iterations=-1), id="iterations-negative"
             ),
             pytest.param(
-                _valid_register_payload(kdf_iterations=0), id="iterations-zero"
+                valid_register_payload(kdf_iterations=0), id="iterations-zero"
             ),
             pytest.param(
-                _valid_register_payload(kdf_iterations=2), id="iterations-below-minimum"
+                valid_register_payload(kdf_iterations=2), id="iterations-below-minimum"
             ),
             pytest.param(
-                _valid_register_payload(kdf_iterations=11),
+                valid_register_payload(kdf_iterations=11),
                 id="iterations-above-maximum",
             ),
             pytest.param(
-                _valid_register_payload(kdf_parallelism=-1), id="parallelism-negative"
+                valid_register_payload(kdf_parallelism=-1), id="parallelism-negative"
             ),
             pytest.param(
-                _valid_register_payload(kdf_parallelism=0), id="parallelism-zero"
+                valid_register_payload(kdf_parallelism=0), id="parallelism-zero"
             ),
         ],
     )
@@ -686,66 +541,11 @@ class TestRegisterUser:
         assert response.json()["code"] == "VALIDATION_ERROR"
 
 
-class AuthenticatedUser(NamedTuple):
-    """A registered user with an open session, as a client that logged in."""
-
-    user: User
-    token: str
-    headers: dict[str, str]
-
-
-def _bearer(token: str) -> dict[str, str]:
-    return {"Authorization": f"Bearer {token}"}
-
-
-def _hash_of(token: str) -> str:
-    return Sha256SessionTokenService().hash_token(SessionToken(token)).value
-
-
-@pytest.fixture
-async def authenticated_user(
-    client: AsyncClient,
-    create_registered_user: CreateRegisteredUser,
-    clock: FakeClock,  # noqa: ARG001
-) -> AuthenticatedUser:
-    """Provide a registered user who logged in through the real endpoint.
-
-    It requests the clock only to install it first, so that the login is always
-    stamped by the clock the test controls, whatever the order of the test's
-    parameters.
-    """
-    user = await create_registered_user()
-    login = await _post_login(
-        client, EXISTING_USER_LOOKUP_VALUE, DEFAULT_AUTHENTICATION_KEY
-    )
-    token = login.json()["session_token"]
-    return AuthenticatedUser(user=user, token=token, headers=_bearer(token))
-
-
-async def _put_rotation(
-    client: AsyncClient, headers: dict[str, str], **overrides: Any
-) -> Response:
-    return await client.put(
-        "/users/me/credentials",
-        json=_valid_rotate_payload(**overrides),
-        headers=headers,
-    )
-
-
-async def _stored_token_hashes(db_session: AsyncSession) -> set[str]:
-    result = await db_session.scalars(select(SessionModel.token_hash))
-    return set(result)
-
-
-async def _delete_session(client: AsyncClient, headers: dict[str, str]) -> Response:
-    return await client.delete("/auth/session", headers=headers)
-
-
 # The endpoints that require a session: they must all reject a bad one alike.
 _SessionEndpoint = Callable[[AsyncClient, dict[str, str]], Awaitable[Response]]
 _SESSION_ENDPOINTS = [
-    pytest.param(_put_rotation, id="rotation"),
-    pytest.param(_delete_session, id="logout"),
+    pytest.param(put_rotation, id="rotation"),
+    pytest.param(delete_session, id="logout"),
 ]
 
 _RejectedSessionSetup = Callable[
@@ -784,7 +584,7 @@ def _sends_a_stored_session(
             issued_at=now - issued_ago,
             last_used_at=now - last_used_ago,
         )
-        return _bearer(token.value)
+        return bearer(token.value)
 
     return setup
 
@@ -795,7 +595,7 @@ async def _sends_a_revoked_session(
     authenticated_user: AuthenticatedUser,
 ) -> dict[str, str]:
     """Reject by presenting the token of a session that logged out."""
-    await _delete_session(client, authenticated_user.headers)
+    await delete_session(client, authenticated_user.headers)
     return authenticated_user.headers
 
 
@@ -804,11 +604,9 @@ _REJECTED_SESSION_CASES = [
     pytest.param(_sends(WRONG_SCHEME_HEADER), id="basic-scheme"),
     pytest.param(_sends({"Authorization": "Bearer"}), id="bearer-without-value"),
     pytest.param(_sends({"Authorization": "Bearer "}), id="bearer-with-blank-value"),
-    pytest.param(_sends(_bearer("not-a-token")), id="malformed-token"),
-    pytest.param(
-        _sends(_bearer(NON_CANONICAL_SESSION_TOKEN)), id="non-canonical-token"
-    ),
-    pytest.param(_sends(_bearer(UNSTORED_SESSION_TOKEN)), id="unknown-token"),
+    pytest.param(_sends(bearer("not-a-token")), id="malformed-token"),
+    pytest.param(_sends(bearer(NON_CANONICAL_SESSION_TOKEN)), id="non-canonical-token"),
+    pytest.param(_sends(bearer(UNSTORED_SESSION_TOKEN)), id="unknown-token"),
     pytest.param(
         _sends_a_stored_session(
             issued_ago=timedelta(hours=1), last_used_ago=timedelta(minutes=16)
@@ -854,21 +652,21 @@ class TestRotateCredentials:
     async def test_a_rotation_replaces_the_credentials_and_the_login_options(
         self, client: AsyncClient, authenticated_user: AuthenticatedUser
     ) -> None:
-        payload = _valid_rotate_payload()
+        payload = valid_rotate_payload()
 
-        response = await _put_rotation(client, authenticated_user.headers, **payload)
+        response = await put_rotation(client, authenticated_user.headers, **payload)
 
         assert response.status_code == HTTPStatus.NO_CONTENT
-        old_login = await _post_login(
+        old_login = await post_login(
             client, EXISTING_USER_LOOKUP_VALUE, payload["current_authentication_key"]
         )
-        new_login = await _post_login(
+        new_login = await post_login(
             client, EXISTING_USER_LOOKUP_VALUE, payload["new_authentication_key"]
         )
         assert old_login.status_code == HTTPStatus.UNAUTHORIZED
         assert new_login.status_code == HTTPStatus.OK
         assert "session_token" in new_login.json()
-        options = await _post_login_options(client, EXISTING_USER_LOOKUP_VALUE)
+        options = await post_login_options(client, EXISTING_USER_LOOKUP_VALUE)
         assert options.json() == {
             "salt": payload["new_salt"],
             "kdf_memory_kb": payload["new_kdf_memory_kb"],
@@ -895,10 +693,10 @@ class TestRotateCredentials:
         for _ in range(2):
             await store_session_with_token(uow, authenticated_user.user, issued_at=now)
 
-        response = await _put_rotation(client, authenticated_user.headers)
+        response = await put_rotation(client, authenticated_user.headers)
 
         assert response.status_code == HTTPStatus.NO_CONTENT
-        assert await _stored_token_hashes(db_session) == {
+        assert await read_stored_token_hashes(db_session) == {
             other_session.token_hash.value
         }
 
@@ -913,12 +711,12 @@ class TestRotateCredentials:
             username_index=compute_test_username_index(OTHER_USER_LOOKUP_VALUE),
         )
 
-        response = await _put_rotation(
+        response = await put_rotation(
             client, authenticated_user.headers, user_id=str(other_user.id.value)
         )
 
         assert response.status_code == HTTPStatus.NO_CONTENT
-        other_login = await _post_login(
+        other_login = await post_login(
             client, OTHER_USER_LOOKUP_VALUE, DEFAULT_AUTHENTICATION_KEY
         )
         assert other_login.status_code == HTTPStatus.OK
@@ -926,7 +724,7 @@ class TestRotateCredentials:
     async def test_a_rotation_to_the_maximum_kdf_parameters_is_accepted(
         self, client: AsyncClient, authenticated_user: AuthenticatedUser
     ) -> None:
-        response = await _put_rotation(
+        response = await put_rotation(
             client,
             authenticated_user.headers,
             new_kdf_memory_kb=1_048_576,
@@ -947,7 +745,7 @@ class TestRotateCredentials:
             uow, authenticated_user.user, issued_at=datetime.now(UTC)
         )
 
-        response = await _put_rotation(
+        response = await put_rotation(
             client,
             authenticated_user.headers,
             current_authentication_key=OTHER_AUTHENTICATION_KEY,
@@ -956,11 +754,11 @@ class TestRotateCredentials:
         assert response.status_code == HTTPStatus.UNAUTHORIZED
         assert response.json()["code"] == "INVALID_CREDENTIALS"
         assert response.headers["WWW-Authenticate"] == "Bearer"
-        assert await _stored_token_hashes(db_session) == {
-            _hash_of(authenticated_user.token),
+        assert await read_stored_token_hashes(db_session) == {
+            hash_of(authenticated_user.token),
             other_session.token_hash.value,
         }
-        retry = await _put_rotation(client, authenticated_user.headers)
+        retry = await put_rotation(client, authenticated_user.headers)
         assert retry.status_code == HTTPStatus.NO_CONTENT
 
     async def test_a_failed_revocation_keeps_the_old_credentials_and_every_session(
@@ -979,16 +777,16 @@ class TestRotateCredentials:
             SqlAlchemySessionRepository, "delete_all_of_user", fail_to_revoke
         )
 
-        response = await _put_rotation(client, authenticated_user.headers)
+        response = await put_rotation(client, authenticated_user.headers)
 
         assert response.status_code == HTTPStatus.SERVICE_UNAVAILABLE
-        assert await _stored_token_hashes(db_session) == {
-            _hash_of(authenticated_user.token)
+        assert await read_stored_token_hashes(db_session) == {
+            hash_of(authenticated_user.token)
         }
-        old_login = await _post_login(
+        old_login = await post_login(
             client, EXISTING_USER_LOOKUP_VALUE, DEFAULT_AUTHENTICATION_KEY
         )
-        new_login = await _post_login(
+        new_login = await post_login(
             client, EXISTING_USER_LOOKUP_VALUE, NEW_AUTHENTICATION_KEY
         )
         assert old_login.status_code == HTTPStatus.OK
@@ -1001,11 +799,11 @@ class TestRotateCredentials:
         authenticated_user: AuthenticatedUser,
     ) -> None:
         """Issue #32: a database dump must not allow taking over an account."""
-        stored_verifier = await _read_stored_verifier(
+        stored_verifier = await read_stored_verifier(
             db_session, EXISTING_USER_LOOKUP_VALUE
         )
 
-        response = await _put_rotation(
+        response = await put_rotation(
             client,
             authenticated_user.headers,
             current_authentication_key=stored_verifier,
@@ -1025,10 +823,10 @@ class TestRotateCredentials:
         # rotates, in the same unit of work.
         clock.advance(timedelta(minutes=2))
 
-        response = await _put_rotation(client, authenticated_user.headers)
+        response = await put_rotation(client, authenticated_user.headers)
 
         assert response.status_code == HTTPStatus.NO_CONTENT
-        assert await _stored_token_hashes(db_session) == set()
+        assert await read_stored_token_hashes(db_session) == set()
 
     @pytest.mark.usefixtures("authenticated_user")
     @pytest.mark.parametrize(
@@ -1041,10 +839,10 @@ class TestRotateCredentials:
     async def test_a_rejected_request_does_not_rotate_the_credentials(
         self, client: AsyncClient, headers: dict[str, str]
     ) -> None:
-        response = await _put_rotation(client, headers)
+        response = await put_rotation(client, headers)
 
         assert response.status_code == HTTPStatus.UNAUTHORIZED
-        login = await _post_login(
+        login = await post_login(
             client, EXISTING_USER_LOOKUP_VALUE, DEFAULT_AUTHENTICATION_KEY
         )
         assert login.status_code == HTTPStatus.OK
@@ -1054,84 +852,84 @@ class TestRotateCredentials:
         [
             pytest.param({}, id="empty-body"),
             pytest.param(
-                _valid_rotate_payload(current_authentication_key=""),
+                valid_rotate_payload(current_authentication_key=""),
                 id="current-key-empty",
             ),
             pytest.param(
-                _valid_rotate_payload(new_authentication_key=""), id="new-key-empty"
+                valid_rotate_payload(new_authentication_key=""), id="new-key-empty"
             ),
             pytest.param(
-                _valid_rotate_payload(
+                valid_rotate_payload(
                     new_authentication_key=NON_CANONICAL_AUTHENTICATION_KEY
                 ),
                 id="new-key-non-canonical",
             ),
-            pytest.param(_valid_rotate_payload(new_salt=""), id="salt-empty"),
+            pytest.param(valid_rotate_payload(new_salt=""), id="salt-empty"),
             pytest.param(
-                _valid_rotate_payload(new_salt=OVERSIZED_SALT), id="salt-oversized"
+                valid_rotate_payload(new_salt=OVERSIZED_SALT), id="salt-oversized"
             ),
             pytest.param(
-                _valid_rotate_payload(new_salt=NEW_SALT[:-1]), id="salt-missing-padding"
+                valid_rotate_payload(new_salt=NEW_SALT[:-1]), id="salt-missing-padding"
             ),
             pytest.param(
-                _valid_rotate_payload(new_salt=NEW_SALT + "A"),
+                valid_rotate_payload(new_salt=NEW_SALT + "A"),
                 id="salt-extra-character",
             ),
             pytest.param(
-                _valid_rotate_payload(new_salt=base64.b64encode(b"b" * 31).decode()),
+                valid_rotate_payload(new_salt=base64.b64encode(b"b" * 31).decode()),
                 id="salt-31-bytes",
             ),
             pytest.param(
-                _valid_rotate_payload(new_salt=base64.b64encode(b"b" * 33).decode()),
+                valid_rotate_payload(new_salt=base64.b64encode(b"b" * 33).decode()),
                 id="salt-33-bytes",
             ),
             pytest.param(
-                _valid_rotate_payload(new_salt=NEW_SALT[:-2] + "9="),
+                valid_rotate_payload(new_salt=NEW_SALT[:-2] + "9="),
                 id="salt-non-canonical",
             ),
             pytest.param(
-                _valid_rotate_payload(
+                valid_rotate_payload(
                     current_authentication_key=OVERSIZED_AUTHENTICATION_KEY
                 ),
                 id="current-key-oversized",
             ),
             pytest.param(
-                _valid_rotate_payload(
+                valid_rotate_payload(
                     new_authentication_key=OVERSIZED_AUTHENTICATION_KEY
                 ),
                 id="new-key-oversized",
             ),
             pytest.param(
-                _valid_rotate_payload(new_kdf_memory_kb=-1), id="memory-negative"
+                valid_rotate_payload(new_kdf_memory_kb=-1), id="memory-negative"
             ),
-            pytest.param(_valid_rotate_payload(new_kdf_memory_kb=0), id="memory-zero"),
+            pytest.param(valid_rotate_payload(new_kdf_memory_kb=0), id="memory-zero"),
             pytest.param(
-                _valid_rotate_payload(new_kdf_memory_kb=65_535),
+                valid_rotate_payload(new_kdf_memory_kb=65_535),
                 id="memory-below-minimum",
             ),
             pytest.param(
-                _valid_rotate_payload(new_kdf_memory_kb=1_048_577),
+                valid_rotate_payload(new_kdf_memory_kb=1_048_577),
                 id="memory-above-maximum",
             ),
             pytest.param(
-                _valid_rotate_payload(new_kdf_iterations=-1), id="iterations-negative"
+                valid_rotate_payload(new_kdf_iterations=-1), id="iterations-negative"
             ),
             pytest.param(
-                _valid_rotate_payload(new_kdf_iterations=0), id="iterations-zero"
+                valid_rotate_payload(new_kdf_iterations=0), id="iterations-zero"
             ),
             pytest.param(
-                _valid_rotate_payload(new_kdf_iterations=2),
+                valid_rotate_payload(new_kdf_iterations=2),
                 id="iterations-below-minimum",
             ),
             pytest.param(
-                _valid_rotate_payload(new_kdf_iterations=11),
+                valid_rotate_payload(new_kdf_iterations=11),
                 id="iterations-above-maximum",
             ),
             pytest.param(
-                _valid_rotate_payload(new_kdf_parallelism=-1), id="parallelism-negative"
+                valid_rotate_payload(new_kdf_parallelism=-1), id="parallelism-negative"
             ),
             pytest.param(
-                _valid_rotate_payload(new_kdf_parallelism=0), id="parallelism-zero"
+                valid_rotate_payload(new_kdf_parallelism=0), id="parallelism-zero"
             ),
         ],
     )
@@ -1158,11 +956,11 @@ class TestLogout:
         db_session: AsyncSession,
         authenticated_user: AuthenticatedUser,
     ) -> None:
-        response = await _delete_session(client, authenticated_user.headers)
+        response = await delete_session(client, authenticated_user.headers)
 
         assert response.status_code == HTTPStatus.NO_CONTENT
         assert response.content == b""
-        assert await _stored_token_hashes(db_session) == set()
+        assert await read_stored_token_hashes(db_session) == set()
 
     async def test_a_logout_keeps_the_other_sessions_of_the_user(
         self,
@@ -1170,15 +968,15 @@ class TestLogout:
         db_session: AsyncSession,
         authenticated_user: AuthenticatedUser,
     ) -> None:
-        second_login = await _post_login(
+        second_login = await post_login(
             client, EXISTING_USER_LOOKUP_VALUE, DEFAULT_AUTHENTICATION_KEY
         )
         second_token = second_login.json()["session_token"]
 
-        await _delete_session(client, authenticated_user.headers)
+        await delete_session(client, authenticated_user.headers)
 
-        assert await _stored_token_hashes(db_session) == {_hash_of(second_token)}
-        still_valid = await _put_rotation(client, _bearer(second_token))
+        assert await read_stored_token_hashes(db_session) == {hash_of(second_token)}
+        still_valid = await put_rotation(client, bearer(second_token))
         assert still_valid.status_code == HTTPStatus.NO_CONTENT
 
     async def test_a_logout_that_also_records_a_use_deletes_the_session(
@@ -1192,10 +990,10 @@ class TestLogout:
         # logs out, in the same unit of work.
         clock.advance(timedelta(minutes=2))
 
-        response = await _delete_session(client, authenticated_user.headers)
+        response = await delete_session(client, authenticated_user.headers)
 
         assert response.status_code == HTTPStatus.NO_CONTENT
-        assert await _stored_token_hashes(db_session) == set()
+        assert await read_stored_token_hashes(db_session) == set()
 
     async def test_a_rejected_logout_deletes_no_session(
         self,
@@ -1203,11 +1001,11 @@ class TestLogout:
         db_session: AsyncSession,
         authenticated_user: AuthenticatedUser,
     ) -> None:
-        response = await _delete_session(client, _bearer(UNSTORED_SESSION_TOKEN))
+        response = await delete_session(client, bearer(UNSTORED_SESSION_TOKEN))
 
         assert response.status_code == HTTPStatus.UNAUTHORIZED
-        assert await _stored_token_hashes(db_session) == {
-            _hash_of(authenticated_user.token)
+        assert await read_stored_token_hashes(db_session) == {
+            hash_of(authenticated_user.token)
         }
 
 
@@ -1218,8 +1016,8 @@ async def _probe_session(client: AsyncClient, token: str) -> Response:
     authenticated: INVALID_CREDENTIALS means the session was accepted, and
     INVALID_SESSION that it was not.
     """
-    return await _put_rotation(
-        client, _bearer(token), current_authentication_key=OTHER_AUTHENTICATION_KEY
+    return await put_rotation(
+        client, bearer(token), current_authentication_key=OTHER_AUTHENTICATION_KEY
     )
 
 
@@ -1256,14 +1054,14 @@ class TestSessionTokenConfidentiality:
     ) -> None:
         await create_registered_user()
         with caplog.at_level(logging.DEBUG):
-            login = await _post_login(
+            login = await post_login(
                 client, EXISTING_USER_LOOKUP_VALUE, DEFAULT_AUTHENTICATION_KEY
             )
             token = login.json()["session_token"]
             responses = [
-                await send_request(client, _bearer(token)),
-                await send_request(client, _bearer(token)),
-                await send_request(client, _bearer(NON_CANONICAL_SESSION_TOKEN)),
+                await send_request(client, bearer(token)),
+                await send_request(client, bearer(token)),
+                await send_request(client, bearer(NON_CANONICAL_SESSION_TOKEN)),
             ]
 
         assert [response.status_code for response in responses] == [
@@ -1282,7 +1080,7 @@ class TestUsernameBlindIndex:
     async def test_a_registration_stores_the_keyed_index_and_not_the_lookup_value(
         self, client: AsyncClient, db_session: AsyncSession
     ) -> None:
-        payload = _valid_register_payload(username_hash=EXISTING_USER_LOOKUP_VALUE)
+        payload = valid_register_payload(username_hash=EXISTING_USER_LOOKUP_VALUE)
 
         response = await client.post("/users", json=payload)
 
@@ -1303,7 +1101,7 @@ class TestUsernameBlindIndex:
         """A row keyed by the client value, as before ADR-009, must not match."""
         await create_registered_user(username_index=EXISTING_USER_LOOKUP_VALUE)
 
-        response = await _post_login(
+        response = await post_login(
             client, EXISTING_USER_LOOKUP_VALUE, DEFAULT_AUTHENTICATION_KEY
         )
 
@@ -1312,18 +1110,18 @@ class TestUsernameBlindIndex:
     async def test_the_lookup_value_and_the_index_are_neither_logged_nor_echoed(
         self, client: AsyncClient, caplog: pytest.LogCaptureFixture
     ) -> None:
-        payload = _valid_register_payload(username_hash=EXISTING_USER_LOOKUP_VALUE)
+        payload = valid_register_payload(username_hash=EXISTING_USER_LOOKUP_VALUE)
         username_index = compute_test_username_index(EXISTING_USER_LOOKUP_VALUE).value
 
         with caplog.at_level(logging.DEBUG):
             responses = [
                 await client.post("/users", json=payload),
                 await client.post("/users", json=payload),
-                await _post_login_options(client, EXISTING_USER_LOOKUP_VALUE),
-                await _post_login(
+                await post_login_options(client, EXISTING_USER_LOOKUP_VALUE),
+                await post_login(
                     client, EXISTING_USER_LOOKUP_VALUE, payload["authentication_key"]
                 ),
-                await _post_login(
+                await post_login(
                     client, EXISTING_USER_LOOKUP_VALUE, OTHER_AUTHENTICATION_KEY
                 ),
             ]
@@ -1352,7 +1150,7 @@ class TestAuthenticationKeyConfidentiality:
             pytest.param(
                 "POST",
                 "/users",
-                _valid_register_payload(
+                valid_register_payload(
                     authentication_key=NON_CANONICAL_AUTHENTICATION_KEY
                 ),
                 id="registration",
@@ -1360,7 +1158,7 @@ class TestAuthenticationKeyConfidentiality:
             pytest.param(
                 "PUT",
                 "/users/me/credentials",
-                _valid_rotate_payload(
+                valid_rotate_payload(
                     current_authentication_key=NON_CANONICAL_AUTHENTICATION_KEY
                 ),
                 id="rotation-current-key",
@@ -1368,7 +1166,7 @@ class TestAuthenticationKeyConfidentiality:
             pytest.param(
                 "PUT",
                 "/users/me/credentials",
-                _valid_rotate_payload(
+                valid_rotate_payload(
                     new_authentication_key=NON_CANONICAL_AUTHENTICATION_KEY
                 ),
                 id="rotation-new-key",
@@ -1397,18 +1195,18 @@ class TestAuthenticationKeyConfidentiality:
         self, client: AsyncClient, caplog: pytest.LogCaptureFixture
     ) -> None:
         with caplog.at_level(logging.DEBUG):
-            registration = await client.post("/users", json=_valid_register_payload())
-            rejected_login = await _post_login(
+            registration = await client.post("/users", json=valid_register_payload())
+            rejected_login = await post_login(
                 client, NEW_USERNAME_HASH, OTHER_AUTHENTICATION_KEY
             )
-            login = await _post_login(
+            login = await post_login(
                 client, NEW_USERNAME_HASH, DEFAULT_AUTHENTICATION_KEY
             )
-            headers = _bearer(login.json()["session_token"])
-            rejected_rotation = await _put_rotation(
+            headers = bearer(login.json()["session_token"])
+            rejected_rotation = await put_rotation(
                 client, headers, current_authentication_key=OTHER_AUTHENTICATION_KEY
             )
-            rotation = await _put_rotation(client, headers)
+            rotation = await put_rotation(client, headers)
 
         responses = [registration, rejected_login, login, rejected_rotation, rotation]
         assert [response.status_code for response in responses] == [
@@ -1461,7 +1259,7 @@ class TestConcurrentModification:
             SqlAlchemyUserRepository, "find_by_id_for_update", find_then_lose_the_race
         )
 
-        response = await _put_rotation(client, authenticated_user.headers)
+        response = await put_rotation(client, authenticated_user.headers)
 
         assert response.status_code == HTTPStatus.CONFLICT
         assert response.json()["code"] == "USER_CONCURRENT_MODIFICATION"
@@ -1490,7 +1288,7 @@ class TestCorruptedRecord:
                 id="login",
             ),
             pytest.param(
-                "PUT", "/users/me/credentials", _valid_rotate_payload(), id="rotation"
+                "PUT", "/users/me/credentials", valid_rotate_payload(), id="rotation"
             ),
         ],
     )
@@ -1513,7 +1311,7 @@ class TestCorruptedRecord:
 
         with caplog.at_level(logging.DEBUG):
             response = await non_raising_client.request(
-                method, path, json=payload, headers=_bearer(token.value)
+                method, path, json=payload, headers=bearer(token.value)
             )
 
         assert response.status_code == HTTPStatus.INTERNAL_SERVER_ERROR
@@ -1551,7 +1349,7 @@ class TestCorruptedRecord:
         await corrupt_stored_sessions()
 
         with caplog.at_level(logging.DEBUG):
-            response = await send_request(non_raising_client, _bearer(token.value))
+            response = await send_request(non_raising_client, bearer(token.value))
 
         assert response.status_code == HTTPStatus.INTERNAL_SERVER_ERROR
         assert response.json()["code"] == "INTERNAL_SERVER_ERROR"
@@ -1597,11 +1395,9 @@ class TestDatabaseUnavailable:
                 },
                 id="login",
             ),
+            pytest.param("POST", "/users", valid_register_payload(), id="registration"),
             pytest.param(
-                "POST", "/users", _valid_register_payload(), id="registration"
-            ),
-            pytest.param(
-                "PUT", "/users/me/credentials", _valid_rotate_payload(), id="rotation"
+                "PUT", "/users/me/credentials", valid_rotate_payload(), id="rotation"
             ),
             pytest.param("DELETE", "/auth/session", None, id="logout"),
         ],
@@ -1614,7 +1410,7 @@ class TestDatabaseUnavailable:
         payload: dict[str, Any] | None,
     ) -> None:
         # Well-formed, so that the session lookup is reached and fails there.
-        headers = _bearer(Sha256SessionTokenService().generate_token().value)
+        headers = bearer(Sha256SessionTokenService().generate_token().value)
 
         response = await unreachable_database_client.request(
             method, path, json=payload, headers=headers
@@ -1645,8 +1441,8 @@ class TestDatabaseUnavailable:
         engine = create_async_engine(make_unreachable(make_url(test_database_url)))
 
         try:
-            async with _api_client(async_sessionmaker(bind=engine)) as client:
-                response = await _post_login_options(client, UNKNOWN_USERNAME_HASH)
+            async with api_client(async_sessionmaker(bind=engine)) as client:
+                response = await post_login_options(client, UNKNOWN_USERNAME_HASH)
         finally:
             await engine.dispose()
 
