@@ -108,6 +108,17 @@ class TestRotateCredentials:
 
         assert not uow.committed
 
+    async def test_a_wrong_current_key_is_rejected(
+        self, use_case: RotateCredentials, uow: FakeUnitOfWork, existing_user: User
+    ) -> None:
+        with pytest.raises(InvalidCredentialsError):
+            await use_case(
+                _session_of(existing_user.id.value),
+                _command(current_authentication_key=OTHER_AUTHENTICATION_KEY),
+            )
+
+        assert not uow.committed
+
     async def test_the_stored_verifier_replayed_as_current_key_is_rejected(
         self, use_case: RotateCredentials, uow: FakeUnitOfWork, existing_user: User
     ) -> None:
@@ -191,7 +202,7 @@ class TestSessionRevocation:
 
         assert await _is_stored(uow, other_session)
 
-    async def test_a_wrong_current_key_is_rejected_and_revokes_no_session(
+    async def test_a_wrong_current_key_revokes_no_session(
         self,
         use_case: RotateCredentials,
         uow: FakeUnitOfWork,
