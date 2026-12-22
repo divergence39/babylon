@@ -146,7 +146,7 @@ class TestServerSecrets:
 class TestSecretIndependence:
     """Server secrets must be independent: a reused value is rejected."""
 
-    def test_every_secret_setting_is_checked_for_independence(self) -> None:
+    def test_every_secret_setting_is_tested_and_checked_for_independence(self) -> None:
         secret_fields = {
             name
             for name, field in Settings.model_fields.items()
@@ -154,6 +154,8 @@ class TestSecretIndependence:
         }
 
         assert set(_INDEPENDENT_SECRETS) == secret_fields
+        # A secret missing from the tests would escape every rule they check.
+        assert set(SECRETS) == secret_fields
 
     @pytest.mark.parametrize(
         ("first", "second"),
