@@ -3,6 +3,7 @@
 import base64
 from typing import Any
 
+import pytest
 from httpx import AsyncClient, Response
 
 from tests.integration.factories import (
@@ -85,3 +86,25 @@ async def delete_session(client: AsyncClient, headers: dict[str, str]) -> Respon
 
 def bearer(token: str) -> dict[str, str]:
     return {"Authorization": f"Bearer {token}"}
+
+
+EVERY_ENDPOINT = [
+    pytest.param(
+        "POST",
+        "/auth/login-options",
+        {"username_hash": UNKNOWN_USERNAME_HASH},
+        id="login-options",
+    ),
+    pytest.param(
+        "POST",
+        "/auth/login",
+        {
+            "username_hash": UNKNOWN_USERNAME_HASH,
+            "authentication_key": DEFAULT_AUTHENTICATION_KEY,
+        },
+        id="login",
+    ),
+    pytest.param("POST", "/users", valid_register_payload(), id="registration"),
+    pytest.param("PUT", "/users/me/credentials", valid_rotate_payload(), id="rotation"),
+    pytest.param("DELETE", "/auth/session", None, id="logout"),
+]

@@ -13,7 +13,7 @@ from babylon.auth.infrastructure.database.repositories import (
     SqlAlchemyUserRepository,
 )
 from babylon.shared.infrastructure.database.availability import (
-    reporting_unavailability,
+    bounded_database_operation,
 )
 
 
@@ -79,13 +79,13 @@ class SqlAlchemyUnitOfWork(IUnitOfWork):
 
     async def commit(self) -> None:
         """Commit the active transaction."""
-        with reporting_unavailability():
+        async with bounded_database_operation():
             await self._get_session().commit()
             self._committed = True
 
     async def rollback(self) -> None:
         """Rollback the active transaction."""
-        with reporting_unavailability():
+        async with bounded_database_operation():
             await self._get_session().rollback()
 
     def _get_session(self) -> AsyncSession:

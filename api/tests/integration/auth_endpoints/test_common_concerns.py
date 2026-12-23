@@ -28,6 +28,7 @@ from tests.integration.factories import (
 from tests.integration.persistence import store_session_with_token
 
 from .api_requests import (
+    EVERY_ENDPOINT,
     NON_CANONICAL_AUTHENTICATION_KEY,
     OTHER_AUTHENTICATION_KEY,
     UNKNOWN_USERNAME_HASH,
@@ -619,31 +620,7 @@ async def unreachable_database_client() -> AsyncGenerator[AsyncClient]:
 class TestDatabaseUnavailable:
     """Every endpoint reports a lost database as 503, not as a generic 500."""
 
-    @pytest.mark.parametrize(
-        ("method", "path", "payload"),
-        [
-            pytest.param(
-                "POST",
-                "/auth/login-options",
-                {"username_hash": UNKNOWN_USERNAME_HASH},
-                id="login-options",
-            ),
-            pytest.param(
-                "POST",
-                "/auth/login",
-                {
-                    "username_hash": UNKNOWN_USERNAME_HASH,
-                    "authentication_key": DEFAULT_AUTHENTICATION_KEY,
-                },
-                id="login",
-            ),
-            pytest.param("POST", "/users", valid_register_payload(), id="registration"),
-            pytest.param(
-                "PUT", "/users/me/credentials", valid_rotate_payload(), id="rotation"
-            ),
-            pytest.param("DELETE", "/auth/session", None, id="logout"),
-        ],
-    )
+    @pytest.mark.parametrize(("method", "path", "payload"), EVERY_ENDPOINT)
     async def test_an_unreachable_database_is_reported_as_503(
         self,
         unreachable_database_client: AsyncClient,

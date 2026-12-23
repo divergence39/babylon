@@ -7,6 +7,7 @@ from fastapi import FastAPI
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from babylon.shared.infrastructure.config import Settings
+from babylon.shared.infrastructure.database.availability import BoundedCloseConnection
 
 
 @asynccontextmanager
@@ -22,6 +23,7 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[None]:
         pool_pre_ping=True,
         echo=False,
         hide_parameters=True,
+        connect_args={"connection_class": BoundedCloseConnection},
     )
 
     app.state.session_factory = async_sessionmaker(
