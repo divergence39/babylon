@@ -28,12 +28,14 @@ UNSTORED_SESSION_TOKEN = base64.b64encode(b"u" * 32).decode()
 WRONG_SCHEME_HEADER = {"Authorization": "Basic dXNlcjpwYXNz"}
 
 
+# The KDF parameters differ from the defaults, so an endpoint that used those instead
+# of the client's would be noticed.
 def valid_register_payload(**overrides: Any) -> dict[str, Any]:
     return {
         "username_hash": NEW_USERNAME_HASH,
         "authentication_key": DEFAULT_AUTHENTICATION_KEY,
         "salt": VALID_SALT,
-        "kdf_memory_kb": 65536,
+        "kdf_memory_kb": 131072,
         "kdf_iterations": 10,
         "kdf_parallelism": 8,
         **overrides,
@@ -45,9 +47,9 @@ def valid_rotate_payload(**overrides: Any) -> dict[str, Any]:
         "current_authentication_key": DEFAULT_AUTHENTICATION_KEY,
         "new_authentication_key": NEW_AUTHENTICATION_KEY,
         "new_salt": NEW_SALT,
-        "new_kdf_memory_kb": 65536,
+        "new_kdf_memory_kb": 131072,
         "new_kdf_iterations": 10,
-        "new_kdf_parallelism": 4,
+        "new_kdf_parallelism": 8,
         **overrides,
     }
 
