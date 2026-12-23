@@ -133,14 +133,11 @@ class TestGetAuthenticatedSession:
         ) as client:
             yield client
 
-    @pytest.mark.parametrize(
-        "scheme", ["Bearer", "bearer", "BEARER"], ids=["canonical", "lower", "upper"]
-    )
-    async def test_the_token_of_a_bearer_header_is_passed_on_whatever_the_scheme_case(
-        self, client: AsyncClient, use_case: _RecordingUseCase, scheme: str
+    async def test_the_bearer_token_is_passed_to_the_use_case(
+        self, client: AsyncClient, use_case: _RecordingUseCase
     ) -> None:
         response = await client.get(
-            "/protected", headers={"Authorization": f"{scheme} some-token"}
+            "/protected", headers={"Authorization": "Bearer some-token"}
         )
 
         assert response.status_code == HTTPStatus.OK

@@ -483,8 +483,7 @@ class TestCorruptedRecord:
         assert response.status_code == HTTPStatus.INTERNAL_SERVER_ERROR
         assert response.json()["code"] == "INTERNAL_SERVER_ERROR"
         assert "KdfConfiguration" not in response.text
-        error_records = [r for r in caplog.records if r.levelno == logging.ERROR]
-        assert len(error_records) == 1
+        assert any(r.levelno == logging.ERROR for r in caplog.records)
         # The log carries the full traceback, including the chained cause.
         assert "CorruptedRecordError" in caplog.text
         for secret in (

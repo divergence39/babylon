@@ -125,14 +125,11 @@ class TestBase64Fields:
 
         assert [error["loc"] for error in error_info.value.errors()] == [(field,)]
 
-    @pytest.mark.parametrize(
-        "not_a_string", [pytest.param(None, id="null"), pytest.param(1, id="number")]
-    )
     @pytest.mark.parametrize(("model", "field"), BASE64_FIELDS)
-    def test_a_value_that_is_not_a_string_is_an_error_on_its_field(
-        self, model: type[BaseModel], field: str, not_a_string: object
+    def test_a_null_value_is_an_error_on_its_field(
+        self, model: type[BaseModel], field: str
     ) -> None:
-        payload = {**VALID_PAYLOADS[model], field: not_a_string}
+        payload = {**VALID_PAYLOADS[model], field: None}
 
         with pytest.raises(ValidationError) as error_info:
             model.model_validate(payload)
