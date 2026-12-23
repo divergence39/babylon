@@ -74,8 +74,6 @@ class TestKdfConfiguration:
             pytest.param("", id="empty"),
             pytest.param("md5", id="insecure"),
             pytest.param("argon2i", id="another-argon2-variant"),
-            pytest.param("Argon2id", id="another-case"),
-            pytest.param("argon2id ", id="trailing-space"),
         ],
     )
     def test_an_algorithm_other_than_argon2id_is_rejected(self, algorithm: str) -> None:

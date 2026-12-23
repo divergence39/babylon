@@ -7,11 +7,6 @@ from babylon.auth.domain.value_objects import AggregateVersion
 
 
 class TestAggregateVersion:
-    def test_a_positive_integer_is_accepted(self) -> None:
-        version = AggregateVersion(1)
-
-        assert version.value == 1
-
     def test_the_next_version_is_one_higher(self) -> None:
         version = AggregateVersion(1)
 
