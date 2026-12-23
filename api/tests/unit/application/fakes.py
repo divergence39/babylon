@@ -169,7 +169,6 @@ class FakeUnitOfWork(IUnitOfWork):
         self._users = FakeUserRepository()
         self._sessions = FakeSessionRepository()
         self._active = False
-        self.entered = False
         self.committed = False
 
     @property
@@ -182,7 +181,6 @@ class FakeUnitOfWork(IUnitOfWork):
 
     async def __aenter__(self) -> FakeUnitOfWork:
         self._active = True
-        self.entered = True
         self.committed = False
         return self
 

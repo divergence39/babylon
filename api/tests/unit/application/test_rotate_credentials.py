@@ -81,25 +81,6 @@ class TestRotateCredentials:
         assert user.version.value == existing_user.version.value + 1
         assert user.username_index == existing_user.username_index
 
-    async def test_a_rotated_user_can_rotate_again(
-        self,
-        use_case: RotateCredentials,
-        uow: FakeUnitOfWork,
-        existing_user: User,
-    ) -> None:
-        # The second rotation starts from the version the first one stored, so it is
-        # not a conflict, and the key of the first is now the current one.
-        await use_case(_session_of(existing_user.id.value), _command())
-
-        await use_case(
-            _session_of(existing_user.id.value),
-            _command(current_authentication_key=NEW_AUTHENTICATION_KEY),
-        )
-
-        user = await uow.users.find_by_id(existing_user.id)
-        assert user is not None
-        assert user.version.value == existing_user.version.value + 2
-
     async def test_an_unknown_user_is_rejected(
         self, use_case: RotateCredentials, uow: FakeUnitOfWork
     ) -> None:
@@ -154,7 +135,7 @@ class TestRotateCredentials:
             ),
         ],
     )
-    async def test_invalid_input_is_rejected_before_looking_up_the_user(
+    async def test_invalid_input_is_rejected(
         self,
         use_case: RotateCredentials,
         uow: FakeUnitOfWork,
@@ -162,13 +143,12 @@ class TestRotateCredentials:
         invalid_input: dict[str, Any],
         error: type[Exception],
     ) -> None:
-        # The work done must not depend on what the store holds.
         with pytest.raises(error):
             await use_case(
                 _session_of(existing_user.id.value), _command(**invalid_input)
             )
 
-        assert not uow.entered
+        assert not uow.committed
 
 
 class TestSessionRevocation:

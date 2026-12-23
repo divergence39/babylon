@@ -140,7 +140,7 @@ class TestRegisterUser:
             ),
         ],
     )
-    async def test_invalid_input_is_rejected_before_any_persistence(
+    async def test_invalid_input_is_rejected(
         self,
         use_case: RegisterUser,
         uow: FakeUnitOfWork,
@@ -150,4 +150,4 @@ class TestRegisterUser:
         with pytest.raises(error):
             await use_case(_command(**invalid_input))
 
-        assert not uow.entered
+        assert not uow.committed

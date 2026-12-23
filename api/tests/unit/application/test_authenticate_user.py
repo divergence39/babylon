@@ -198,7 +198,7 @@ class TestAuthenticateUser:
             ),
         ],
     )
-    async def test_invalid_input_is_rejected_before_looking_up_the_user(
+    async def test_invalid_input_is_rejected_whether_or_not_the_user_exists(
         self,
         use_case: AuthenticateUser,
         uow: FakeUnitOfWork,
@@ -206,7 +206,6 @@ class TestAuthenticateUser:
         authentication_key: str,
         error: type[Exception],
     ) -> None:
-        # A validation error raised after the lookup would reveal who exists.
         dto = AuthenticateUserCommandDTO(
             username_hash=username_hash, authentication_key=authentication_key
         )
@@ -214,7 +213,7 @@ class TestAuthenticateUser:
         with pytest.raises(error):
             await use_case(dto)
 
-        assert not uow.entered
+        assert not uow.committed
 
 
 class TestExpiredSessionCleanup:

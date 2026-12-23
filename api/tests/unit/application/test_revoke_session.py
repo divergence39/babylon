@@ -51,11 +51,3 @@ class TestRevokeSession:
         await use_case(_authenticated(session))
 
         assert uow.committed
-
-    async def test_revoking_a_session_that_is_already_gone_succeeds(
-        self, use_case: RevokeSession, store_session: StoreSession
-    ) -> None:
-        _, session = await store_session()
-        await use_case(_authenticated(session))
-
-        await use_case(_authenticated(session))

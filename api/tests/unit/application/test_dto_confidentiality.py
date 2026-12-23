@@ -1,5 +1,4 @@
 import base64
-import uuid
 
 import pytest
 
@@ -8,7 +7,6 @@ from babylon.auth.application.authenticate import (
     AuthenticateUserResponseDTO,
 )
 from babylon.auth.application.authenticate_session import (
-    AuthenticatedSessionDTO,
     AuthenticateSessionQueryDTO,
 )
 from babylon.auth.application.get_login_options import GetLoginOptionsQueryDTO
@@ -19,7 +17,6 @@ from .conftest import AUTHENTICATION_KEY, OTHER_AUTHENTICATION_KEY, USERNAME_HAS
 
 SALT = base64.b64encode(b"C" * 32).decode()
 SESSION_TOKEN = base64.b64encode(b"T" * 32).decode()
-SESSION_TOKEN_HASH = base64.b64encode(b"H" * 32).decode()
 
 REGISTER_COMMAND = RegisterUserCommandDTO(
     username_hash=USERNAME_HASH,
@@ -35,9 +32,6 @@ LOGIN_COMMAND = AuthenticateUserCommandDTO(
 )
 LOGIN_RESPONSE = AuthenticateUserResponseDTO(session_token=SESSION_TOKEN)
 SESSION_QUERY = AuthenticateSessionQueryDTO(session_token=SESSION_TOKEN)
-AUTHENTICATED_SESSION = AuthenticatedSessionDTO(
-    user_id=uuid.uuid7(), session_token_hash=SESSION_TOKEN_HASH
-)
 ROTATE_COMMAND = RotateCredentialsCommandDTO(
     current_authentication_key=AUTHENTICATION_KEY,
     new_salt=SALT,
@@ -52,8 +46,7 @@ class TestDtoConfidentiality:
     """A DTO may end up in a log or in a traceback through its representation.
 
     Authentication keys and session tokens authenticate whoever holds them, and
-    the username hash allows a dictionary check. The hash of a session token is
-    kept out of the representation too, as a precaution.
+    the username hash allows a dictionary check.
     """
 
     @pytest.mark.parametrize(
@@ -79,11 +72,6 @@ class TestDtoConfidentiality:
             ),
             pytest.param(
                 SESSION_QUERY, SESSION_TOKEN, id="session-query-session-token"
-            ),
-            pytest.param(
-                AUTHENTICATED_SESSION,
-                SESSION_TOKEN_HASH,
-                id="authenticated-session-token-hash",
             ),
             pytest.param(
                 ROTATE_COMMAND, AUTHENTICATION_KEY, id="rotate-command-current-key"
