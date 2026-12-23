@@ -9,6 +9,7 @@ from babylon.auth.application.authenticate import (
 from babylon.auth.domain.entities import (
     SESSION_ABSOLUTE_LIFETIME,
     SESSION_IDLE_TIMEOUT,
+    Session,
     User,
 )
 from babylon.auth.domain.exceptions import (
@@ -37,6 +38,10 @@ from .fakes import (
 )
 
 UNKNOWN_USERNAME_HASH = "a" * 42 + "A="
+
+
+class _CleanupError(Exception):
+    """Stands for a storage failure while the expired sessions are deleted."""
 
 
 @pytest.fixture
@@ -271,3 +276,29 @@ class TestExpiredSessionCleanup:
         await use_case(dto)
 
         assert await uow.sessions.find_by_token_hash(unexpired.token_hash) is not None
+
+    async def test_a_failed_cleanup_opens_no_session(
+        self,
+        use_case: AuthenticateUser,
+        uow: FakeUnitOfWork,
+        store_session: StoreSession,
+        existing_user: User,
+        dto: AuthenticateUserCommandDTO,
+        monkeypatch: pytest.MonkeyPatch,
+    ) -> None:
+        # Specification section 5.3: the cleanup shares the transaction of the login,
+        # so a login whose cleanup fails must not store its session.
+        _, expired = await store_session(
+            user_id=existing_user.id, last_used_ago=SESSION_IDLE_TIMEOUT
+        )
+
+        async def fail_to_delete(session: Session) -> None:
+            raise _CleanupError(session.user_id)
+
+        monkeypatch.setattr(uow.sessions, "delete_if_unchanged", fail_to_delete)
+
+        with pytest.raises(_CleanupError):
+            await use_case(dto)
+
+        stored = await uow.sessions.find_all_of_user(existing_user.id)
+        assert [session.token_hash for session in stored] == [expired.token_hash]
