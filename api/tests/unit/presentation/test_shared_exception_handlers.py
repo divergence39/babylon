@@ -153,6 +153,20 @@ class TestSharedExceptionHandlers:
         assert response.status_code == HTTPStatus.UNPROCESSABLE_CONTENT
         assert "confidential-value" not in caplog.text
 
+    async def test_the_headers_of_a_rejected_request_are_never_logged(
+        self, client: AsyncClient, caplog: pytest.LogCaptureFixture
+    ) -> None:
+        """The Authorization header holds the session token."""
+        with caplog.at_level(logging.DEBUG):
+            response = await client.post(
+                "/test/validation-error",
+                json={"value": "not-an-integer"},
+                headers={"Authorization": "Bearer confidential-token"},
+            )
+
+        assert response.status_code == HTTPStatus.UNPROCESSABLE_CONTENT
+        assert "confidential-token" not in caplog.text
+
     @pytest.mark.parametrize(
         "route",
         [
