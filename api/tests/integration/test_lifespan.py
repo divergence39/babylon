@@ -1,10 +1,36 @@
+from http import HTTPStatus
+
 import pytest
 from fastapi import FastAPI
+from httpx import ASGITransport, AsyncClient
 from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
+from starlette.datastructures import State
 
+from babylon.main import app
 from babylon.shared.presentation.lifespan import lifespan
 from tests.settings_environment import set_settings_environment
+
+from .auth_endpoints.api_requests import UNKNOWN_USERNAME_HASH, post_login_options
+
+
+async def test_the_application_serves_a_request_with_its_own_dependencies(
+    test_database_url: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The endpoint tests replace the dependencies that read what startup stores."""
+    set_settings_environment(monkeypatch, database_url=test_database_url)
+    # The application is shared by the whole process: leave its state as it was.
+    monkeypatch.setattr(app, "state", State())
+
+    async with (
+        app.router.lifespan_context(app),
+        AsyncClient(
+            transport=ASGITransport(app=app), base_url="http://testserver"
+        ) as client,
+    ):
+        response = await post_login_options(client, UNKNOWN_USERNAME_HASH)
+
+    assert response.status_code == HTTPStatus.OK
 
 
 async def test_database_errors_do_not_expose_bound_parameters(
