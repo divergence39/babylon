@@ -1,5 +1,6 @@
 import base64
 import logging
+from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from http import HTTPStatus
 from typing import Any
@@ -40,7 +41,6 @@ from .api_requests import (
     OTHER_AUTHENTICATION_KEY,
     OVERSIZED_AUTHENTICATION_KEY,
     OVERSIZED_SALT,
-    WRONG_SCHEME_HEADER,
     post_login,
     post_login_options,
     put_rotation,
@@ -269,18 +269,22 @@ class TestRotateCredentials:
         assert response.status_code == HTTPStatus.NO_CONTENT
         assert await read_stored_token_hashes(db_session) == set()
 
-    @pytest.mark.usefixtures("authenticated_user")
     @pytest.mark.parametrize(
-        "headers",
+        "build_headers",
         [
-            pytest.param({}, id="no-header"),
-            pytest.param(WRONG_SCHEME_HEADER, id="basic-scheme"),
+            pytest.param(lambda _token: {}, id="no-header"),
+            pytest.param(
+                lambda token: {"Authorization": f"Basic {token}"}, id="basic-scheme"
+            ),
         ],
     )
     async def test_a_rejected_request_does_not_rotate_the_credentials(
-        self, client: AsyncClient, headers: dict[str, str]
+        self,
+        client: AsyncClient,
+        authenticated_user: AuthenticatedUser,
+        build_headers: Callable[[str], dict[str, str]],
     ) -> None:
-        response = await put_rotation(client, headers)
+        response = await put_rotation(client, build_headers(authenticated_user.token))
 
         assert response.status_code == HTTPStatus.UNAUTHORIZED
         login = await post_login(

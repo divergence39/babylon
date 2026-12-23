@@ -25,7 +25,6 @@ VALID_SALT = base64.b64encode(b"a" * 32).decode()
 OVERSIZED_SALT = "a" * 10_000
 # Canonical, but no test ever stores a session under it.
 UNSTORED_SESSION_TOKEN = base64.b64encode(b"u" * 32).decode()
-WRONG_SCHEME_HEADER = {"Authorization": "Basic dXNlcjpwYXNz"}
 
 
 # The KDF parameters differ from the defaults, so an endpoint that used those instead

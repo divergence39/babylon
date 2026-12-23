@@ -33,7 +33,6 @@ from .api_requests import (
     OTHER_AUTHENTICATION_KEY,
     UNKNOWN_USERNAME_HASH,
     UNSTORED_SESSION_TOKEN,
-    WRONG_SCHEME_HEADER,
     bearer,
     delete_session,
     post_login,
@@ -95,6 +94,15 @@ def _sends_a_stored_session(
     return setup
 
 
+async def _sends_a_valid_token_with_another_scheme(
+    _client: AsyncClient,
+    _uow: SqlAlchemyUnitOfWork,
+    authenticated_user: AuthenticatedUser,
+) -> dict[str, str]:
+    """Reject by the scheme alone: the token would be accepted as a bearer one."""
+    return {"Authorization": f"Basic {authenticated_user.token}"}
+
+
 async def _sends_a_revoked_session(
     client: AsyncClient,
     _uow: SqlAlchemyUnitOfWork,
@@ -107,7 +115,7 @@ async def _sends_a_revoked_session(
 
 _REJECTED_SESSION_CASES = [
     pytest.param(_sends({}), id="no-header"),
-    pytest.param(_sends(WRONG_SCHEME_HEADER), id="basic-scheme"),
+    pytest.param(_sends_a_valid_token_with_another_scheme, id="basic-scheme"),
     pytest.param(_sends({"Authorization": "Bearer"}), id="bearer-without-value"),
     pytest.param(_sends({"Authorization": "Bearer "}), id="bearer-with-blank-value"),
     pytest.param(_sends(bearer("not-a-token")), id="malformed-token"),
