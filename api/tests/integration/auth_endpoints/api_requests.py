@@ -88,7 +88,6 @@ def bearer(token: str) -> dict[str, str]:
     return {"Authorization": f"Bearer {token}"}
 
 
-# Method, path and valid payload of each endpoint, for the behaviour they share.
 EVERY_ENDPOINT = [
     pytest.param(
         "POST",

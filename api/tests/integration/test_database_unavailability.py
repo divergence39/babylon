@@ -254,7 +254,7 @@ async def test_a_wait_for_a_lock_beyond_the_limit_is_reported_as_unavailable(
 ) -> None:
     async with engine.connect() as blocker:
         await blocker.execute(text("LOCK TABLE users IN ACCESS EXCLUSIVE MODE"))
-        # Connected first, so that only the wait for the lock meets the limit.
+        # Connect before the limit is shortened.
         await session.execute(text("SELECT 1"))
         monkeypatch.setattr(availability, "OPERATION_LIMIT_SECONDS", 0.2)
 

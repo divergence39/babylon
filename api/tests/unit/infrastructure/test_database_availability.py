@@ -65,7 +65,7 @@ async def test_an_operation_is_interrupted_at_its_own_limit(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(availability, "OPERATION_LIMIT_SECONDS", 0.05)
-    # Out of reach, so that only the limit of the operation can interrupt it.
+    # Puts the backstop out of reach.
     monkeypatch.setattr(availability, "BACKSTOP_MARGIN_SECONDS", 60)
 
     async with asyncio.timeout(5):
@@ -77,10 +77,9 @@ async def test_an_operation_is_interrupted_at_its_own_limit(
 async def test_the_cleanup_of_an_interrupted_operation_has_the_time_to_close(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    """A second interruption during the close would leak the connection."""
     monkeypatch.setattr(availability, "OPERATION_LIMIT_SECONDS", 0.01)
-    # The close outlasts the margin, so the backstop has to leave room for both.
     monkeypatch.setattr(availability, "CLOSE_LIMIT_SECONDS", 0.5)
+    # Shorter than the close, which the margin alone would not cover.
     monkeypatch.setattr(availability, "BACKSTOP_MARGIN_SECONDS", 0.25)
     is_closed = False
 
