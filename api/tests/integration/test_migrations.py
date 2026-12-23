@@ -6,8 +6,8 @@ import pytest
 from alembic import command
 from alembic.config import Config
 from alembic.script import ScriptDirectory
-from sqlalchemy import CheckConstraint, NullPool, text
-from sqlalchemy.ext.asyncio import create_async_engine
+from sqlalchemy import NullPool, text
+from sqlalchemy.ext.asyncio import AsyncConnection, create_async_engine
 
 from babylon.shared.infrastructure.database.base import Base
 
@@ -63,22 +63,52 @@ def test_the_migrated_database_matches_the_models(alembic_config: Config) -> Non
     command.check(alembic_config)
 
 
-def test_the_migrated_database_has_the_check_constraints_of_the_models(
-    test_database_url: str,
-) -> None:
-    """Alembic does not compare check constraints."""
-    migrated = _run_sql(
-        test_database_url,
-        "SELECT conrelid::regclass::text, conname FROM pg_constraint "
-        "WHERE contype = 'c' AND connamespace = 'public'::regnamespace",
-    )
+# The parts of the current schema, as PostgreSQL itself writes them, that
+# `alembic check` leaves out and the models declare today. It also leaves out the
+# method and the predicate of an index, but no model sets them. The names of the
+# primary keys are not read: only the migrations choose them.
+_PRIMARY_KEYS_CHECKS_AND_DEFAULTS = {
+    "primary-keys": (
+        "SELECT conrelid::regclass::text, pg_get_constraintdef(oid) "
+        "FROM pg_constraint "
+        "WHERE contype = 'p' AND connamespace = current_schema()::regnamespace "
+        # Alembic's own table has no model.
+        "AND conrelid::regclass::text <> 'alembic_version'"
+    ),
+    "check-constraints": (
+        "SELECT conrelid::regclass::text, conname, pg_get_constraintdef(oid) "
+        "FROM pg_constraint "
+        "WHERE contype = 'c' AND connamespace = current_schema()::regnamespace"
+    ),
+    "column-defaults": (
+        "SELECT table_name, column_name, column_default "
+        "FROM information_schema.columns "
+        "WHERE table_schema = current_schema() AND column_default IS NOT NULL"
+    ),
+}
 
-    assert set(migrated) == {
-        (table.name, constraint.name)
-        for table in Base.metadata.tables.values()
-        for constraint in table.constraints
-        if isinstance(constraint, CheckConstraint)
-    }
+
+@pytest.mark.parametrize(
+    "query",
+    _PRIMARY_KEYS_CHECKS_AND_DEFAULTS.values(),
+    ids=_PRIMARY_KEYS_CHECKS_AND_DEFAULTS.keys(),
+)
+async def test_the_migrations_and_the_models_agree_on_primary_keys_checks_and_defaults(
+    connection: AsyncConnection, query: str
+) -> None:
+    migrated = set(await connection.execute(text(query)))
+
+    # Rolled back with the connection, so it does not stay in the shared database.
+    await connection.execute(text("CREATE SCHEMA modelled"))
+    # Alone on the search path: the tables are created there, and PostgreSQL
+    # writes their names without a schema, as it does for the migrated ones.
+    await connection.execute(text("SET LOCAL search_path TO modelled"))
+    await connection.run_sync(Base.metadata.create_all, checkfirst=False)
+    modelled = set(await connection.execute(text(query)))
+
+    # Two empty results would match.
+    assert modelled
+    assert migrated == modelled
 
 
 def _run_sql(database_url: str, sql: str) -> list[Any]:
