@@ -39,6 +39,9 @@ NEW_SALT = base64.b64encode(b"T" * 32).decode()
 EXISTING_USER_LOOKUP_VALUE = "ziciPa56GT7tKXHt5xua255MCsQAAjsFQEQFfWcZyUU="
 # For a second user, stored next to one with the default id.
 OTHER_USER_ID = "018e6c4e-5e13-7fa3-aecd-8c4cc87ed166"
+OTHER_USERNAME_INDEX = "T09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT08="
+# A malformed digest that fits its column: a valid one followed by a newline would not.
+NEWLINE_IN_PLACE_OF_PADDING = base64.b64encode(b"B" * 32).decode()[:-1] + "\n"
 
 _DEFAULT_USER_ID = UUID("018e6c4e-5e13-7fa3-aecd-8c4cc87ed165")
 _DEFAULT_VERSION = AggregateVersion(1)

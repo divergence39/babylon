@@ -7,7 +7,9 @@ from alembic import command
 from alembic.config import Config
 from alembic.script import ScriptDirectory
 from sqlalchemy import NullPool, text
-from sqlalchemy.ext.asyncio import create_async_engine
+from sqlalchemy.ext.asyncio import AsyncConnection, create_async_engine
+
+from babylon.shared.infrastructure.database.base import Base
 
 from .conftest import ALEMBIC_INI_PATH
 
@@ -56,6 +58,59 @@ def test_an_explicit_database_url_takes_precedence_over_the_environment(
     command.upgrade(config, "head")
 
 
+def test_the_migrated_database_matches_the_models(alembic_config: Config) -> None:
+    """A model changed without its migration would only fail once deployed."""
+    command.check(alembic_config)
+
+
+# The parts of the current schema, as PostgreSQL itself writes them, that
+# `alembic check` leaves out and the models declare today. It also leaves out the
+# method and the predicate of an index, but no model sets them. The names of the
+# primary keys are not read: only the migrations choose them.
+_PRIMARY_KEYS_CHECKS_AND_DEFAULTS = {
+    "primary-keys": (
+        "SELECT conrelid::regclass::text, pg_get_constraintdef(oid) "
+        "FROM pg_constraint "
+        "WHERE contype = 'p' AND connamespace = current_schema()::regnamespace "
+        # Alembic's own table has no model.
+        "AND conrelid::regclass::text <> 'alembic_version'"
+    ),
+    "check-constraints": (
+        "SELECT conrelid::regclass::text, conname, pg_get_constraintdef(oid) "
+        "FROM pg_constraint "
+        "WHERE contype = 'c' AND connamespace = current_schema()::regnamespace"
+    ),
+    "column-defaults": (
+        "SELECT table_name, column_name, column_default "
+        "FROM information_schema.columns "
+        "WHERE table_schema = current_schema() AND column_default IS NOT NULL"
+    ),
+}
+
+
+@pytest.mark.parametrize(
+    "query",
+    _PRIMARY_KEYS_CHECKS_AND_DEFAULTS.values(),
+    ids=_PRIMARY_KEYS_CHECKS_AND_DEFAULTS.keys(),
+)
+async def test_the_migrations_and_the_models_agree_on_primary_keys_checks_and_defaults(
+    connection: AsyncConnection, query: str
+) -> None:
+    migrated = set(await connection.execute(text(query)))
+
+    # Rolled back with the connection, so it does not stay in the shared database.
+    await connection.execute(text("CREATE SCHEMA modelled"))
+    # Alone on the search path: the tables are created there, and PostgreSQL
+    # writes their names without a schema, as it does for the migrated ones.
+    await connection.execute(text("SET LOCAL search_path TO modelled"))
+    await connection.run_sync(Base.metadata.create_all, checkfirst=False)
+    modelled = set(await connection.execute(text(query)))
+
+    # Two empty results would match.
+    assert modelled
+    assert migrated == modelled
+
+
 def _run_sql(database_url: str, sql: str) -> list[Any]:
     """Run one statement in its own transaction, outside any test fixture."""
 
@@ -71,6 +126,7 @@ def _run_sql(database_url: str, sql: str) -> list[Any]:
     return asyncio.run(_run())
 
 
+_USERS_REVISION = "0001_create_users_table"
 _VERIFIER_REVISION = "0002_authentication_verifier"
 _BLIND_INDEX_REVISION = "0003_username_blind_index"
 _SESSIONS_REVISION = "0004_sessions_table"
@@ -137,11 +193,51 @@ def _table_exists(database_url: str, table_name: str) -> bool:
     return bool(_run_sql(database_url, query))
 
 
+def _schema_objects(database_url: str) -> set[str]:
+    """Name every table, index, constraint, trigger and function of the schema.
+
+    The table in which Alembic records the revision is left out.
+    """
+    names = _run_sql(
+        database_url,
+        "SELECT relname FROM pg_class WHERE relnamespace = 'public'::regnamespace "
+        "UNION SELECT conname FROM pg_constraint "
+        "WHERE connamespace = 'public'::regnamespace "
+        "UNION SELECT tgname FROM pg_trigger "
+        "UNION SELECT proname FROM pg_proc "
+        "WHERE pronamespace = 'public'::regnamespace",
+    )
+    return {name for (name,) in names if not name.startswith("alembic_version")}
+
+
 @pytest.fixture
-def restored_to_head(alembic_config: Config) -> Generator[None]:
-    """Let a test move the shared database through revisions, then restore it."""
+def restored_to_head(alembic_config: Config, test_database_url: str) -> Generator[None]:
+    """Let a test move the shared database through revisions, then rebuild it.
+
+    It starts again from an empty schema: a migration with a defect may leave
+    one that cannot be upgraded, and a user left by the test would break others.
+    """
     yield
+    _run_sql(test_database_url, "DROP SCHEMA public CASCADE")
+    _run_sql(test_database_url, "CREATE SCHEMA public")
     command.upgrade(alembic_config, "head")
+
+
+@pytest.mark.usefixtures("restored_to_head")
+def test_users_migration_downgrade_removes_everything_the_migration_created(
+    alembic_config: Config, test_database_url: str
+) -> None:
+    command.downgrade(alembic_config, _USERS_REVISION)
+    assert _schema_objects(test_database_url) >= {
+        "users",
+        "ck_users_version_positive",
+        "trg_users_last_modification_time",
+        "set_users_last_modification_time",
+    }
+
+    command.downgrade(alembic_config, "base")
+
+    assert _schema_objects(test_database_url) == set()
 
 
 @pytest.mark.usefixtures("restored_to_head")
@@ -248,3 +344,35 @@ def test_sessions_migration_creates_the_sessions_table(
         "SELECT indexname FROM pg_indexes WHERE tablename = 'sessions' "
         "ORDER BY indexname",
     ) == [("ix_sessions_user_id",), ("pk_sessions",)]
+
+
+@pytest.mark.usefixtures("restored_to_head")
+def test_sessions_migration_keeps_the_existing_users(
+    alembic_config: Config, test_database_url: str
+) -> None:
+    command.downgrade(
+        alembic_config, _revision_before(alembic_config, _SESSIONS_REVISION)
+    )
+    _insert_placeholder_user(test_database_url)
+    users = _run_sql(test_database_url, "SELECT * FROM users")
+    assert len(users) == 1
+
+    command.upgrade(alembic_config, _SESSIONS_REVISION)
+
+    assert _run_sql(test_database_url, "SELECT * FROM users") == users
+
+
+@pytest.mark.usefixtures("restored_to_head")
+def test_sessions_migration_downgrade_keeps_the_existing_users(
+    alembic_config: Config, test_database_url: str
+) -> None:
+    command.downgrade(alembic_config, _SESSIONS_REVISION)
+    _insert_placeholder_user(test_database_url)
+    users = _run_sql(test_database_url, "SELECT * FROM users")
+    assert len(users) == 1
+
+    command.downgrade(
+        alembic_config, _revision_before(alembic_config, _SESSIONS_REVISION)
+    )
+
+    assert _run_sql(test_database_url, "SELECT * FROM users") == users
