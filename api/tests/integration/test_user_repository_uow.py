@@ -375,6 +375,12 @@ async def test_every_finder_reports_a_corrupted_user(
             id="salt-one-byte-short",
         ),
         pytest.param(
+            "UPDATE users SET salt = :bad_value WHERE id = :id RETURNING id, salt",
+            b"B" * 33,
+            _USER_FINDERS["find_by_id"],
+            id="salt-one-byte-long",
+        ),
+        pytest.param(
             "UPDATE users SET authentication_verifier = :bad_value WHERE id = :id "
             "RETURNING id, authentication_verifier",
             NEWLINE_IN_PLACE_OF_PADDING,
