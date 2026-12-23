@@ -158,15 +158,22 @@ async def test_an_older_use_never_moves_the_last_use_time_backwards(
     assert stored.last_used_at == ISSUED_AT + timedelta(minutes=9)
 
 
-async def test_a_use_of_a_session_that_is_not_stored_is_ignored(
+async def test_a_use_recorded_after_a_revocation_does_not_bring_the_session_back(
     uow: SqlAlchemyUnitOfWork, user: User
 ) -> None:
-    """A session revoked while its request was in flight does not fail the request."""
+    """A request in flight may record its use after the session is revoked."""
     session = SessionFactory.build(user_id=user.id)
-    session.record_use(ISSUED_AT + timedelta(minutes=1))
+    await store_sessions(uow, session)
+    async with uow:
+        loaded = await uow.sessions.find_by_token_hash(session.token_hash)
+    assert loaded is not None
+    async with uow:
+        await uow.sessions.delete(session.token_hash)
+        await uow.commit()
+    loaded.record_use(ISSUED_AT + timedelta(minutes=1))
 
     async with uow:
-        await uow.sessions.record_use(session)
+        await uow.sessions.record_use(loaded)
         await uow.commit()
 
     assert await _stored_session(uow, session) is None
