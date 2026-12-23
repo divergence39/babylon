@@ -112,8 +112,10 @@ class TestCorruptedRecord:
             NEW_AUTHENTICATION_KEY,
             token.value,
         ):
-            assert secret not in caplog.text
-            assert secret not in response.text
+            assert secret[:8] not in caplog.text
+            assert secret[-8:] not in caplog.text
+            assert secret[:8] not in response.text
+            assert secret[-8:] not in response.text
 
     @pytest.mark.parametrize("send_request", SESSION_ENDPOINTS)
     async def test_a_corrupted_session_is_a_server_error_and_not_a_rejection(
@@ -138,8 +140,10 @@ class TestCorruptedRecord:
         assert response.status_code == HTTPStatus.INTERNAL_SERVER_ERROR
         assert response.json()["code"] == "INTERNAL_SERVER_ERROR"
         assert "CorruptedRecordError" in caplog.text
-        assert token.value not in caplog.text
-        assert token.value not in response.text
+        assert token.value[:8] not in caplog.text
+        assert token.value[-8:] not in caplog.text
+        assert token.value[:8] not in response.text
+        assert token.value[-8:] not in response.text
 
 
 _DRIVER_MESSAGE = "Connect call failed"

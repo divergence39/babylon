@@ -21,13 +21,14 @@ VERSION = AggregateVersion(1)
 USERNAME_INDEX = UsernameIndex("MpY6dddb+ipakoYR7mxT69OdERLt+aocCgrztICn9X8=")
 SALT = MasterPasswordSalt(base64.b64encode(b"a" * 32).decode())
 OTHER_SALT = MasterPasswordSalt(base64.b64encode(b"b" * 32).decode())
-VERIFIER = AuthenticationVerifier("A" * 43 + "=")
+# Not hexadecimal: the default representation shows the address of the object.
+VERIFIER = AuthenticationVerifier("V" * 42 + "A=")
 OTHER_VERIFIER = AuthenticationVerifier("B" * 42 + "A=")
 WRONG_VERIFIER = AuthenticationVerifier("C" * 42 + "A=")
 KDF_CONFIGURATION = KdfConfiguration("argon2id", 65536, 3, 4)
 OTHER_KDF_CONFIGURATION = KdfConfiguration("argon2id", 131072, 4, 4)
 # Typed as Any because the type checker would reject it where it is used.
-WRONG_TYPE_VALUE: Any = "value-of-the-wrong-type"
+WRONG_TYPE_VALUE: Any = "qx7-value-of-the-wrong-type-zk9"
 # Accepted by a user that _user() builds. Any lets a test replace one of them.
 ROTATION_ARGUMENTS: dict[str, Any] = {
     "current_authentication_verifier": VERIFIER,
@@ -129,7 +130,8 @@ class TestUserCreation:
         with pytest.raises(UserValidationError) as error:
             _user(**{argument: WRONG_TYPE_VALUE})
 
-        assert WRONG_TYPE_VALUE not in str(error.value)
+        assert WRONG_TYPE_VALUE[:4] not in str(error.value)
+        assert WRONG_TYPE_VALUE[-4:] not in str(error.value)
 
     def test_the_lookup_value_is_rejected_in_place_of_the_username_index(self) -> None:
         """The lookup value sent by the client must never be stored (ADR-009)."""
@@ -282,7 +284,8 @@ class TestUserCredentialRotation:
                 argument: WRONG_TYPE_VALUE,
             })
 
-        assert WRONG_TYPE_VALUE not in str(error.value)
+        assert WRONG_TYPE_VALUE[:4] not in str(error.value)
+        assert WRONG_TYPE_VALUE[-4:] not in str(error.value)
 
 
 class TestUserRepresentation:
@@ -292,7 +295,11 @@ class TestUserRepresentation:
         """An entity may end up in a log or in a traceback."""
         user = _user()
 
-        assert VERIFIER.value not in repr(user)
-        assert VERIFIER.value not in str(user)
-        assert USERNAME_INDEX.value not in repr(user)
-        assert USERNAME_INDEX.value not in str(user)
+        assert VERIFIER.value[:4] not in repr(user)
+        assert VERIFIER.value[-4:] not in repr(user)
+        assert VERIFIER.value[:4] not in str(user)
+        assert VERIFIER.value[-4:] not in str(user)
+        assert USERNAME_INDEX.value[:4] not in repr(user)
+        assert USERNAME_INDEX.value[-4:] not in repr(user)
+        assert USERNAME_INDEX.value[:4] not in str(user)
+        assert USERNAME_INDEX.value[-4:] not in str(user)

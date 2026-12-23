@@ -38,7 +38,7 @@ async def test_database_errors_do_not_expose_bound_parameters(
 ) -> None:
     """SQLAlchemy appends bound parameters to errors, and they may be secrets."""
     set_settings_environment(monkeypatch, database_url=test_database_url)
-    sensitive_value = "leaky-credential-hash"
+    sensitive_value = "qx7-credential-hash-zk9"
     app = FastAPI()
 
     async with lifespan(app), app.state.session_factory() as session:
@@ -49,4 +49,5 @@ async def test_database_errors_do_not_expose_bound_parameters(
                 {"value": sensitive_value},
             )
 
-    assert sensitive_value not in str(error_info.value)
+    assert sensitive_value[:4] not in str(error_info.value)
+    assert sensitive_value[-4:] not in str(error_info.value)

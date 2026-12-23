@@ -18,7 +18,7 @@ from babylon.shared.domain.exceptions import DomainError
 ISSUED_AT = datetime(2026, 1, 1, 12, 0, 0, tzinfo=UTC)
 ONE_SECOND = timedelta(seconds=1)
 # Typed as Any because the type checker would reject it where it is used.
-WRONG_TYPE_VALUE: Any = "value-of-the-wrong-type"
+WRONG_TYPE_VALUE: Any = "qx7-value-of-the-wrong-type-zk9"
 
 
 def _token_hash() -> SessionTokenHash:
@@ -92,7 +92,8 @@ class TestSessionCreation:
         with pytest.raises(SessionValidationError) as error:
             _session(**{argument: WRONG_TYPE_VALUE})
 
-        assert WRONG_TYPE_VALUE not in str(error.value)
+        assert WRONG_TYPE_VALUE[:4] not in str(error.value)
+        assert WRONG_TYPE_VALUE[-4:] not in str(error.value)
 
     @pytest.mark.parametrize("argument", ["issued_at", "last_used_at"])
     def test_a_naive_datetime_is_rejected(self, argument: str) -> None:

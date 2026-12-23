@@ -131,7 +131,8 @@ async def test_adding_a_user_with_a_taken_username_is_rejected(
             await uow.users.add(duplicate)
 
     full_traceback = "".join(traceback.format_exception(error_info.value))
-    assert owner.username_index.value not in full_traceback
+    assert owner.username_index.value[:8] not in full_traceback
+    assert owner.username_index.value[-8:] not in full_traceback
 
 
 async def test_updating_a_user_to_a_taken_username_is_rejected(
@@ -160,7 +161,8 @@ async def test_updating_a_user_to_a_taken_username_is_rejected(
             await uow.users.update(other_with_taken_index)
 
     full_traceback = "".join(traceback.format_exception(error_info.value))
-    assert owner.username_index.value not in full_traceback
+    assert owner.username_index.value[:8] not in full_traceback
+    assert owner.username_index.value[-8:] not in full_traceback
 
 
 async def test_a_duplicate_user_id_is_not_reported_as_a_taken_username(

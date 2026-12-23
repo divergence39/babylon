@@ -18,4 +18,5 @@ class TestUsernameIndex:
             UsernameIndex(username)
 
         formatted = "".join(traceback.format_exception(error_info.value))
-        assert username not in formatted
+        assert username[:4] not in formatted
+        assert username[-4:] not in formatted

@@ -221,11 +221,14 @@ class TestConfidentiality:
     ) -> None:
         request = model.model_validate(VALID_PAYLOADS[model])
 
-        assert VALID_PAYLOADS[model][field] not in repr(request)
+        confidential_value = VALID_PAYLOADS[model][field]
+        assert confidential_value[:4] not in repr(request)
+        assert confidential_value[-4:] not in repr(request)
 
     def test_the_repr_of_the_login_response_does_not_show_the_session_token(
         self,
     ) -> None:
         response = LoginResponse(session_token=SESSION_TOKEN)
 
-        assert SESSION_TOKEN not in repr(response)
+        assert SESSION_TOKEN[:4] not in repr(response)
+        assert SESSION_TOKEN[-4:] not in repr(response)

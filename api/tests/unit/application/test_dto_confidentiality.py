@@ -84,4 +84,5 @@ class TestDtoConfidentiality:
     def test_the_representation_of_a_dto_does_not_show_a_confidential_value(
         self, dto: object, confidential_value: str
     ) -> None:
-        assert confidential_value not in repr(dto)
+        assert confidential_value[:4] not in repr(dto)
+        assert confidential_value[-4:] not in repr(dto)

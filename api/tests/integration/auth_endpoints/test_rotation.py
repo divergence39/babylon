@@ -440,4 +440,5 @@ class TestConcurrentModification:
         assert response.json()["code"] == "USER_CONCURRENT_MODIFICATION"
         assert str(existing_user.id.value) not in response.text
         for key in (DEFAULT_AUTHENTICATION_KEY, NEW_AUTHENTICATION_KEY):
-            assert key not in caplog.text
+            assert key[:8] not in caplog.text
+            assert key[-8:] not in caplog.text

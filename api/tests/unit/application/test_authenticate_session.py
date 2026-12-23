@@ -18,7 +18,7 @@ from tests.fake_clock import FakeClock
 from .conftest import StoreSession
 from .fakes import FakeSessionTokenService, FakeUnitOfWork
 
-_REJECTED_VALUE = "rejected-0xDEADBEEF"
+_REJECTED_VALUE = "qx7-rejected-0xDEADBEEF"
 
 
 @pytest.fixture
@@ -80,7 +80,8 @@ class TestAuthenticateSession:
 
         # The traceback is what a log record carries.
         rendered = "".join(traceback.format_exception(raised.value))
-        assert _REJECTED_VALUE not in rendered
+        assert _REJECTED_VALUE[:4] not in rendered
+        assert _REJECTED_VALUE[-4:] not in rendered
 
     async def test_an_expired_token_is_absent_from_the_traceback(
         self, use_case: AuthenticateSession, store_session: StoreSession
@@ -91,7 +92,8 @@ class TestAuthenticateSession:
             await use_case(AuthenticateSessionQueryDTO(token.value))
 
         rendered = "".join(traceback.format_exception(raised.value))
-        assert token.value not in rendered
+        assert token.value[:4] not in rendered
+        assert token.value[-4:] not in rendered
 
     async def test_a_session_idle_for_the_timeout_is_rejected(
         self, use_case: AuthenticateSession, store_session: StoreSession

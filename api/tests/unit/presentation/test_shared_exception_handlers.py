@@ -13,6 +13,9 @@ from babylon.shared.presentation.exception_handlers import register_exception_ha
 
 _SENSITIVE_DIAGNOSTIC = "sensitive diagnostic"
 _DATABASE_DRIVER_DIAGNOSTIC = "SELECT ... WHERE authentication_verifier = 'leaky-value'"
+_HEADER_VALUE = "qx7-header-value-zk9"
+_QUERY_VALUE = "wv5-query-value-jd8"
+_BODY_VALUE = "hb2-body-value-mq4"
 
 
 class _DummyPayload(BaseModel):
@@ -114,7 +117,8 @@ class TestSharedExceptionHandlers:
             for message in errors
         )
         # Driver messages embed SQL parameters, which may contain credential hashes.
-        assert _DATABASE_DRIVER_DIAGNOSTIC not in caplog.text
+        assert _DATABASE_DRIVER_DIAGNOSTIC[:4] not in caplog.text
+        assert _DATABASE_DRIVER_DIAGNOSTIC[-4:] not in caplog.text
 
     async def test_an_unexpected_error_answers_a_generic_500_without_details(
         self, client: AsyncClient
@@ -147,11 +151,12 @@ class TestSharedExceptionHandlers:
         """A rejected body may hold an authentication key."""
         with caplog.at_level(logging.DEBUG):
             response = await client.post(
-                "/test/validation-error", json={"value": "confidential-value"}
+                "/test/validation-error", json={"value": _BODY_VALUE}
             )
 
         assert response.status_code == HTTPStatus.UNPROCESSABLE_CONTENT
-        assert "confidential-value" not in caplog.text
+        assert _BODY_VALUE[:4] not in caplog.text
+        assert _BODY_VALUE[-4:] not in caplog.text
 
     async def test_the_headers_of_a_rejected_request_are_never_logged(
         self, client: AsyncClient, caplog: pytest.LogCaptureFixture
@@ -161,11 +166,12 @@ class TestSharedExceptionHandlers:
             response = await client.post(
                 "/test/validation-error",
                 json={"value": "not-an-integer"},
-                headers={"Authorization": "Bearer confidential-token"},
+                headers={"Authorization": f"Bearer {_HEADER_VALUE}"},
             )
 
         assert response.status_code == HTTPStatus.UNPROCESSABLE_CONTENT
-        assert "confidential-token" not in caplog.text
+        assert _HEADER_VALUE[:4] not in caplog.text
+        assert _HEADER_VALUE[-4:] not in caplog.text
 
     @pytest.mark.parametrize(
         "route",
@@ -182,13 +188,15 @@ class TestSharedExceptionHandlers:
         with caplog.at_level(logging.DEBUG, logger="babylon"):
             await client.get(
                 route,
-                headers={"Authorization": "Bearer confidential-token"},
-                params={"filter": "confidential-query"},
+                headers={"Authorization": f"Bearer {_HEADER_VALUE}"},
+                params={"filter": _QUERY_VALUE},
             )
 
         assert f"GET {route}" in caplog.text
-        assert "confidential-token" not in caplog.text
-        assert "confidential-query" not in caplog.text
+        assert _HEADER_VALUE[:4] not in caplog.text
+        assert _HEADER_VALUE[-4:] not in caplog.text
+        assert _QUERY_VALUE[:4] not in caplog.text
+        assert _QUERY_VALUE[-4:] not in caplog.text
 
     @pytest.mark.parametrize(
         "route",
@@ -202,7 +210,8 @@ class TestSharedExceptionHandlers:
     ) -> None:
         """The body of a login or of a registration holds an authentication key."""
         with caplog.at_level(logging.DEBUG):
-            await client.post(route, json={"value": "confidential-value"})
+            await client.post(route, json={"value": _BODY_VALUE})
 
         assert f"POST {route}" in caplog.text
-        assert "confidential-value" not in caplog.text
+        assert _BODY_VALUE[:4] not in caplog.text
+        assert _BODY_VALUE[-4:] not in caplog.text

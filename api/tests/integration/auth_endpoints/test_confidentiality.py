@@ -31,6 +31,9 @@ from .api_requests import (
 )
 from .conftest import AuthenticatedUser, CreateRegisteredUser
 
+# Part of a credential is a leak too, so both ends of each one are looked for.
+# Eight characters: four could turn up by chance in a long log.
+
 
 class TestSessionTokenConfidentiality:
     """The session token never reaches logs or error responses."""
@@ -61,8 +64,10 @@ class TestSessionTokenConfidentiality:
             HTTPStatus.UNAUTHORIZED,
         ]
         for secret in (token, NON_CANONICAL_SESSION_TOKEN):
-            assert secret not in caplog.text
-            assert all(secret not in response.text for response in responses)
+            assert secret[:8] not in caplog.text
+            assert secret[-8:] not in caplog.text
+            assert all(secret[:8] not in response.text for response in responses)
+            assert all(secret[-8:] not in response.text for response in responses)
 
 
 class TestUsernameBlindIndex:
@@ -132,9 +137,11 @@ class TestUsernameBlindIndex:
         for lookup_value in (EXISTING_USER_LOOKUP_VALUE, UNKNOWN_USERNAME_HASH):
             username_index = compute_test_username_index(lookup_value).value
             for username_value in (lookup_value, username_index):
-                assert username_value not in caplog.text
+                assert username_value[:8] not in caplog.text
+                assert username_value[-8:] not in caplog.text
                 for response in responses:
-                    assert username_value not in response.text
+                    assert username_value[:8] not in response.text
+                    assert username_value[-8:] not in response.text
 
 
 class TestAuthenticationKeyConfidentiality:
@@ -193,8 +200,10 @@ class TestAuthenticationKeyConfidentiality:
             )
 
         assert response.status_code == HTTPStatus.UNPROCESSABLE_CONTENT
-        assert NON_CANONICAL_AUTHENTICATION_KEY not in response.text
-        assert NON_CANONICAL_AUTHENTICATION_KEY not in caplog.text
+        assert NON_CANONICAL_AUTHENTICATION_KEY[:8] not in response.text
+        assert NON_CANONICAL_AUTHENTICATION_KEY[-8:] not in response.text
+        assert NON_CANONICAL_AUTHENTICATION_KEY[:8] not in caplog.text
+        assert NON_CANONICAL_AUTHENTICATION_KEY[-8:] not in caplog.text
 
     async def test_the_key_of_a_registration_is_neither_logged_nor_echoed(
         self, client: AsyncClient, caplog: pytest.LogCaptureFixture
@@ -205,9 +214,12 @@ class TestAuthenticationKeyConfidentiality:
 
         assert accepted.status_code == HTTPStatus.CREATED
         assert conflict.status_code == HTTPStatus.CONFLICT
-        assert DEFAULT_AUTHENTICATION_KEY not in caplog.text
-        assert DEFAULT_AUTHENTICATION_KEY not in accepted.text
-        assert DEFAULT_AUTHENTICATION_KEY not in conflict.text
+        assert DEFAULT_AUTHENTICATION_KEY[:8] not in caplog.text
+        assert DEFAULT_AUTHENTICATION_KEY[-8:] not in caplog.text
+        assert DEFAULT_AUTHENTICATION_KEY[:8] not in accepted.text
+        assert DEFAULT_AUTHENTICATION_KEY[-8:] not in accepted.text
+        assert DEFAULT_AUTHENTICATION_KEY[:8] not in conflict.text
+        assert DEFAULT_AUTHENTICATION_KEY[-8:] not in conflict.text
 
     async def test_the_key_of_a_login_is_neither_logged_nor_echoed(
         self,
@@ -232,9 +244,11 @@ class TestAuthenticationKeyConfidentiality:
         assert wrong_key.status_code == HTTPStatus.UNAUTHORIZED
         assert unknown_user.status_code == HTTPStatus.UNAUTHORIZED
         for key in (DEFAULT_AUTHENTICATION_KEY, OTHER_AUTHENTICATION_KEY):
-            assert key not in caplog.text
+            assert key[:8] not in caplog.text
+            assert key[-8:] not in caplog.text
             for response in (accepted, wrong_key, unknown_user):
-                assert key not in response.text
+                assert key[:8] not in response.text
+                assert key[-8:] not in response.text
 
     async def test_the_keys_of_a_rotation_are_neither_logged_nor_echoed(
         self,
@@ -257,6 +271,8 @@ class TestAuthenticationKeyConfidentiality:
             OTHER_AUTHENTICATION_KEY,
             NEW_AUTHENTICATION_KEY,
         ):
-            assert key not in caplog.text
+            assert key[:8] not in caplog.text
+            assert key[-8:] not in caplog.text
             for response in (wrong_key, accepted):
-                assert key not in response.text
+                assert key[:8] not in response.text
+                assert key[-8:] not in response.text
