@@ -1,7 +1,7 @@
 from collections.abc import Callable
 
 import pytest
-from pydantic import SecretStr, ValidationError
+from pydantic import ValidationError
 
 from babylon.shared.infrastructure.config import _INDEPENDENT_SECRETS, Settings
 from tests.settings_environment import (
@@ -85,17 +85,13 @@ class TestDatabaseUrl:
         ]
 
 
-def _secret_fields() -> set[str]:
-    return {
-        name
-        for name, field in Settings.model_fields.items()
-        if field.annotation is SecretStr
-    }
-
-
 def test_no_secret_setting_escapes_the_tests_of_the_server_secrets() -> None:
-    """A secret added to the settings must be added to SECRETS, or nothing tests it."""
-    assert set(SECRETS) == _secret_fields()
+    """A secret added to the settings must be added to SECRETS, or nothing tests it.
+
+    Every field is compared, since a secret may be declared with any type: a setting
+    that is not a secret goes next to ``database_url``.
+    """
+    assert set(Settings.model_fields) == {"database_url", *SECRETS}
 
 
 @pytest.mark.parametrize("secret", SECRETS)
@@ -160,7 +156,7 @@ class TestSecretIndependence:
     """Server secrets must be independent: a reused value is rejected."""
 
     def test_every_secret_setting_is_checked_for_independence(self) -> None:
-        assert set(_INDEPENDENT_SECRETS) == _secret_fields()
+        assert set(_INDEPENDENT_SECRETS) == set(SECRETS)
 
     @pytest.mark.parametrize(
         ("first", "second"),
