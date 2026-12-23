@@ -10,7 +10,6 @@ from httpx import AsyncClient, Response
 from sqlalchemy import URL, make_url, select
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
-from babylon.auth.domain.value_objects import UserId
 from babylon.auth.infrastructure.crypto.sha256_session_token_service import (
     Sha256SessionTokenService,
 )
@@ -25,7 +24,11 @@ from tests.integration.factories import (
     compute_test_username_index,
     sensitive_values,
 )
-from tests.integration.persistence import store_session_with_token
+from tests.integration.persistence import (
+    corrupt_stored_sessions,
+    corrupt_user_record,
+    store_session_with_token,
+)
 
 from .api_requests import (
     EVERY_ENDPOINT,
@@ -471,7 +474,7 @@ class TestCorruptedRecord:
         non_raising_client: AsyncClient,
         uow: SqlAlchemyUnitOfWork,
         create_registered_user: CreateRegisteredUser,
-        corrupt_user_record: Callable[[UserId], Awaitable[None]],
+        db_session: AsyncSession,
         caplog: pytest.LogCaptureFixture,
         method: str,
         path: str,
@@ -481,7 +484,7 @@ class TestCorruptedRecord:
         token, _ = await store_session_with_token(
             uow, existing_user, issued_at=datetime.now(UTC)
         )
-        await corrupt_user_record(existing_user.id)
+        await corrupt_user_record(db_session, existing_user.id)
 
         with caplog.at_level(logging.DEBUG):
             response = await non_raising_client.request(
@@ -510,7 +513,7 @@ class TestCorruptedRecord:
         non_raising_client: AsyncClient,
         uow: SqlAlchemyUnitOfWork,
         create_registered_user: CreateRegisteredUser,
-        corrupt_stored_sessions: Callable[[], Awaitable[None]],
+        db_session: AsyncSession,
         caplog: pytest.LogCaptureFixture,
         send_request: _SessionEndpoint,
     ) -> None:
@@ -519,7 +522,7 @@ class TestCorruptedRecord:
         token, _ = await store_session_with_token(
             uow, existing_user, issued_at=datetime.now(UTC)
         )
-        await corrupt_stored_sessions()
+        await corrupt_stored_sessions(db_session)
 
         with caplog.at_level(logging.DEBUG):
             response = await send_request(non_raising_client, bearer(token.value))

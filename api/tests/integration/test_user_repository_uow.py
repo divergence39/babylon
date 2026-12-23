@@ -24,7 +24,6 @@ from babylon.auth.domain.value_objects import (
     AuthenticationVerifier,
     KdfConfiguration,
     MasterPasswordSalt,
-    UserId,
 )
 from babylon.auth.infrastructure.database.uow import (
     SqlAlchemyUnitOfWork,
@@ -40,7 +39,12 @@ from .factories import (
     OTHER_USERNAME_INDEX,
     UserFactory,
 )
-from .persistence import store_user
+from .persistence import (
+    corrupt_user_record,
+    overwrite_stored_kdf_configuration,
+    overwrite_stored_kdf_parameter,
+    store_user,
+)
 
 type _FindUser = Callable[[SqlAlchemyUnitOfWork, User], Awaitable[User | None]]
 
@@ -235,12 +239,12 @@ async def test_an_updated_user_is_stored_with_its_new_credentials(
 @pytest.mark.parametrize("find_user", _USER_FINDERS.values(), ids=_USER_FINDERS.keys())
 async def test_every_finder_reports_a_corrupted_user(
     uow: SqlAlchemyUnitOfWork,
-    corrupt_user_record: Callable[[UserId], Awaitable[None]],
+    db_session: AsyncSession,
     find_user: _FindUser,
 ) -> None:
     user = UserFactory.build()
     await store_user(uow, user)
-    await corrupt_user_record(user.id)
+    await corrupt_user_record(db_session, user.id)
 
     with pytest.raises(CorruptedRecordError) as error_info:
         async with uow:
@@ -342,13 +346,13 @@ async def test_a_corrupted_column_of_a_user_is_reported_and_never_repaired(
 )
 async def test_a_stored_kdf_parameter_of_the_wrong_type_is_reported_and_not_converted(
     uow: SqlAlchemyUnitOfWork,
-    overwrite_stored_kdf_parameter: Callable[[UserId, str, str], Awaitable[None]],
+    db_session: AsyncSession,
     parameter: str,
     json_value: str,
 ) -> None:
     user = UserFactory.build()
     await store_user(uow, user)
-    await overwrite_stored_kdf_parameter(user.id, parameter, json_value)
+    await overwrite_stored_kdf_parameter(db_session, user.id, parameter, json_value)
 
     with pytest.raises(CorruptedRecordError) as error_info:
         async with uow:
@@ -373,12 +377,12 @@ async def test_a_stored_kdf_parameter_of_the_wrong_type_is_reported_and_not_conv
 )
 async def test_a_stored_kdf_configuration_of_the_wrong_shape_is_reported(
     uow: SqlAlchemyUnitOfWork,
-    overwrite_stored_kdf_configuration: Callable[[UserId, str], Awaitable[None]],
+    db_session: AsyncSession,
     json_value: str,
 ) -> None:
     user = UserFactory.build()
     await store_user(uow, user)
-    await overwrite_stored_kdf_configuration(user.id, json_value)
+    await overwrite_stored_kdf_configuration(db_session, user.id, json_value)
 
     with pytest.raises(CorruptedRecordError) as error_info:
         async with uow:

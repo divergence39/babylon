@@ -26,7 +26,7 @@ from .factories import (
     SessionFactory,
     UserFactory,
 )
-from .persistence import store_sessions, store_user
+from .persistence import corrupt_stored_sessions, store_sessions, store_user
 
 ISSUED_AT = SessionFactory.DEFAULT_ISSUED_AT
 
@@ -328,13 +328,13 @@ async def test_session_changes_are_discarded_on_a_normal_exit_without_commit(
 )
 async def test_every_finder_reports_a_corrupted_session_next_to_a_valid_one(
     uow: SqlAlchemyUnitOfWork,
-    corrupt_stored_sessions: Callable[[], Awaitable[None]],
+    db_session: AsyncSession,
     user: User,
     find_session: _FindSession,
 ) -> None:
     corrupted = SessionFactory.build(user_id=user.id)
     await store_sessions(uow, corrupted)
-    await corrupt_stored_sessions()
+    await corrupt_stored_sessions(db_session)
     # Stored afterwards, because the corruption touches every stored session.
     await store_sessions(uow, SessionFactory.build(user_id=user.id))
 
