@@ -1,6 +1,7 @@
 """Requests of the authentication API, and the values the tests send in them."""
 
 import base64
+from collections.abc import Awaitable, Callable
 from typing import Any
 
 import pytest
@@ -25,6 +26,8 @@ VALID_SALT = base64.b64encode(b"a" * 32).decode()
 OVERSIZED_SALT = "a" * 10_000
 # Canonical, but no test ever stores a session under it.
 UNSTORED_SESSION_TOKEN = base64.b64encode(b"u" * 32).decode()
+# Well-formed Base64 of 32 bytes whose last character has the unused bits set.
+NON_CANONICAL_SESSION_TOKEN = "A" * 42 + "B="
 
 
 # The KDF parameters differ from the defaults, so an endpoint that used those instead
@@ -108,4 +111,11 @@ EVERY_ENDPOINT = [
     pytest.param("POST", "/users", valid_register_payload(), id="registration"),
     pytest.param("PUT", "/users/me/credentials", valid_rotate_payload(), id="rotation"),
     pytest.param("DELETE", "/auth/session", None, id="logout"),
+]
+
+# The endpoints that require a session: they must all reject a bad one alike.
+SessionEndpoint = Callable[[AsyncClient, dict[str, str]], Awaitable[Response]]
+SESSION_ENDPOINTS = [
+    pytest.param(put_rotation, id="rotation"),
+    pytest.param(delete_session, id="logout"),
 ]
