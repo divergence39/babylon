@@ -2,6 +2,9 @@ from collections.abc import Iterator
 
 import pytest
 
+# Loads the whole application: an error is discovered only once the module that
+# defines it is imported, and this file must see them all when it runs on its own.
+import babylon.main  # noqa: F401
 from babylon.auth.application.exceptions import UserNotFoundError
 from babylon.auth.domain.exceptions import InvalidCredentialsError
 from babylon.auth.presentation.error_details import AUTH_ERROR_DETAILS
