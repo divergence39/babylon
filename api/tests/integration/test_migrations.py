@@ -330,3 +330,19 @@ def test_sessions_migration_keeps_the_existing_users(
     command.upgrade(alembic_config, _SESSIONS_REVISION)
 
     assert _run_sql(test_database_url, "SELECT * FROM users") == users
+
+
+@pytest.mark.usefixtures("restored_to_head")
+def test_sessions_migration_downgrade_keeps_the_existing_users(
+    alembic_config: Config, test_database_url: str
+) -> None:
+    command.downgrade(alembic_config, _SESSIONS_REVISION)
+    _insert_placeholder_user(test_database_url)
+    users = _run_sql(test_database_url, "SELECT * FROM users")
+    assert len(users) == 1
+
+    command.downgrade(
+        alembic_config, _revision_before(alembic_config, _SESSIONS_REVISION)
+    )
+
+    assert _run_sql(test_database_url, "SELECT * FROM users") == users
