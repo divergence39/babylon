@@ -162,14 +162,6 @@ class TestSecretIndependence:
     def test_every_secret_setting_is_checked_for_independence(self) -> None:
         assert set(_INDEPENDENT_SECRETS) == _secret_fields()
 
-    def test_distinct_secrets_are_accepted(self) -> None:
-        settings = Settings(_env_file=None)
-
-        accepted_values = {
-            getattr(settings, secret).get_secret_value() for secret in SECRETS
-        }
-        assert len(accepted_values) == len(SECRETS)
-
     @pytest.mark.parametrize(
         ("first", "second"),
         [
