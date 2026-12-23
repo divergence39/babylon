@@ -53,20 +53,14 @@ _DEFAULT_KDF_CONFIGURATION = KdfConfiguration(
 
 
 class UserIdFactory(DataclassFactory[UserId]):
-    """Build valid UserId value objects for tests."""
-
     value = _DEFAULT_USER_ID
 
 
 class UsernameIndexFactory(DataclassFactory[UsernameIndex]):
-    """Build valid UsernameIndex value objects for tests."""
-
     value = _DEFAULT_USERNAME_INDEX
 
 
 class MasterPasswordSaltFactory(DataclassFactory[MasterPasswordSalt]):
-    """Build valid MasterPasswordSalt value objects for tests."""
-
     value = _DEFAULT_SALT
 
 
@@ -89,8 +83,6 @@ class AuthenticationVerifierFactory(DataclassFactory[AuthenticationVerifier]):
 
 
 class KdfConfigurationFactory(DataclassFactory[KdfConfiguration]):
-    """Build valid KdfConfiguration value objects for tests."""
-
     algorithm = _DEFAULT_KDF_CONFIGURATION.algorithm
     memory_kb = _DEFAULT_KDF_CONFIGURATION.memory_kb
     iterations = _DEFAULT_KDF_CONFIGURATION.iterations
@@ -98,14 +90,10 @@ class KdfConfigurationFactory(DataclassFactory[KdfConfiguration]):
 
 
 class AggregateVersionFactory(DataclassFactory[AggregateVersion]):
-    """Build valid AggregateVersion value objects for tests."""
-
     value = _DEFAULT_VERSION.value
 
 
 class UserFactory(BaseFactory[User]):
-    """Build User aggregate roots for integration tests."""
-
     __model__ = User
 
     id = UserIdFactory
@@ -117,12 +105,10 @@ class UserFactory(BaseFactory[User]):
 
     @classmethod
     def is_supported_type(cls, value: Any) -> TypeGuard[type[User]]:
-        """Return whether the provided type is supported by this factory."""
         return value is User
 
     @classmethod
     def get_model_fields(cls) -> list[FieldMeta]:
-        """Describe the User fields used by the factory."""
         return [
             FieldMeta.from_type(annotation=UserId, name="id"),
             FieldMeta.from_type(annotation=AggregateVersion, name="version"),
@@ -200,7 +186,6 @@ class SessionFactory:
 
     @staticmethod
     def build_token_hash() -> SessionTokenHash:
-        """Build a random valid token hash."""
         digest = hashlib.sha256(secrets.token_bytes(32)).digest()
         return SessionTokenHash(base64.b64encode(digest).decode())
 

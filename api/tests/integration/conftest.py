@@ -51,13 +51,11 @@ def postgres_container() -> PostgresContainer:
 
 @pytest.fixture(scope="session")
 def alembic_config() -> Config:
-    """Provide a preconfigured Alembic Config for test migrations."""
     return Config(str(ALEMBIC_INI_PATH))
 
 
 @pytest.fixture(scope="session")
 def test_database_url() -> Generator[str]:
-    """Provide a session-scoped Postgres test database URL."""
     with postgres_container() as postgres:
         yield postgres.get_connection_url(driver="asyncpg")
 
@@ -67,7 +65,6 @@ def apply_migrations(
     alembic_config: Config,
     test_database_url: str,
 ) -> None:
-    """Bring the test database to the latest migration."""
     alembic_config.set_main_option("sqlalchemy.url", test_database_url)
 
     command.upgrade(alembic_config, "head")
@@ -75,7 +72,6 @@ def apply_migrations(
 
 @pytest.fixture(scope="session")
 async def engine(test_database_url: str) -> AsyncGenerator[AsyncEngine]:
-    """Provide a session-scoped SQLAlchemy AsyncEngine for the test database."""
     test_engine = create_async_engine(
         test_database_url,
         poolclass=NullPool,
@@ -145,7 +141,6 @@ async def committed_user(
 
 @pytest.fixture
 async def connection(engine: AsyncEngine) -> AsyncGenerator[AsyncConnection]:
-    """Provide a function-scoped SQLAlchemy AsyncConnection for the test database."""
     conn = await engine.connect()
     trans = await conn.begin()
 
@@ -157,7 +152,6 @@ async def connection(engine: AsyncEngine) -> AsyncGenerator[AsyncConnection]:
 
 @pytest.fixture
 def session_factory(connection: AsyncConnection) -> async_sessionmaker[AsyncSession]:
-    """Provide a function-scoped AsyncSession factory for the test database."""
     return async_sessionmaker(
         bind=connection,
         expire_on_commit=False,
@@ -167,7 +161,6 @@ def session_factory(connection: AsyncConnection) -> async_sessionmaker[AsyncSess
 
 @pytest.fixture
 def uow(session_factory: async_sessionmaker[AsyncSession]) -> SqlAlchemyUnitOfWork:
-    """Provide a function-scoped SqlAlchemyUnitOfWork for the test database."""
     return SqlAlchemyUnitOfWork(session_factory=session_factory)
 
 
@@ -175,8 +168,6 @@ def uow(session_factory: async_sessionmaker[AsyncSession]) -> SqlAlchemyUnitOfWo
 async def db_session(
     session_factory: async_sessionmaker[AsyncSession],
 ) -> AsyncGenerator[AsyncSession]:
-    """Provide a function-scoped SQLAlchemy AsyncSession for the test database."""
-
     async with session_factory() as session:
         yield session
 
