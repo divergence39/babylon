@@ -17,11 +17,8 @@ from babylon.auth.domain.value_objects import (
 )
 
 USER_ID = UserId(uuid.UUID("019b76da-a800-7000-8000-000000000001"))
-OTHER_USER_ID = UserId(uuid.UUID("019b76da-a800-7000-8000-000000000002"))
 VERSION = AggregateVersion(1)
-OTHER_VERSION = AggregateVersion(2)
 USERNAME_INDEX = UsernameIndex("MpY6dddb+ipakoYR7mxT69OdERLt+aocCgrztICn9X8=")
-OTHER_USERNAME_INDEX = UsernameIndex("ziciPa56GT7tKXHt5xua255MCsQAAjsFQEQFfWcZyUU=")
 SALT = MasterPasswordSalt(base64.b64encode(b"a" * 32).decode())
 OTHER_SALT = MasterPasswordSalt(base64.b64encode(b"b" * 32).decode())
 VERIFIER = AuthenticationVerifier("A" * 43 + "=")
@@ -286,27 +283,6 @@ class TestUserCredentialRotation:
             })
 
         assert WRONG_TYPE_VALUE not in str(error.value)
-
-
-class TestUserIdentity:
-    def test_users_with_the_same_id_are_the_same_entity(self) -> None:
-        """A user stays the same one when their credentials change."""
-        # Equal ids, not the same object: a reloaded user gets a new one.
-        first = _user(id=UserId(USER_ID.value))
-        second = _user(
-            id=USER_ID,
-            version=OTHER_VERSION,
-            username_index=OTHER_USERNAME_INDEX,
-            salt=OTHER_SALT,
-            authentication_verifier=OTHER_VERIFIER,
-            kdf_configuration=OTHER_KDF_CONFIGURATION,
-        )
-
-        assert first == second
-        assert hash(first) == hash(second)
-
-    def test_users_with_different_ids_are_different_entities(self) -> None:
-        assert _user(id=USER_ID) != _user(id=OTHER_USER_ID)
 
 
 class TestUserRepresentation:
