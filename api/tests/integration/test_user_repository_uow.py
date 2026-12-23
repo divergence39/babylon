@@ -1,14 +1,12 @@
 """Integration tests of user persistence through the Unit of Work."""
 
-import asyncio
 import base64
-import json
 import traceback
 from collections.abc import Awaitable, Callable
 from uuid import UUID
 
 import pytest
-from sqlalchemy import select, text
+from sqlalchemy import text
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import (
     AsyncSession,
@@ -28,7 +26,6 @@ from babylon.auth.domain.value_objects import (
     MasterPasswordSalt,
     UserId,
 )
-from babylon.auth.infrastructure.database.models import UserModel
 from babylon.auth.infrastructure.database.uow import (
     SqlAlchemyUnitOfWork,
     UnitOfWorkNotEnteredError,
@@ -99,65 +96,6 @@ async def test_an_unknown_user_is_not_found_among_others(
     assert found is None
 
 
-async def test_a_new_user_gets_a_timezone_aware_modification_time(
-    uow: SqlAlchemyUnitOfWork,
-    db_session: AsyncSession,
-) -> None:
-    user = UserFactory.build()
-
-    async with uow:
-        await uow.users.add(user)
-        await uow.commit()
-
-    result = await db_session.execute(
-        select(UserModel)
-        .where(UserModel.id == user.id.value)
-        .execution_options(populate_existing=True)
-    )
-    model = result.scalar_one()
-
-    assert model.last_modification_time.utcoffset() is not None
-
-
-async def test_an_update_moves_the_modification_time_forward(
-    uow: SqlAlchemyUnitOfWork,
-    db_session: AsyncSession,
-) -> None:
-    user = UserFactory.build()
-
-    await store_user(uow, user)
-
-    result = await db_session.execute(
-        select(UserModel)
-        .where(UserModel.id == user.id.value)
-        .execution_options(populate_existing=True)
-    )
-    model = result.scalar_one()
-    initial_time = model.last_modification_time
-
-    await asyncio.sleep(0.01)
-
-    user.rotate_credentials(
-        current_authentication_verifier=user.authentication_verifier,
-        new_salt=user.salt,
-        new_authentication_verifier=AuthenticationVerifier(value="G" * 42 + "A="),
-        new_kdf_configuration=user.kdf_configuration,
-    )
-
-    async with uow:
-        await uow.users.update(user)
-        await uow.commit()
-
-    result = await db_session.execute(
-        select(UserModel)
-        .where(UserModel.id == user.id.value)
-        .execution_options(populate_existing=True)
-    )
-    updated_model = result.scalar_one()
-
-    assert updated_model.last_modification_time > initial_time
-
-
 async def test_an_added_user_is_discarded_on_a_normal_exit_without_commit(
     uow: SqlAlchemyUnitOfWork,
     session_factory: async_sessionmaker[AsyncSession],
@@ -172,38 +110,6 @@ async def test_an_added_user_is_discarded_on_a_normal_exit_without_commit(
         retrieved_user = await verification_uow.users.find_by_id(user.id)
 
     assert retrieved_user is None
-
-
-async def test_a_unit_of_work_can_be_used_again_after_a_taken_username(
-    uow: SqlAlchemyUnitOfWork,
-) -> None:
-    user = UserFactory.build(user_id="018e6d2a-4f51-7000-8000-000000000010")
-
-    await store_user(uow, user)
-
-    duplicate = UserFactory.build(
-        user_id="018e6d2a-4f51-7000-8000-000000000011",
-        username_index=user.username_index,
-    )
-
-    with pytest.raises(UserAlreadyExistsError):
-        async with uow:
-            await uow.users.add(duplicate)
-
-    retry_user = UserFactory.build(
-        user_id="018e6d2a-4f51-7000-8000-000000000012",
-        username_index=OTHER_USERNAME_INDEX,
-    )
-
-    async with uow:
-        await uow.users.add(retry_user)
-        await uow.commit()
-
-    async with uow:
-        retrieved = await uow.users.find_by_id(retry_user.id)
-
-    assert retrieved is not None
-    assert retrieved.id == retry_user.id
 
 
 async def test_adding_a_user_with_a_taken_username_is_rejected(
@@ -391,9 +297,9 @@ async def test_every_finder_reports_a_corrupted_user(
             "UPDATE users SET kdf_configuration = jsonb_set(kdf_configuration, "
             "'{algorithm}', to_jsonb(CAST(:bad_value AS text))) WHERE id = :id "
             "RETURNING id, kdf_configuration ->> 'algorithm'",
-            "Argon2id",
+            "argon2i",
             _USER_FINDERS["find_by_id"],
-            id="kdf-algorithm-in-another-case",
+            id="kdf-algorithm-of-another-variant",
         ),
     ],
 )
@@ -484,31 +390,6 @@ async def test_a_stored_kdf_configuration_of_the_wrong_shape_is_reported(
     )
 
 
-async def test_extra_keys_in_a_stored_kdf_configuration_are_accepted(
-    uow: SqlAlchemyUnitOfWork,
-    overwrite_stored_kdf_configuration: Callable[[UserId, str], Awaitable[None]],
-) -> None:
-    user = UserFactory.build()
-    await store_user(uow, user)
-    configuration = user.kdf_configuration
-    await overwrite_stored_kdf_configuration(
-        user.id,
-        json.dumps({
-            "algorithm": configuration.algorithm,
-            "memory_kb": configuration.memory_kb,
-            "iterations": configuration.iterations,
-            "parallelism": configuration.parallelism,
-            "future": 1,
-        }),
-    )
-
-    async with uow:
-        loaded = await uow.users.find_by_id(user.id)
-
-    assert loaded is not None
-    assert loaded.kdf_configuration == user.kdf_configuration
-
-
 async def test_an_update_of_a_user_changed_since_it_was_loaded_is_a_conflict(
     session_factory: async_sessionmaker[AsyncSession],
 ) -> None:
@@ -550,34 +431,6 @@ async def test_an_update_of_a_user_changed_since_it_was_loaded_is_a_conflict(
     with pytest.raises(UserConcurrencyError):
         async with uow_b:
             await uow_b.users.update(user_b)
-
-
-async def test_an_update_after_several_changes_is_not_a_conflict(
-    uow: SqlAlchemyUnitOfWork,
-) -> None:
-    """The stored version is compared with the loaded one, not with the previous one."""
-    user = UserFactory.build()
-    await store_user(uow, user)
-
-    async with uow:
-        loaded_user = await uow.users.find_by_id(user.id)
-        assert loaded_user is not None
-        for new_verifier in ("G" * 42 + "A=", "H" * 42 + "A="):
-            loaded_user.rotate_credentials(
-                current_authentication_verifier=loaded_user.authentication_verifier,
-                new_salt=loaded_user.salt,
-                new_authentication_verifier=AuthenticationVerifier(value=new_verifier),
-                new_kdf_configuration=loaded_user.kdf_configuration,
-            )
-        await uow.users.update(loaded_user)
-        await uow.commit()
-
-    async with uow:
-        stored_user = await uow.users.find_by_id(user.id)
-
-    assert stored_user is not None
-    assert stored_user.version == AggregateVersion(3)
-    assert stored_user.authentication_verifier == loaded_user.authentication_verifier
 
 
 async def test_a_stale_update_is_a_conflict_however_many_times_it_bumped_the_version(

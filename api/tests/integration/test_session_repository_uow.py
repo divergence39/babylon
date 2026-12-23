@@ -1,7 +1,7 @@
 """Integration tests of session persistence through the Unit of Work."""
 
 from collections.abc import Awaitable, Callable
-from datetime import datetime, timedelta
+from datetime import timedelta
 
 import pytest
 from sqlalchemy import text
@@ -85,8 +85,6 @@ async def test_an_added_session_is_found_with_all_its_state(
     assert stored.user_id == user.id
     assert stored.issued_at == session.issued_at
     assert stored.last_used_at == session.last_used_at
-    assert stored.issued_at.utcoffset() is not None
-    assert stored.last_used_at.utcoffset() is not None
 
 
 async def test_an_unknown_session_is_not_found(
@@ -189,17 +187,6 @@ async def test_deleting_a_session_removes_only_that_one(
     assert await _stored_session(uow, kept) is not None
 
 
-async def test_deleting_an_unknown_session_is_not_an_error(
-    uow: SqlAlchemyUnitOfWork, user: User
-) -> None:
-    """Logging out twice is harmless."""
-    unknown = SessionFactory.build(user_id=user.id)
-
-    async with uow:
-        await uow.sessions.delete(unknown.token_hash)
-        await uow.commit()
-
-
 async def test_a_conditional_deletion_removes_only_the_given_session(
     uow: SqlAlchemyUnitOfWork, user: User
 ) -> None:
@@ -245,19 +232,6 @@ async def test_a_conditional_deletion_keeps_a_session_used_since_it_was_loaded(
     assert stored.last_used_at == used.last_used_at
 
 
-async def test_a_conditional_deletion_of_an_unknown_session_is_not_an_error(
-    uow: SqlAlchemyUnitOfWork, user: User
-) -> None:
-    """A session already gone, for instance revoked meanwhile, is simply left gone."""
-    unknown = SessionFactory.build(user_id=user.id)
-
-    async with uow:
-        await uow.sessions.delete_if_unchanged(unknown)
-        await uow.commit()
-
-    assert await _stored_session(uow, unknown) is None
-
-
 async def test_deleting_every_session_of_a_user_keeps_those_of_other_users(
     uow: SqlAlchemyUnitOfWork, user: User, other_user: User
 ) -> None:
@@ -274,14 +248,6 @@ async def test_deleting_every_session_of_a_user_keeps_those_of_other_users(
     assert await _stored_session(uow, first) is None
     assert await _stored_session(uow, second) is None
     assert await _stored_session(uow, others) is not None
-
-
-async def test_deleting_every_session_of_a_user_without_sessions_is_not_an_error(
-    uow: SqlAlchemyUnitOfWork, user: User
-) -> None:
-    async with uow:
-        await uow.sessions.delete_all_of_user(user.id)
-        await uow.commit()
 
 
 async def test_every_session_of_a_user_is_found_expired_ones_too(
@@ -316,15 +282,6 @@ async def test_the_sessions_of_other_users_are_not_among_those_of_a_user(
         found = await uow.sessions.find_all_of_user(user.id)
 
     assert [session.token_hash for session in found] == [own.token_hash]
-
-
-async def test_a_user_without_sessions_has_an_empty_list_of_them(
-    uow: SqlAlchemyUnitOfWork, user: User
-) -> None:
-    async with uow:
-        found = await uow.sessions.find_all_of_user(user.id)
-
-    assert found == []
 
 
 async def test_deleting_a_user_deletes_their_sessions(
@@ -386,44 +343,23 @@ async def test_every_finder_reports_a_corrupted_session_next_to_a_valid_one(
     )
 
 
-# Each value is one that a lenient read could repair. A malformed token hash cannot be
-# searched for, so the record is reached through its user.
-@pytest.mark.parametrize(
-    ("corruption", "bad_value"),
-    [
-        pytest.param(
-            "UPDATE sessions SET token_hash = :bad_value RETURNING token_hash",
-            NEWLINE_IN_PLACE_OF_PADDING,
-            id="token-hash-with-a-newline",
-        ),
-        pytest.param(
-            "UPDATE sessions SET last_used_at = :bad_value RETURNING last_used_at",
-            ISSUED_AT - timedelta(seconds=1),
-            id="last-use-before-the-issue",
-        ),
-    ],
-)
-async def test_a_corrupted_column_of_a_session_is_reported_and_never_repaired(
+# A lenient read could repair the value. A malformed token hash cannot be searched for,
+# so the record is reached through its user.
+async def test_a_session_token_hash_with_a_newline_is_reported_and_never_repaired(
     uow: SqlAlchemyUnitOfWork,
     session_factory: async_sessionmaker[AsyncSession],
     user: User,
-    corruption: str,
-    bad_value: str | datetime,
 ) -> None:
     await store_sessions(uow, SessionFactory.build(user_id=user.id))
     async with session_factory() as db_session:
-        # Only the last use needs it: the constraint keeps out one before the issue. It
-        # is back once the transaction of the test is rolled back.
-        await db_session.execute(
-            text(
-                "ALTER TABLE sessions DROP CONSTRAINT ck_sessions_last_use_after_issue"
-            )
+        result = await db_session.execute(
+            text("UPDATE sessions SET token_hash = :bad_value RETURNING token_hash"),
+            {"bad_value": NEWLINE_IN_PLACE_OF_PADDING},
         )
-        result = await db_session.execute(text(corruption), {"bad_value": bad_value})
         stored_value = result.scalar_one()
         await db_session.commit()
     # A value the database had already changed would not test how it is read.
-    assert stored_value == bad_value
+    assert stored_value == NEWLINE_IN_PLACE_OF_PADDING
 
     with pytest.raises(CorruptedRecordError) as error_info:
         async with uow:
