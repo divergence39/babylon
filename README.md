@@ -14,7 +14,7 @@ The codebase is organized as a monorepo to manage both the backend API and the f
 
 - `/api`: The backend service (FastAPI). Responsible solely for storing and serving encrypted payloads with zero knowledge of the keys.
 - `/client`: The frontend application (Stack TBD). Responsible for user interactions and all client-side cryptographic operations.
-- `/docs`: Project documentation, including Architecture Decision Records (ADRs) and the cryptographic specification.
+- `/docs`: Project documentation, including Architecture Decision Records (ADRs), the [cryptographic specification](docs/cryptographic-specification.md) and, for client authors, the [HTTP contract](docs/http-contract.md) and the [test vectors](docs/test-vectors.md).
 
 ## 🚦 Quickstart
 Requires Docker with Compose v2.
