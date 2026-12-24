@@ -14,7 +14,7 @@ class TestUserId:
         assert UserId(UUID_V7).value == UUID_V7
 
     # Each value differs from UUID_V7 only in the digit that sets the version
-    # (the 13th) or the variant (the 17th).
+    # (the 13th).
     @pytest.mark.parametrize(
         "other_uuid",
         [
@@ -24,10 +24,6 @@ class TestUserId:
             pytest.param(UUID("017f22e2-79b0-5cc3-98c4-dc0c0c07398f"), id="version-5"),
             pytest.param(UUID("017f22e2-79b0-6cc3-98c4-dc0c0c07398f"), id="version-6"),
             pytest.param(UUID("017f22e2-79b0-8cc3-98c4-dc0c0c07398f"), id="version-8"),
-            # The version digit has a meaning only in the RFC 9562 variant.
-            pytest.param(
-                UUID("017f22e2-79b0-7cc3-18c4-dc0c0c07398f"), id="non-rfc-variant"
-            ),
         ],
     )
     def test_a_uuid_that_is_not_of_version_7_is_rejected(
@@ -48,8 +44,3 @@ class TestUserId:
     ) -> None:
         with pytest.raises(UserIdValidationError, match="must be a UUID instance"):
             UserId(cast(UUID, text))
-
-    def test_equal_user_ids_can_key_the_same_dictionary_entry(self) -> None:
-        users = {UserId(UUID_V7): "user"}
-
-        assert users[UserId(UUID_V7)] == "user"

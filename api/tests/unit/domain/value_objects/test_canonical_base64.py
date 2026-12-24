@@ -21,10 +21,6 @@ _ALPHABET = string.ascii_uppercase + string.ascii_lowercase + string.digits + "+
 _LAST_CHARACTERS = "AEIMQUYcgkosw048"
 
 CANONICAL_BASE64_CASES = [
-    *[
-        pytest.param(VALID_BASE64[:-2] + character + "=", id=f"last-char-{character}")
-        for character in _LAST_CHARACTERS
-    ],
     # The 42 characters before it can be any of the 64: it takes two values to
     # hold them all.
     pytest.param(_ALPHABET[:42] + "A=", id="start-of-the-alphabet"),
@@ -49,13 +45,6 @@ MALFORMED_BASE64_CASES = [
     ),
     pytest.param(VALID_BASE64[:21] + "=" + VALID_BASE64[22:], id="padding-inside"),
     pytest.param(VALID_BASE64[:41] + "_" + VALID_BASE64[42:], id="url-safe-underscore"),
-    # Every other 43rd character. One from the alphabet sets the unused bits: the value
-    # still decodes to 32 bytes, but it is not their canonical encoding.
-    *[
-        pytest.param(VALID_BASE64[:-2] + character + "=", id=f"last-char-{character}")
-        for character in _ALPHABET + "-_"
-        if character not in _LAST_CHARACTERS
-    ],
     pytest.param(base64.b64encode(bytes(31)).decode(), id="31-bytes"),
     pytest.param(base64.b64encode(bytes(33)).decode(), id="33-bytes"),
     pytest.param(VALID_BASE64[:-1], id="missing-padding"),
@@ -74,3 +63,16 @@ class TestCanonicalBase64Pattern:
     @pytest.mark.parametrize("malformed_value", MALFORMED_BASE64_CASES)
     def test_any_other_text_does_not_match(self, malformed_value: str) -> None:
         assert not CANONICAL_BASE64_32_BYTES_PATTERN.fullmatch(malformed_value)
+
+    def test_only_a_character_with_its_unused_bits_at_zero_can_be_the_43rd(
+        self,
+    ) -> None:
+        accepted = {
+            character
+            for character in _ALPHABET + "-_"
+            if CANONICAL_BASE64_32_BYTES_PATTERN.fullmatch(
+                VALID_BASE64[:-2] + character + "="
+            )
+        }
+
+        assert accepted == set(_LAST_CHARACTERS)

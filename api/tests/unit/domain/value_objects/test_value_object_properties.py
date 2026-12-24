@@ -96,8 +96,6 @@ EACH_CONFIDENTIAL_VALUE_OBJECT = pytest.mark.parametrize(
         pytest.param(UsernameHash(VALID_BASE64), id="username-hash"),
         # It identifies a user in storage.
         pytest.param(UsernameIndex(VALID_BASE64), id="username-index"),
-        # ADR-011 does not require it to stay secret: hiding it is a precaution.
-        pytest.param(SessionTokenHash(VALID_BASE64), id="session-token-hash"),
     ],
 )
 
@@ -174,15 +172,6 @@ class TestConfidentiality:
         assert VALID_BASE64[:4] not in shown
         assert VALID_BASE64[-4:] not in shown
 
-    @EACH_CONFIDENTIAL_VALUE_OBJECT
-    def test_the_repr_of_a_container_does_not_show_the_value(
-        self, value_object: object
-    ) -> None:
-        shown = repr([value_object])
-
-        assert VALID_BASE64[:4] not in shown
-        assert VALID_BASE64[-4:] not in shown
-
     @EACH_BASE64_VALUE_OBJECT_AND_ITS_ERROR
     def test_the_error_for_a_malformed_value_does_not_show_it(
         self,
@@ -216,6 +205,8 @@ class TestConfidentiality:
 
 
 class TestEquality:
+    """Only these four write their own comparison instead of the generated one."""
+
     @pytest.mark.parametrize(
         ("first", "second"),
         [
@@ -239,28 +230,6 @@ class TestEquality:
                 SessionTokenHash(VALID_BASE64_COPY),
                 id="session-token-hash",
             ),
-            pytest.param(
-                UsernameHash(VALID_BASE64),
-                UsernameHash(VALID_BASE64_COPY),
-                id="username-hash",
-            ),
-            pytest.param(
-                UsernameIndex(VALID_BASE64),
-                UsernameIndex(VALID_BASE64_COPY),
-                id="username-index",
-            ),
-            pytest.param(
-                MasterPasswordSalt(VALID_BASE64),
-                MasterPasswordSalt(VALID_BASE64_COPY),
-                id="master-password-salt",
-            ),
-            pytest.param(
-                KdfConfiguration("argon2id", 65_536, 3, 4),
-                KdfConfiguration("argon2id", 65_536, 3, 4),
-                id="kdf-configuration",
-            ),
-            pytest.param(AggregateVersion(1), AggregateVersion(1), id="version"),
-            pytest.param(UserId(UUID_V7), UserId(UUID_V7), id="user-id"),
         ],
     )
     def test_two_value_objects_with_the_same_value_are_equal(
@@ -291,38 +260,6 @@ class TestEquality:
                 SessionTokenHash(OTHER_VALID_BASE64),
                 id="session-token-hash",
             ),
-            pytest.param(
-                UsernameHash(VALID_BASE64),
-                UsernameHash(OTHER_VALID_BASE64),
-                id="username-hash",
-            ),
-            pytest.param(
-                UsernameIndex(VALID_BASE64),
-                UsernameIndex(OTHER_VALID_BASE64),
-                id="username-index",
-            ),
-            pytest.param(
-                MasterPasswordSalt(VALID_BASE64),
-                MasterPasswordSalt(OTHER_VALID_BASE64),
-                id="master-password-salt",
-            ),
-            pytest.param(
-                KdfConfiguration("argon2id", 65_536, 3, 4),
-                KdfConfiguration("argon2id", 131_072, 3, 4),
-                id="kdf-memory",
-            ),
-            pytest.param(
-                KdfConfiguration("argon2id", 65_536, 3, 4),
-                KdfConfiguration("argon2id", 65_536, 5, 4),
-                id="kdf-iterations",
-            ),
-            pytest.param(
-                KdfConfiguration("argon2id", 65_536, 3, 4),
-                KdfConfiguration("argon2id", 65_536, 3, 8),
-                id="kdf-parallelism",
-            ),
-            pytest.param(AggregateVersion(1), AggregateVersion(2), id="version"),
-            pytest.param(UserId(UUID_V7), UserId(OTHER_UUID_V7), id="user-id"),
         ],
     )
     def test_two_value_objects_with_different_values_are_not_equal(
@@ -344,7 +281,6 @@ class TestEquality:
     def test_a_value_object_does_not_equal_another_type_with_the_same_value(
         self, value_object: object
     ) -> None:
-        """These four write their own comparison instead of the generated one."""
         assert value_object != MasterPasswordSalt(VALID_BASE64)
 
 

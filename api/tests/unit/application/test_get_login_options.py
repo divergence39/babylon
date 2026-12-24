@@ -76,10 +76,10 @@ class TestGetLoginOptions:
 
         assert response.salt == salt_generator.SALT.value
 
-    async def test_a_malformed_username_hash_is_rejected_before_looking_up_the_user(
+    async def test_a_malformed_username_hash_is_rejected(
         self, use_case: GetLoginOptions, uow: FakeUnitOfWork
     ) -> None:
         with pytest.raises(UsernameHashValidationError):
             await use_case(GetLoginOptionsQueryDTO(username_hash="a"))
 
-        assert not uow.entered
+        assert not uow.committed

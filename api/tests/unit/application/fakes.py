@@ -31,6 +31,13 @@ from babylon.auth.domain.value_objects import (
 )
 
 
+class DuplicateKeyError(Exception):
+    """Stands in for the integrity error of the database.
+
+    No port declares it, so a use case must not handle it.
+    """
+
+
 def _copy_user(user: User) -> User:
     """Rebuild a user from its state, as the SQLAlchemy adapter does from a row.
 
@@ -54,22 +61,22 @@ class FakeUserRepository(IUserRepository):
 
     async def add(self, user: User) -> None:
         if user.id.value in self._users:
-            raise UserAlreadyExistsError()
+            raise DuplicateKeyError()
         for existing_user in self._users.values():
             if existing_user.username_index == user.username_index:
                 raise UserAlreadyExistsError()
         self._users[user.id.value] = _copy_user(user)
 
     async def update(self, user: User) -> None:
+        stored = self._users.get(user.id.value)
+        if stored is None or stored.version != user.original_version:
+            raise UserConcurrencyError(str(user.id.value))
         for existing_id, existing_user in self._users.items():
             if (
                 existing_user.username_index == user.username_index
                 and existing_id != user.id.value
             ):
                 raise UserAlreadyExistsError()
-        existing_user = self._users[user.id.value]
-        if existing_user.version != user.original_version:
-            raise UserConcurrencyError(str(user.id.value))
         self._users[user.id.value] = _copy_user(user)
 
     async def find_by_id(self, id: UserId) -> User | None:
@@ -112,11 +119,15 @@ def _copy_session(session: Session) -> Session:
 
 
 class FakeSessionRepository(ISessionRepository):
+    """Unlike the database, it accepts a session of a user that is not stored."""
+
     def __init__(self) -> None:
         self._sessions: dict[SessionTokenHash, Session] = {}
         self._committed: dict[SessionTokenHash, Session] = {}
 
     async def add(self, session: Session) -> None:
+        if session.token_hash in self._sessions:
+            raise DuplicateKeyError()
         self._sessions[session.token_hash] = _copy_session(session)
 
     async def find_by_token_hash(self, token_hash: SessionTokenHash) -> Session | None:
@@ -169,7 +180,6 @@ class FakeUnitOfWork(IUnitOfWork):
         self._users = FakeUserRepository()
         self._sessions = FakeSessionRepository()
         self._active = False
-        self.entered = False
         self.committed = False
 
     @property
@@ -182,7 +192,6 @@ class FakeUnitOfWork(IUnitOfWork):
 
     async def __aenter__(self) -> FakeUnitOfWork:
         self._active = True
-        self.entered = True
         self.committed = False
         return self
 

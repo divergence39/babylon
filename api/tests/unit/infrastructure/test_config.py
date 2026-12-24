@@ -1,26 +1,23 @@
 from collections.abc import Callable
 
 import pytest
-from pydantic import SecretStr, ValidationError
+from pydantic import ValidationError
 
 from babylon.shared.infrastructure.config import _INDEPENDENT_SECRETS, Settings
 from tests.settings_environment import (
-    AUTH_PEPPER,
     DATABASE_CREDENTIAL,
     DATABASE_URL,
-    FALLBACK_SALT_KEY,
-    USERNAME_PEPPER,
     set_settings_environment,
 )
 
 # Settings field of every server secret, with its value in the environment.
+# Neither end of a value may occur in a field name, or a representation would match it.
 SECRETS = {
-    "fallback_salt_key": FALLBACK_SALT_KEY,
-    "auth_pepper": AUTH_PEPPER,
-    "username_pepper": USERNAME_PEPPER,
+    "fallback_salt_key": "Qj1-" + "k" * 30 + "-7Wz",
+    "auth_pepper": "Xv2-" + "p" * 30 + "-8Kq",
+    "username_pepper": "Zg3-" + "u" * 30 + "-9Jd",
 }
-# Shorter than what pydantic truncates in its errors, which would hide a leak.
-TOO_SHORT_VALUE = "short-secret-key"
+TOO_SHORT_VALUE = "Qx7-rejected-secret-Zw9"
 REPRESENTATIONS = [
     pytest.param(repr, id="repr"),
     pytest.param(str, id="str"),
@@ -32,6 +29,8 @@ REPRESENTATIONS = [
 def valid_environment(monkeypatch: pytest.MonkeyPatch) -> None:
     """Start every test from valid settings, isolated from the developer's own."""
     set_settings_environment(monkeypatch)
+    for field, value in SECRETS.items():
+        monkeypatch.setenv(field.upper(), value)
 
 
 class TestDatabaseUrl:
@@ -46,7 +45,8 @@ class TestDatabaseUrl:
     ) -> None:
         settings = Settings(_env_file=None)
 
-        assert DATABASE_CREDENTIAL not in represent(settings)
+        assert DATABASE_CREDENTIAL[:4] not in represent(settings)
+        assert DATABASE_CREDENTIAL[-4:] not in represent(settings)
 
     # The URLs are short on purpose: pydantic truncates a long input it echoes,
     # which would hide the credential and let a leak pass.
@@ -70,7 +70,8 @@ class TestDatabaseUrl:
         assert [error["loc"] for error in error_info.value.errors()] == [
             ("database_url",)
         ]
-        assert DATABASE_CREDENTIAL not in str(error_info.value)
+        assert DATABASE_CREDENTIAL[:4] not in str(error_info.value)
+        assert DATABASE_CREDENTIAL[-4:] not in str(error_info.value)
 
     def test_a_missing_database_url_is_rejected(
         self, monkeypatch: pytest.MonkeyPatch
@@ -85,17 +86,13 @@ class TestDatabaseUrl:
         ]
 
 
-def _secret_fields() -> set[str]:
-    return {
-        name
-        for name, field in Settings.model_fields.items()
-        if field.annotation is SecretStr
-    }
-
-
 def test_no_secret_setting_escapes_the_tests_of_the_server_secrets() -> None:
-    """A secret added to the settings must be added to SECRETS, or nothing tests it."""
-    assert set(SECRETS) == _secret_fields()
+    """A secret added to the settings must be added to SECRETS, or nothing tests it.
+
+    Every field is compared, since a secret may be declared with any type: a setting
+    that is not a secret goes next to ``database_url``.
+    """
+    assert set(Settings.model_fields) == {"database_url", *SECRETS}
 
 
 @pytest.mark.parametrize("secret", SECRETS)
@@ -125,7 +122,8 @@ class TestServerSecrets:
         with pytest.raises(ValidationError) as error_info:
             Settings(_env_file=None)
 
-        assert TOO_SHORT_VALUE not in str(error_info.value)
+        assert TOO_SHORT_VALUE[:4] not in str(error_info.value)
+        assert TOO_SHORT_VALUE[-4:] not in str(error_info.value)
 
     @pytest.mark.parametrize("length", [0, 31])
     def test_a_secret_shorter_than_32_characters_is_rejected(
@@ -153,22 +151,15 @@ class TestServerSecrets:
     ) -> None:
         settings = Settings(_env_file=None)
 
-        assert SECRETS[secret] not in represent(settings)
+        assert SECRETS[secret][:4] not in represent(settings)
+        assert SECRETS[secret][-4:] not in represent(settings)
 
 
 class TestSecretIndependence:
     """Server secrets must be independent: a reused value is rejected."""
 
     def test_every_secret_setting_is_checked_for_independence(self) -> None:
-        assert set(_INDEPENDENT_SECRETS) == _secret_fields()
-
-    def test_distinct_secrets_are_accepted(self) -> None:
-        settings = Settings(_env_file=None)
-
-        accepted_values = {
-            getattr(settings, secret).get_secret_value() for secret in SECRETS
-        }
-        assert len(accepted_values) == len(SECRETS)
+        assert set(_INDEPENDENT_SECRETS) == set(SECRETS)
 
     @pytest.mark.parametrize(
         ("first", "second"),
@@ -189,4 +180,5 @@ class TestSecretIndependence:
 
         message = str(error_info.value)
         assert f"{second} must differ from {first}." in message
-        assert reused_value not in message
+        assert reused_value[:4] not in message
+        assert reused_value[-4:] not in message

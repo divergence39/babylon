@@ -1,7 +1,3 @@
-import base64
-import hashlib
-import hmac
-
 import pytest
 
 from babylon.auth.domain.exceptions import AuthenticationVerifierValidationError
@@ -10,12 +6,6 @@ from tests.unit.base64_cases import ARGON2ID_PHC_STRING
 
 
 class TestAuthenticationVerifier:
-    def test_the_encoding_of_an_hmac_sha256_digest_is_accepted(self) -> None:
-        digest = hmac.new(b"p" * 32, b"authentication key", hashlib.sha256).digest()
-        encoded = base64.b64encode(digest).decode()
-
-        assert AuthenticationVerifier(encoded).value == encoded
-
     def test_the_argon2id_string_the_column_used_to_hold_is_rejected(self) -> None:
         with pytest.raises(AuthenticationVerifierValidationError):
             AuthenticationVerifier(ARGON2ID_PHC_STRING)

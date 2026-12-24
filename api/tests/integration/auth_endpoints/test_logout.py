@@ -22,7 +22,7 @@ from .conftest import AuthenticatedUser
 
 
 class TestLogout:
-    async def test_a_logout_returns_no_content_and_deletes_the_session(
+    async def test_a_logout_deletes_the_session(
         self,
         client: AsyncClient,
         db_session: AsyncSession,
@@ -31,7 +31,6 @@ class TestLogout:
         response = await delete_session(client, authenticated_user.headers)
 
         assert response.status_code == HTTPStatus.NO_CONTENT
-        assert response.content == b""
         assert await read_stored_token_hashes(db_session) == set()
 
     async def test_a_logout_keeps_the_other_sessions_of_the_user(

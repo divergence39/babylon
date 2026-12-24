@@ -1,4 +1,4 @@
-"""Polyfactory-backed factories for integration tests."""
+"""Builders and constant data for integration tests."""
 
 from __future__ import annotations
 
@@ -6,11 +6,7 @@ import base64
 import hashlib
 import secrets
 from datetime import UTC, datetime
-from typing import Any, TypeGuard
 from uuid import UUID
-
-from polyfactory.factories import BaseFactory, DataclassFactory
-from polyfactory.field_meta import FieldMeta
 
 from babylon.auth.domain.entities import Session, User
 from babylon.auth.domain.value_objects import (
@@ -43,31 +39,12 @@ OTHER_USERNAME_INDEX = "T09PT09PT09PT09PT09PT09PT09PT09PT09PT09PT08="
 # A malformed digest that fits its column: a valid one followed by a newline would not.
 NEWLINE_IN_PLACE_OF_PADDING = base64.b64encode(b"B" * 32).decode()[:-1] + "\n"
 
-_DEFAULT_USER_ID = UUID("018e6c4e-5e13-7fa3-aecd-8c4cc87ed165")
-_DEFAULT_VERSION = AggregateVersion(1)
+_DEFAULT_USER_ID = "018e6c4e-5e13-7fa3-aecd-8c4cc87ed165"
 _DEFAULT_USERNAME_INDEX = "MpY6dddb+ipakoYR7mxT69OdERLt+aocCgrztICn9X8="
 _DEFAULT_SALT = base64.b64encode(b"A" * 32).decode()
 _DEFAULT_KDF_CONFIGURATION = KdfConfiguration(
     algorithm="argon2id", memory_kb=65536, iterations=3, parallelism=4
 )
-
-
-class UserIdFactory(DataclassFactory[UserId]):
-    """Build valid UserId value objects for tests."""
-
-    value = _DEFAULT_USER_ID
-
-
-class UsernameIndexFactory(DataclassFactory[UsernameIndex]):
-    """Build valid UsernameIndex value objects for tests."""
-
-    value = _DEFAULT_USERNAME_INDEX
-
-
-class MasterPasswordSaltFactory(DataclassFactory[MasterPasswordSalt]):
-    """Build valid MasterPasswordSalt value objects for tests."""
-
-    value = _DEFAULT_SALT
 
 
 def derive_test_verifier(authentication_key: str) -> AuthenticationVerifier:
@@ -82,94 +59,32 @@ def compute_test_username_index(lookup_value: str) -> UsernameIndex:
     return indexer.compute_index(UsernameHash(lookup_value))
 
 
-class AuthenticationVerifierFactory(DataclassFactory[AuthenticationVerifier]):
-    """Build the verifier of DEFAULT_AUTHENTICATION_KEY under TEST_AUTH_PEPPER."""
-
-    value = derive_test_verifier(DEFAULT_AUTHENTICATION_KEY).value
-
-
-class KdfConfigurationFactory(DataclassFactory[KdfConfiguration]):
-    """Build valid KdfConfiguration value objects for tests."""
-
-    algorithm = _DEFAULT_KDF_CONFIGURATION.algorithm
-    memory_kb = _DEFAULT_KDF_CONFIGURATION.memory_kb
-    iterations = _DEFAULT_KDF_CONFIGURATION.iterations
-    parallelism = _DEFAULT_KDF_CONFIGURATION.parallelism
-
-
-class AggregateVersionFactory(DataclassFactory[AggregateVersion]):
-    """Build valid AggregateVersion value objects for tests."""
-
-    value = _DEFAULT_VERSION.value
-
-
-class UserFactory(BaseFactory[User]):
-    """Build User aggregate roots for integration tests."""
-
-    __model__ = User
-
-    id = UserIdFactory
-    version = AggregateVersionFactory
-    username_index = UsernameIndexFactory
-    salt = MasterPasswordSaltFactory
-    authentication_verifier = AuthenticationVerifierFactory
-    kdf_configuration = KdfConfigurationFactory
-
-    @classmethod
-    def is_supported_type(cls, value: Any) -> TypeGuard[type[User]]:
-        """Return whether the provided type is supported by this factory."""
-        return value is User
-
-    @classmethod
-    def get_model_fields(cls) -> list[FieldMeta]:
-        """Describe the User fields used by the factory."""
-        return [
-            FieldMeta.from_type(annotation=UserId, name="id"),
-            FieldMeta.from_type(annotation=AggregateVersion, name="version"),
-            FieldMeta.from_type(annotation=UsernameIndex, name="username_index"),
-            FieldMeta.from_type(annotation=MasterPasswordSalt, name="salt"),
-            FieldMeta.from_type(
-                annotation=AuthenticationVerifier, name="authentication_verifier"
-            ),
-            FieldMeta.from_type(annotation=KdfConfiguration, name="kdf_configuration"),
-        ]
+class UserFactory:
+    """Build User aggregates for integration tests."""
 
     @classmethod
     def build(
         cls,
         *,
-        user_id: str | UUID | UserId | None = None,
-        version: int | AggregateVersion | None = None,
-        username_index: str | UsernameIndex | None = None,
-        authentication_key: str | None = None,
-        **kwargs: Any,
+        user_id: str | UserId | None = None,
+        version: int = 1,
+        username_index: str | UsernameIndex = _DEFAULT_USERNAME_INDEX,
+        authentication_key: str = DEFAULT_AUTHENTICATION_KEY,
+        kdf_configuration: KdfConfiguration = _DEFAULT_KDF_CONFIGURATION,
     ) -> User:
-        """Build a User aggregate, accepting raw ID, version, and username overrides.
-
-        ``authentication_key`` sets the verifier the API derives for that key, so
-        the user can log in with it.
-        """
-        if user_id is not None:
-            kwargs["id"] = (
-                user_id
-                if isinstance(user_id, UserId)
-                else UserIdFactory.build(value=_normalize_uuid(user_id))
-            )
-        if version is not None:
-            kwargs["version"] = (
-                version
-                if isinstance(version, AggregateVersion)
-                else AggregateVersionFactory.build(value=version)
-            )
-        if username_index is not None:
-            kwargs["username_index"] = (
-                username_index
-                if isinstance(username_index, UsernameIndex)
-                else UsernameIndexFactory.build(value=username_index)
-            )
-        if authentication_key is not None:
-            kwargs["authentication_verifier"] = derive_test_verifier(authentication_key)
-        return super().build(**kwargs)
+        """Build a user who logs in with ``authentication_key``."""
+        if not isinstance(user_id, UserId):
+            user_id = UserId(UUID(user_id or _DEFAULT_USER_ID))
+        if isinstance(username_index, str):
+            username_index = UsernameIndex(username_index)
+        return User(
+            id=user_id,
+            version=AggregateVersion(version),
+            username_index=username_index,
+            salt=MasterPasswordSalt(_DEFAULT_SALT),
+            authentication_verifier=derive_test_verifier(authentication_key),
+            kdf_configuration=kdf_configuration,
+        )
 
 
 class SessionFactory:
@@ -200,7 +115,6 @@ class SessionFactory:
 
     @staticmethod
     def build_token_hash() -> SessionTokenHash:
-        """Build a random valid token hash."""
         digest = hashlib.sha256(secrets.token_bytes(32)).digest()
         return SessionTokenHash(base64.b64encode(digest).decode())
 
@@ -212,9 +126,3 @@ def sensitive_values(user: User) -> tuple[str, ...]:
         user.username_index.value,
         user.salt.value,
     )
-
-
-def _normalize_uuid(value: str | UUID) -> UUID:
-    if isinstance(value, UUID):
-        return value
-    return UUID(value)

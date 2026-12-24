@@ -1,6 +1,7 @@
 """Requests of the authentication API, and the values the tests send in them."""
 
 import base64
+from collections.abc import Awaitable, Callable
 from typing import Any
 
 import pytest
@@ -25,15 +26,18 @@ VALID_SALT = base64.b64encode(b"a" * 32).decode()
 OVERSIZED_SALT = "a" * 10_000
 # Canonical, but no test ever stores a session under it.
 UNSTORED_SESSION_TOKEN = base64.b64encode(b"u" * 32).decode()
-WRONG_SCHEME_HEADER = {"Authorization": "Basic dXNlcjpwYXNz"}
+# Well-formed Base64 of 32 bytes whose last character has the unused bits set.
+NON_CANONICAL_SESSION_TOKEN = "A" * 42 + "B="
 
 
+# The KDF parameters differ from the defaults, so an endpoint that used those instead
+# of the client's would be noticed.
 def valid_register_payload(**overrides: Any) -> dict[str, Any]:
     return {
         "username_hash": NEW_USERNAME_HASH,
         "authentication_key": DEFAULT_AUTHENTICATION_KEY,
         "salt": VALID_SALT,
-        "kdf_memory_kb": 65536,
+        "kdf_memory_kb": 131072,
         "kdf_iterations": 10,
         "kdf_parallelism": 8,
         **overrides,
@@ -45,9 +49,9 @@ def valid_rotate_payload(**overrides: Any) -> dict[str, Any]:
         "current_authentication_key": DEFAULT_AUTHENTICATION_KEY,
         "new_authentication_key": NEW_AUTHENTICATION_KEY,
         "new_salt": NEW_SALT,
-        "new_kdf_memory_kb": 65536,
+        "new_kdf_memory_kb": 131072,
         "new_kdf_iterations": 10,
-        "new_kdf_parallelism": 4,
+        "new_kdf_parallelism": 8,
         **overrides,
     }
 
@@ -107,4 +111,11 @@ EVERY_ENDPOINT = [
     pytest.param("POST", "/users", valid_register_payload(), id="registration"),
     pytest.param("PUT", "/users/me/credentials", valid_rotate_payload(), id="rotation"),
     pytest.param("DELETE", "/auth/session", None, id="logout"),
+]
+
+# The endpoints that require a session: they must all reject a bad one alike.
+SessionEndpoint = Callable[[AsyncClient, dict[str, str]], Awaitable[Response]]
+SESSION_ENDPOINTS = [
+    pytest.param(put_rotation, id="rotation"),
+    pytest.param(delete_session, id="logout"),
 ]

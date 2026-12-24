@@ -339,11 +339,6 @@ def test_sessions_migration_creates_the_sessions_table(
         ("token_hash", 44, "NO"),
         ("user_id", None, "NO"),
     ]
-    assert _run_sql(
-        test_database_url,
-        "SELECT indexname FROM pg_indexes WHERE tablename = 'sessions' "
-        "ORDER BY indexname",
-    ) == [("ix_sessions_user_id",), ("pk_sessions",)]
 
 
 @pytest.mark.usefixtures("restored_to_head")

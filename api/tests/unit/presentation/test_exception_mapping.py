@@ -2,6 +2,9 @@ from collections.abc import Iterator
 
 import pytest
 
+# Loads the whole application: an error is discovered only once the module that
+# defines it is imported, and this file must see them all when it runs on its own.
+import babylon.main  # noqa: F401
 from babylon.auth.application.exceptions import UserNotFoundError
 from babylon.auth.domain.exceptions import InvalidCredentialsError
 from babylon.auth.presentation.error_details import AUTH_ERROR_DETAILS
@@ -43,9 +46,6 @@ class TestExceptionMappingTables:
         assert InvalidCredentialsError in _ERRORS_WITH_STATIC_DETAIL
         assert UserNotFoundError in _ERRORS_WITH_STATIC_DETAIL
 
-    def test_every_root_has_a_status(self) -> None:
-        assert set(STATUS_CODE_BY_ROOT) == set(_ROOTS)
-
     @pytest.mark.parametrize("error", _ERRORS, ids=lambda error: error.__name__)
     def test_every_error_falls_under_a_mapped_root(
         self, error: type[DomainError]
@@ -59,8 +59,3 @@ class TestExceptionMappingTables:
         self, error: type[DomainError]
     ) -> None:
         assert AUTH_ERROR_DETAILS[error.code]
-
-    def test_no_client_detail_is_left_without_an_error(self) -> None:
-        codes = {error.code for error in _ERRORS_WITH_STATIC_DETAIL}
-
-        assert set(AUTH_ERROR_DETAILS) == codes

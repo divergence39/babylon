@@ -101,7 +101,7 @@ def store_session(
     """Store a session issued and last used the given time ago; return its token.
 
     The token comes from the service injected in the use case: a second one would
-    issue the same tokens again, and a login would overwrite the stored session.
+    issue the same tokens again, and a login would fail on a duplicate token hash.
     """
 
     async def _store(
