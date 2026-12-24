@@ -77,11 +77,7 @@ class RotateCredentials:
 
             await uow.users.update(user)
             # Revoked in the same transaction as the update: a failed rotation
-            # (wrong current key, version conflict) raises before this point and
-            # keeps every session. The user was reserved before anything else, so
-            # a login in flight has either ended before that read, and the session
-            # it opened is deleted here, or it waits for this rotation to end and
-            # then reads the rotated credentials. No old session outlives a
-            # committed rotation.
+            # keeps every session. With the user reserved above, no old session
+            # outlives a committed one, not even that of a login in flight.
             await uow.sessions.delete_all_of_user(user_id)
             await uow.commit()
