@@ -18,20 +18,22 @@ from babylon.auth.domain.value_objects.kdf_configuration import (
     MIN_PARALLELISM,
 )
 
+UsernameHashField = Annotated[
+    str,
+    Field(
+        description="User hash used for identification",
+        min_length=BASE64_32_BYTES_LENGTH,
+        max_length=BASE64_32_BYTES_LENGTH,
+        pattern=CANONICAL_BASE64_32_BYTES_PATTERN,
+        repr=False,
+    ),
+]
+
 
 class LoginOptionsRequest(BaseModel):
     """Request schema for retrieving login options for a user."""
 
-    username_hash: Annotated[
-        str,
-        Field(
-            description="User hash for identification",
-            min_length=BASE64_32_BYTES_LENGTH,
-            max_length=BASE64_32_BYTES_LENGTH,
-            pattern=CANONICAL_BASE64_32_BYTES_PATTERN,
-            repr=False,
-        ),
-    ]
+    username_hash: UsernameHashField
 
 
 class LoginOptionsResponse(BaseModel):
@@ -48,16 +50,7 @@ class LoginOptionsResponse(BaseModel):
 class RegisterUserRequest(BaseModel):
     """Request schema for registering a user."""
 
-    username_hash: Annotated[
-        str,
-        Field(
-            description="User hash used for identification",
-            min_length=BASE64_32_BYTES_LENGTH,
-            max_length=BASE64_32_BYTES_LENGTH,
-            pattern=CANONICAL_BASE64_32_BYTES_PATTERN,
-            repr=False,
-        ),
-    ]
+    username_hash: UsernameHashField
     authentication_key: Annotated[
         str,
         Field(
@@ -174,16 +167,7 @@ class RotateCredentialsRequest(BaseModel):
 class LoginRequest(BaseModel):
     """Request schema for user login."""
 
-    username_hash: Annotated[
-        str,
-        Field(
-            description="User hash used for identification",
-            min_length=BASE64_32_BYTES_LENGTH,
-            max_length=BASE64_32_BYTES_LENGTH,
-            pattern=CANONICAL_BASE64_32_BYTES_PATTERN,
-            repr=False,
-        ),
-    ]
+    username_hash: UsernameHashField
     authentication_key: Annotated[
         str,
         Field(

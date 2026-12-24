@@ -7,6 +7,7 @@ from typing import Final
 from fastapi import FastAPI, Request, status
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
+from starlette.exceptions import HTTPException
 
 from babylon.shared.domain.exceptions import (
     AuthenticationError,
@@ -16,7 +17,10 @@ from babylon.shared.domain.exceptions import (
     NotFoundError,
 )
 from babylon.shared.infrastructure.database.exceptions import DatabaseUnavailableError
-from babylon.shared.presentation.error_response import error_response
+from babylon.shared.presentation.error_response import (
+    ErrorResponse,
+    error_response,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -35,6 +39,30 @@ STATUS_CODE_BY_ROOT: Final[dict[type[DomainError], int]] = {
 HEADERS_BY_ROOT: Final[dict[type[DomainError], Mapping[str, str]]] = {
     AuthenticationError: {"WWW-Authenticate": "Bearer"},
 }
+
+# The errors the framework raises on its own, with text of ours: the text of the
+# exception is not under our control.
+HTTP_ERROR_BODIES: Final[dict[int, ErrorResponse]] = {
+    status.HTTP_400_BAD_REQUEST: ErrorResponse(
+        code="MALFORMED_BODY", detail="The request body could not be decoded."
+    ),
+    status.HTTP_404_NOT_FOUND: ErrorResponse(
+        code="PATH_NOT_FOUND", detail="The requested path does not exist."
+    ),
+    status.HTTP_405_METHOD_NOT_ALLOWED: ErrorResponse(
+        code="METHOD_NOT_ALLOWED", detail="The path does not support this method."
+    ),
+}
+DATABASE_UNAVAILABLE_BODY: Final = ErrorResponse(
+    code="DATABASE_UNAVAILABLE",
+    detail=(
+        "The service is temporarily unavailable. "
+        "A requested change may have been applied."
+    ),
+)
+INTERNAL_SERVER_ERROR_BODY: Final = ErrorResponse(
+    code="INTERNAL_SERVER_ERROR", detail="An unexpected error occurred."
+)
 
 
 def register_exception_handlers(app: FastAPI, error_details: Mapping[str, str]) -> None:
@@ -58,8 +86,19 @@ def register_exception_handlers(app: FastAPI, error_details: Mapping[str, str]) 
 
         return error_response(
             status_code=status.HTTP_422_UNPROCESSABLE_CONTENT,
-            code="VALIDATION_ERROR",
-            detail=errors,
+            body=ErrorResponse(code=DomainValidationError.code, detail=errors),
+        )
+
+    @app.exception_handler(HTTPException)
+    async def http_exception_handler(
+        _request: Request, exc: HTTPException
+    ) -> JSONResponse:
+        # A status missing from the table raises KeyError on purpose, which yields
+        # the generic 500.
+        return error_response(
+            status_code=exc.status_code,
+            body=HTTP_ERROR_BODIES[exc.status_code],
+            headers=exc.headers,
         )
 
     for root, status_code in STATUS_CODE_BY_ROOT.items():
@@ -83,11 +122,7 @@ def register_exception_handlers(app: FastAPI, error_details: Mapping[str, str]) 
         )
         return error_response(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            code="DATABASE_UNAVAILABLE",
-            detail=(
-                "The service is temporarily unavailable. "
-                "A requested change may have been applied."
-            ),
+            body=DATABASE_UNAVAILABLE_BODY,
         )
 
     @app.exception_handler(Exception)
@@ -102,8 +137,7 @@ def register_exception_handlers(app: FastAPI, error_details: Mapping[str, str]) 
         )
         return error_response(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            code="INTERNAL_SERVER_ERROR",
-            detail="An unexpected error occurred.",
+            body=INTERNAL_SERVER_ERROR_BODY,
         )
 
 
@@ -117,8 +151,9 @@ def _build_domain_error_handler(
     ) -> JSONResponse:
         return error_response(
             status_code=status_code,
-            code=exc.code,
-            detail=_client_detail(exc, error_details),
+            body=ErrorResponse(
+                code=exc.code, detail=_client_detail(exc, error_details)
+            ),
             headers=headers,
         )
 

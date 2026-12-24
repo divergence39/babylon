@@ -6,6 +6,7 @@ import pytest
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
 from pydantic import BaseModel
+from starlette.exceptions import HTTPException
 
 from babylon.shared.domain.exceptions import DomainValidationError
 from babylon.shared.infrastructure.database.exceptions import DatabaseUnavailableError
@@ -16,6 +17,7 @@ _DATABASE_DRIVER_DIAGNOSTIC = "SELECT ... WHERE authentication_verifier = 'leaky
 _HEADER_VALUE = "qx7-header-value-zk9"
 _QUERY_VALUE = "wv5-query-value-jd8"
 _BODY_VALUE = "hb2-body-value-mq4"
+_PATH_VALUE = "tn3-path-value-rc6"
 
 
 class _DummyPayload(BaseModel):
@@ -51,6 +53,10 @@ def dummy_app() -> FastAPI:
     def raise_database_unavailable() -> None:
         raise DatabaseUnavailableError() from _DriverError(_DATABASE_DRIVER_DIAGNOSTIC)
 
+    @app.get("/test/unlisted-framework-error")
+    def raise_unlisted_framework_error() -> None:
+        raise HTTPException(HTTPStatus.IM_A_TEAPOT, detail=_SENSITIVE_DIAGNOSTIC)
+
     return app
 
 
@@ -77,6 +83,66 @@ class TestSharedExceptionHandlers:
         assert response.status_code == HTTPStatus.UNPROCESSABLE_CONTENT
         assert response.json()["code"] == "VALIDATION_ERROR"
         assert "body.value" in response.json()["detail"]
+
+    @pytest.mark.parametrize(
+        "body",
+        [
+            pytest.param(
+                b'{"value": "' + _BODY_VALUE.encode() + b'\xff"}', id="not-utf-8"
+            ),
+            pytest.param(
+                b'{"value": ' + b"7" * 4301 + b"}", id="integer-over-4300-digits"
+            ),
+        ],
+    )
+    async def test_an_undecodable_body_answers_400_without_echoing_it(
+        self, client: AsyncClient, body: bytes
+    ) -> None:
+        response = await client.post(
+            "/test/validation-error",
+            content=body,
+            headers={"Content-Type": "application/json"},
+        )
+
+        assert response.status_code == HTTPStatus.BAD_REQUEST
+        assert response.json() == {
+            "code": "MALFORMED_BODY",
+            "detail": "The request body could not be decoded.",
+        }
+
+    async def test_an_unknown_path_answers_404_without_echoing_it(
+        self, client: AsyncClient
+    ) -> None:
+        response = await client.get(f"/test/{_PATH_VALUE}")
+
+        assert response.status_code == HTTPStatus.NOT_FOUND
+        assert response.json() == {
+            "code": "PATH_NOT_FOUND",
+            "detail": "The requested path does not exist.",
+        }
+
+    async def test_an_unsupported_method_answers_405_naming_the_allowed_ones(
+        self, client: AsyncClient
+    ) -> None:
+        response = await client.get("/test/validation-error")
+
+        assert response.status_code == HTTPStatus.METHOD_NOT_ALLOWED
+        assert response.json() == {
+            "code": "METHOD_NOT_ALLOWED",
+            "detail": "The path does not support this method.",
+        }
+        assert response.headers["Allow"] == "POST"
+
+    async def test_a_framework_error_without_a_text_of_ours_answers_a_generic_500(
+        self, client: AsyncClient
+    ) -> None:
+        response = await client.get("/test/unlisted-framework-error")
+
+        assert response.status_code == HTTPStatus.INTERNAL_SERVER_ERROR
+        assert response.json() == {
+            "code": "INTERNAL_SERVER_ERROR",
+            "detail": "An unexpected error occurred.",
+        }
 
     async def test_a_domain_validation_error_answers_422_with_its_reason(
         self, client: AsyncClient
