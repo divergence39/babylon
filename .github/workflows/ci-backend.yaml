@@ -45,7 +45,7 @@ jobs:
       - name: Run Bandit (Security Scanning)
         run: uv run bandit -r src
 
-  # Job 2: Runs only if static-analysis passes. 
+  # Job 2: Runs only if static-analysis passes.
   unit-tests:
     name: Run Unit Tests
     needs: static-analysis

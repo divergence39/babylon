@@ -10,8 +10,8 @@ assignees: ''
 *Why do we need this feature? What user value does it provide?*
 
 ## Acceptance Criteria
-- [ ] 
-- [ ] 
+- [ ]
+- [ ]
 
 ## Technical Notes & Architectural Constraints
 *Note any specific libraries, architectural constraints, or ZK-specific risks*
