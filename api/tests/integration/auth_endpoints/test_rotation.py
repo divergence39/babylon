@@ -420,12 +420,12 @@ class TestConcurrentModification:
         connection.
         """
         existing_user = authenticated_user.user
-        original_find_by_id = SqlAlchemyUserRepository.find_by_id_for_update
+        original_find = SqlAlchemyUserRepository.find_by_id_for_update
 
         async def find_then_lose_the_race(
             repository: SqlAlchemyUserRepository, user_id: UserId
         ) -> User | None:
-            user = await original_find_by_id(repository, user_id)
+            user = await original_find(repository, user_id)
             await _commit_competing_write(session_factory, user_id.value)
             return user
 

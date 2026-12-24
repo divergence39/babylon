@@ -98,14 +98,6 @@ class SqlAlchemyUserRepository(IUserRepository):
                 raise UserAlreadyExistsError() from None
             raise
 
-    async def find_by_id(self, id: UserId) -> User | None:
-        """Find a single user by their unique identity."""
-        async with bounded_database_operation():
-            model = await self._session.get(UserModel, id.value)
-        if model is None:
-            return None
-        return _model_to_domain(model)
-
     async def find_by_id_for_update(self, id: UserId) -> User | None:
         """Find a single user by their unique identity, reserving their row.
 

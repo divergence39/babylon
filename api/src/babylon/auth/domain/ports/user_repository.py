@@ -36,18 +36,6 @@ class IUserRepository(ABC):
         pass
 
     @abstractmethod
-    async def find_by_id(self, id: UserId) -> User | None:
-        """Find a single user by their unique identity.
-
-        Args:
-            id (UserId): The unique identifier.
-
-        Returns:
-            User | None: The user entity if found, None otherwise.
-        """
-        pass
-
-    @abstractmethod
     async def find_by_id_for_update(self, id: UserId) -> User | None:
         """Find a single user by their unique identity, reserving them.
 
