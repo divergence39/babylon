@@ -9,6 +9,7 @@ from babylon.auth.application.authenticate_user import (
     AuthenticateUser,
     AuthenticateUserCommandDTO,
 )
+from babylon.auth.application.exceptions import UserNotFoundError
 from babylon.auth.application.get_login_options import (
     GetLoginOptions,
     GetLoginOptionsQueryDTO,
@@ -22,6 +23,16 @@ from babylon.auth.application.rotate_credentials import (
     RotateCredentials,
     RotateCredentialsCommandDTO,
 )
+from babylon.auth.domain.exceptions import (
+    InvalidCredentialsError,
+    InvalidSessionError,
+    UserAlreadyExistsError,
+    UserConcurrencyError,
+)
+from babylon.shared.presentation.error_documentation import (
+    REQUEST_BODY_ERROR_RESPONSES,
+    domain_error_responses,
+)
 
 from .dependencies import (
     get_authenticate_user_use_case,
@@ -31,6 +42,7 @@ from .dependencies import (
     get_revoke_session_use_case,
     get_rotate_credentials_use_case,
 )
+from .error_details import AUTH_ERROR_DETAILS
 from .schemas import (
     LoginOptionsRequest,
     LoginOptionsResponse,
@@ -44,7 +56,7 @@ from .schemas import (
 router = APIRouter(tags=["auth"])
 
 
-@router.post("/auth/login-options")
+@router.post("/auth/login-options", responses=REQUEST_BODY_ERROR_RESPONSES)
 async def get_login_options(
     request: LoginOptionsRequest,
     use_case: Annotated[GetLoginOptions, Depends(get_login_options_use_case)],
@@ -62,7 +74,11 @@ async def get_login_options(
     )
 
 
-@router.post("/auth/login")
+@router.post(
+    "/auth/login",
+    responses=REQUEST_BODY_ERROR_RESPONSES
+    | domain_error_responses(AUTH_ERROR_DETAILS, InvalidCredentialsError),
+)
 async def authenticate_user(
     request: LoginRequest,
     response: Response,
@@ -81,7 +97,11 @@ async def authenticate_user(
     return LoginResponse(session_token=authenticated.session_token)
 
 
-@router.delete("/auth/session", status_code=status.HTTP_204_NO_CONTENT)
+@router.delete(
+    "/auth/session",
+    status_code=status.HTTP_204_NO_CONTENT,
+    responses=domain_error_responses(AUTH_ERROR_DETAILS, InvalidSessionError),
+)
 async def revoke_session(
     session: Annotated[AuthenticatedSessionDTO, Depends(get_authenticated_session)],
     use_case: Annotated[RevokeSession, Depends(get_revoke_session_use_case)],
@@ -93,7 +113,12 @@ async def revoke_session(
     await use_case(session)
 
 
-@router.post("/users", status_code=status.HTTP_201_CREATED)
+@router.post(
+    "/users",
+    status_code=status.HTTP_201_CREATED,
+    responses=REQUEST_BODY_ERROR_RESPONSES
+    | domain_error_responses(AUTH_ERROR_DETAILS, UserAlreadyExistsError),
+)
 async def create_user(
     request: RegisterUserRequest,
     use_case: Annotated[RegisterUser, Depends(get_register_user_use_case)],
@@ -111,7 +136,18 @@ async def create_user(
     return RegisterUserResponse(user_id=response.user_id)
 
 
-@router.put("/users/me/credentials", status_code=status.HTTP_204_NO_CONTENT)
+@router.put(
+    "/users/me/credentials",
+    status_code=status.HTTP_204_NO_CONTENT,
+    responses=REQUEST_BODY_ERROR_RESPONSES
+    | domain_error_responses(
+        AUTH_ERROR_DETAILS,
+        InvalidSessionError,
+        InvalidCredentialsError,
+        UserNotFoundError,
+        UserConcurrencyError,
+    ),
+)
 async def rotate_credentials(
     request: RotateCredentialsRequest,
     session: Annotated[AuthenticatedSessionDTO, Depends(get_authenticated_session)],
