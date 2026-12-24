@@ -70,6 +70,18 @@ jobs:
       - name: Run Bandit (Security Scanning)
         run: uv run bandit -r src
 
+  docker-build:
+    name: Build Docker Image
+    needs: detect-changes
+    if: needs.detect-changes.outputs.api == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Build image
+        run: docker build .
+
   # Runs only if static-analysis passes.
   unit-tests:
     name: Run Unit Tests
