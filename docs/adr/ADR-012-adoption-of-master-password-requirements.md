@@ -22,13 +22,13 @@ Constraints:
 
 ### A. Minimum length
 1. **8 characters**: familiar, but NIST SP 800-63B-4 (§3.1.1.2) allows it only when the password is one of several factors.
-2. **12 characters**: a common compromise, with no standard behind it for a password used alone.
+2. **12 characters**: a common compromise, but below the minimum of the same guideline for a password used alone.
 3. **15 characters**: the minimum of the same guideline for a password that is the only factor. Longer to type, which pushes toward passphrases.
 
 ### B. Protection against predictable passwords
 Length alone accepts `passwordpassword`.
 1. **Composition rules** (upper case, digits, symbols): the guideline forbids them. Users satisfy them in predictable ways, such as a capital first letter and a final `1!`.
-2. **Local blocklist**: the client rejects the entries of a list of common passwords. Deterministic and easy to explain, but few common passwords reach 15 characters, and a small variation escapes the list.
+2. **Local blocklist**: the client rejects the entries of a list of common passwords. Deterministic and easy to explain, and required by the guideline, but few common passwords reach 15 characters, and a small variation escapes the list.
 3. **Online breach check** (for example, a hash-prefix query to a public service): a much larger list, but it discloses part of a hash of the master password, and the moment it is chosen, to a third party.
 4. **Local strength estimator** (for example, zxcvbn): estimates how many guesses an attacker needs, recognizing common passwords, words, names, dates, repetitions, keyboard sequences and character substitutions. Adds a dependency, and its result is an estimate that may differ between libraries.
 5. **Estimator written for this project**: no dependency, but a reliable estimate needs dictionaries and a model of how attackers combine patterns. A mistake would silently present a weak password as strong.
@@ -44,8 +44,9 @@ A random key generated on the device and mixed into the derivation would protect
 The client applies these rules where a master password is chosen, at registration and at credential rotation:
 
 - **At least 15 characters** (A3). A character is a Unicode code point of the password *after* the normalization of the Cryptographic Specification (§4.1), so that the count does not depend on the device or on the programming language.
-- **A generated passphrase is offered by default** (C2): six words, separated by spaces, each drawn independently and uniformly by a cryptographically secure random number generator from a public list of at least 7,776 distinct words. This gives about 77 bits, even against an attacker who knows the list. The user may ask for another one or choose their own password.
-- **A password chosen by the user must need at least 10^14 estimated guesses** (B4), according to an established strength estimator that runs on the device. The estimator receives the username and the name of the service as known words. A generated passphrase accepted without changes does not need the estimate.
+- **A generated passphrase is offered by default** (C2): six words, separated by spaces, each drawn independently and uniformly by a cryptographically secure random number generator from a public list of at least 7,776 distinct words, each of at least three characters and without spaces. This gives about 77 bits, even against an attacker who knows the list. The user may ask for another one or choose their own password.
+- **A password chosen by the user must need at least 10^14 estimated guesses** (B4), according to an established strength estimator that runs on the device. The estimator receives the username and the name of the service as known words. It may evaluate only the beginning of a very long password, while the key always derives from all of it. A generated passphrase accepted without changes does not need the estimate.
+- **No separate blocklist.** This deviates from the guideline, which requires one. The dictionaries of the estimator include common passwords, and it also recognizes their variations. The guideline sizes the list for online attacks, which rate limiting slows down, while the threat here is offline guessing.
 - **No composition rules and no periodic change.**
 - **No maximum and no truncation.** Every character counts toward the derived key. A client that cannot process a password says so and never shortens it.
 - **Specific feedback.** When a password is rejected, the client says which rule failed and how to fix it:
@@ -79,5 +80,6 @@ At login the client applies the normalization alone, so that a later change of t
 ### Negative / Risks
 * **Not enforceable**: a modified or faulty client can register any password, and the server cannot detect it.
 * **The estimate can be wrong**: a predictable password that the estimator does not recognize, such as a quotation in a language missing from its dictionaries, may be accepted.
+* **Characters added recently to Unicode**: a password that contains one may be rejected at login by a client built on an older Unicode version.
 * **A new dependency handles the master password**: its version must be pinned and its updates reviewed.
 * **More friction**: a long password is typed again after every reload and every timeout (ADR-011).

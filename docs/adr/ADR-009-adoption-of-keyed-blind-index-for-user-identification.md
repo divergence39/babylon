@@ -19,7 +19,7 @@ Making the stored value unusable for a dictionary attack requires a secret. A se
 
 ## Decision
 Babylon will identify users through a keyed blind index computed by the server. The exact algorithms and labels are fixed in the [Cryptographic Specification](../cryptographic-specification.md).
-- The client normalizes the username with the RFC 8265 `UsernameCaseMapped` profile, so usernames are case-insensitive and independent of the Unicode form produced by the device. Two clients that normalize differently would compute different lookup values, and the user could not log in from one of them. Two points are therefore fixed:
+- The client normalizes the username with the RFC 8265 `UsernameCaseMapped` profile, so usernames are case-insensitive and independent of the Unicode form produced by the device. Two clients that normalize differently would compute different lookup values, or one would reject a username that the other accepts, and the user could not log in from one of them. Two points are therefore fixed:
   - *Lowercase* is the full Unicode mapping, independent of the locale and including the final sigma: `ΟΔΟΣ` becomes `οδος`, not `οδοσ`. RFC 8265 only recommends the Unicode operation, and some PRECIS libraries leave the final sigma out. This choice matches the native lowercase functions of common languages, such as Python and JavaScript.
   - *Allowed characters* are checked before the lowercase mapping, in the order of the profile. A character that is not allowed is rejected, even if its lowercase form would be allowed.
 - The client sends a domain-separated SHA-256 of the normalized username (the *lookup value*). The plaintext username never leaves the client.
@@ -39,6 +39,7 @@ Babylon will identify users through a keyed blind index computed by the server. 
 * **Consistent design**: the same keyed-HMAC pattern already produces the decoy salts.
 
 ### Negative / Risks
+* **Case-insensitivity has exceptions**: lowercase is not case folding. `STRASSE` and `straße` are two accounts, and so are `ΟΔΟΣ`, which becomes `οδος`, and `οδοσ` typed without the final sigma.
 * **Server compromise**: an attacker holding both the database and `username_pepper` can run a dictionary attack against the index again. The guarantee is pseudonymity against a leaked database, not anonymity against the server.
 * **Visible lookup value**: the lookup value is not secret. A party that sees it in transit or in a running server's memory can test candidate usernames against it, so it relies on TLS for confidentiality.
 * **No pepper rotation**: changing `username_pepper` invalidates every stored index. Rotation is not supported in this version.

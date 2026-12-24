@@ -1,7 +1,7 @@
 # ADR-011: Authentication - Session Tokens for Authenticated Requests
 
 ## Status
-Accepted. Amended during implementation: a login cleans up the expired sessions of its own user (G2) instead of those of every user (G1); the uniform failures constraint gives its own reason instead of relying on ADR-009; the risk of serialized logins and rotations is added, as both reserve the user row.
+Accepted. Amended during implementation: a login cleans up the expired sessions of its own user (G2) instead of those of every user (G1); the uniform failures constraint gives its own reason instead of relying on ADR-009; the risk of serialized logins and rotations is added, as both reserve the user row; the Authentication Key is discarded once the outcome of its request is known, not once it is sent.
 
 ## Context
 ADR-006 states that the Authentication Key is sent to the server "to generate session tokens", but no ADR defines what a session token is. Today the login endpoint verifies the Authentication Key (ADR-010) and returns only the user id. Nothing ties a later request to that login:
