@@ -28,7 +28,7 @@ Constraints:
 ### B. Protection against predictable passwords
 Length alone accepts `passwordpassword`.
 1. **Composition rules** (upper case, digits, symbols): the guideline forbids them. Users satisfy them in predictable ways, such as a capital first letter and a final `1!`.
-2. **Local blocklist**: the client rejects the entries of a list of common passwords. Deterministic and easy to explain, and required by the guideline, but few common passwords reach 15 characters, and a small variation escapes the list.
+2. **Local blocklist alone**: the client rejects the entries of a list of common passwords. Deterministic and easy to explain, and required by the guideline, but few common passwords reach 15 characters, and a small variation escapes the list.
 3. **Online breach check** (for example, a hash-prefix query to a public service): a much larger list, but it discloses part of a hash of the master password, and the moment it is chosen, to a third party.
 4. **Local strength estimator** (for example, zxcvbn): estimates how many guesses an attacker needs, recognizing common passwords, words, names, dates, repetitions, keyboard sequences and character substitutions. Adds a dependency, and its result is an estimate that may differ between libraries.
 5. **Estimator written for this project**: no dependency, but a reliable estimate needs dictionaries and a model of how attackers combine patterns. A mistake would silently present a weak password as strong.
@@ -46,7 +46,7 @@ The client applies these rules where a master password is chosen, at registratio
 - **At least 15 characters** (A3). A character is a Unicode code point of the password *after* the normalization of the Cryptographic Specification (§4.1), so that the count does not depend on the device or on the programming language.
 - **A generated passphrase is offered by default** (C2): six words, separated by spaces, each drawn independently and uniformly by a cryptographically secure random number generator from a public list of at least 7,776 distinct words, each of at least three characters and without spaces. This gives about 77 bits, even against an attacker who knows the list. The user may ask for another one or choose their own password.
 - **A password chosen by the user must need at least 10^14 estimated guesses** (B4), according to an established strength estimator that runs on the device. The estimator receives the username and the name of the service as known words. It may evaluate only the beginning of a very long password, while the key always derives from all of it. A generated passphrase accepted without changes does not need the estimate.
-- **No separate blocklist.** This deviates from the guideline, which requires one. The dictionaries of the estimator include common passwords, and it also recognizes their variations. The guideline sizes the list for online attacks, which rate limiting slows down, while the threat here is offline guessing.
+- **The blocklist is part of the estimator** (B2 within B4). The guideline requires comparing the whole password with a list of common passwords. The dictionaries of the estimator must include such a public list, and a password equal to an entry, ignoring case, is always rejected, whatever its estimate. The client may add entries. The estimator also recognizes variations and combinations of the entries, which a list alone misses.
 - **No composition rules and no periodic change.**
 - **No maximum and no truncation.** Every character counts toward the derived key. A client that cannot process a password says so and never shortens it.
 - **Specific feedback.** When a password is rejected, the client says which rule failed and how to fix it:
@@ -56,7 +56,7 @@ The client applies these rules where a master password is chosen, at registratio
   | empty | a password is required |
   | character not allowed | which character, or its position if it is invisible |
   | too short | how many characters are missing |
-  | too predictable | what makes it easy to guess, such as a common word, a repetition, a keyboard sequence or the username |
+  | too predictable | what makes it easy to guess, such as being a common password, a common word, a repetition, a keyboard sequence or the username |
 
   Rules are checked in this order. The client also warns that a lost master password cannot be recovered.
 - **Nothing leaves the device.** The password, its strength and the reason of a rejection are never sent or logged.
