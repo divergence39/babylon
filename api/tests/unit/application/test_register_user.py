@@ -3,7 +3,7 @@ from typing import Any
 
 import pytest
 
-from babylon.auth.application.register import (
+from babylon.auth.application.register_user import (
     RegisterUser,
     RegisterUserCommandDTO,
 )
@@ -102,7 +102,7 @@ class TestRegisterUser:
             )
         )
 
-        user = await uow.users.find_by_id(UserId(response.user_id))
+        user = await uow.users.find_by_id_for_update(UserId(response.user_id))
         assert user is not None
         assert user.salt.value == salt
         assert user.kdf_configuration == KdfConfiguration("argon2id", 100_000, 5, 2)
@@ -112,7 +112,7 @@ class TestRegisterUser:
     ) -> None:
         response = await use_case(_command())
 
-        user = await uow.users.find_by_id(UserId(response.user_id))
+        user = await uow.users.find_by_id_for_update(UserId(response.user_id))
         assert user is not None
         assert user.version == AggregateVersion(1)
 

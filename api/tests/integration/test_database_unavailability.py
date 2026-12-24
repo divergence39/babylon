@@ -42,7 +42,6 @@ def _a_token_hash() -> SessionTokenHash:
 _DATABASE_OPERATIONS: dict[str, _Operation] = {
     "users.add": lambda uow: uow.users.add(UserFactory.build()),
     "users.update": lambda uow: uow.users.update(UserFactory.build()),
-    "users.find_by_id": lambda uow: uow.users.find_by_id(_a_user_id()),
     "users.find_by_id_for_update": lambda uow: uow.users.find_by_id_for_update(
         _a_user_id()
     ),
@@ -142,7 +141,7 @@ async def test_an_operation_on_a_killed_connection_is_reported_as_unavailable(
             await operation(lost_uow)
 
 
-@pytest.mark.parametrize("operation_name", ["users.find_by_id", "commit"])
+@pytest.mark.parametrize("operation_name", ["users.find_by_username_index", "commit"])
 async def test_leaving_after_a_failed_operation_keeps_reporting_unavailability(
     engine: AsyncEngine,
     session: AsyncSession,
@@ -179,7 +178,11 @@ async def test_a_connection_killed_during_a_statement_is_reported_as_unavailable
 
         async def find_while_the_table_is_locked() -> None:
             async with lost_uow:
-                statement = asyncio.create_task(lost_uow.users.find_by_id(_a_user_id()))
+                statement = asyncio.create_task(
+                    lost_uow.users.find_by_username_index(
+                        UserFactory.build().username_index
+                    )
+                )
                 await _wait_until_blocked(engine, process_id)
                 await _terminate_backend(engine, process_id)
                 await statement
@@ -207,7 +210,9 @@ async def test_a_connection_the_server_refuses_is_reported_as_unavailable(
 
         with pytest.raises(DatabaseUnavailableError):
             async with uow:
-                await uow.users.find_by_id(_a_user_id())
+                await uow.users.find_by_username_index(
+                    UserFactory.build().username_index
+                )
     finally:
         await engine.dispose()
 
@@ -224,7 +229,9 @@ async def test_an_exhausted_connection_pool_is_reported_as_unavailable(
 
             with pytest.raises(DatabaseUnavailableError):
                 async with uow:
-                    await uow.users.find_by_id(_a_user_id())
+                    await uow.users.find_by_username_index(
+                        UserFactory.build().username_index
+                    )
     finally:
         await engine.dispose()
 
@@ -240,7 +247,9 @@ async def test_a_lock_timeout_is_not_reported_as_unavailable(
         async def find_while_the_table_is_locked() -> None:
             async with lost_uow:
                 await session.execute(text("SET LOCAL lock_timeout = '50ms'"))
-                await lost_uow.users.find_by_id(_a_user_id())
+                await lost_uow.users.find_by_username_index(
+                    UserFactory.build().username_index
+                )
 
         with pytest.raises(DBAPIError, match="lock timeout"):
             await find_while_the_table_is_locked()
@@ -260,4 +269,6 @@ async def test_a_wait_for_a_lock_beyond_the_limit_is_reported_as_unavailable(
 
         with pytest.raises(DatabaseUnavailableError):
             async with lost_uow:
-                await lost_uow.users.find_by_id(_a_user_id())
+                await lost_uow.users.find_by_username_index(
+                    UserFactory.build().username_index
+                )

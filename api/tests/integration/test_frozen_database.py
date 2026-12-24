@@ -179,7 +179,7 @@ async def test_the_api_recovers_once_the_database_answers_again(
 
 
 async def _find_a_user(uow: SqlAlchemyUnitOfWork) -> None:
-    await uow.users.find_by_id(UserFactory.build().id)
+    await uow.users.find_by_username_index(UserFactory.build().username_index)
 
 
 async def _commit(uow: SqlAlchemyUnitOfWork) -> None:

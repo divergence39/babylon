@@ -49,7 +49,6 @@ from .persistence import (
 type _FindUser = Callable[[SqlAlchemyUnitOfWork, User], Awaitable[User | None]]
 
 _USER_FINDERS: dict[str, _FindUser] = {
-    "find_by_id": lambda uow, user: uow.users.find_by_id(user.id),
     "find_by_id_for_update": lambda uow, user: uow.users.find_by_id_for_update(user.id),
     "find_by_username_index": lambda uow, user: uow.users.find_by_username_index(
         user.username_index
@@ -111,7 +110,9 @@ async def test_an_added_user_is_discarded_on_a_normal_exit_without_commit(
 
     verification_uow = SqlAlchemyUnitOfWork(session_factory=session_factory)
     async with verification_uow:
-        retrieved_user = await verification_uow.users.find_by_id(user.id)
+        retrieved_user = await verification_uow.users.find_by_username_index(
+            user.username_index
+        )
 
     assert retrieved_user is None
 
@@ -196,7 +197,7 @@ async def test_an_added_user_is_discarded_on_an_exit_by_exception(
         await add_and_fail()
 
     async with uow:
-        retrieved_user = await uow.users.find_by_id(user.id)
+        retrieved_user = await uow.users.find_by_username_index(user.username_index)
 
     assert retrieved_user is None
 
@@ -229,7 +230,7 @@ async def test_an_updated_user_is_stored_with_its_new_credentials(
         await uow.commit()
 
     async with uow:
-        updated_user = await uow.users.find_by_id(user.id)
+        updated_user = await uow.users.find_by_username_index(user.username_index)
 
     assert updated_user is not None
     assert updated_user.salt == new_salt
@@ -277,26 +278,26 @@ async def test_every_finder_reports_a_corrupted_user(
             "UPDATE users SET username_index = :bad_value WHERE id = :id "
             "RETURNING id, username_index",
             NEWLINE_IN_PLACE_OF_PADDING,
-            _USER_FINDERS["find_by_id"],
+            _USER_FINDERS["find_by_id_for_update"],
             id="username-index-with-a-newline",
         ),
         pytest.param(
             "UPDATE users SET salt = :bad_value WHERE id = :id RETURNING id, salt",
             b"B" * 31,
-            _USER_FINDERS["find_by_id"],
+            _USER_FINDERS["find_by_username_index"],
             id="salt-one-byte-short",
         ),
         pytest.param(
             "UPDATE users SET salt = :bad_value WHERE id = :id RETURNING id, salt",
             b"B" * 33,
-            _USER_FINDERS["find_by_id"],
+            _USER_FINDERS["find_by_username_index"],
             id="salt-one-byte-long",
         ),
         pytest.param(
             "UPDATE users SET authentication_verifier = :bad_value WHERE id = :id "
             "RETURNING id, authentication_verifier",
             NEWLINE_IN_PLACE_OF_PADDING,
-            _USER_FINDERS["find_by_id"],
+            _USER_FINDERS["find_by_username_index"],
             id="verifier-with-a-newline",
         ),
         pytest.param(
@@ -304,7 +305,7 @@ async def test_every_finder_reports_a_corrupted_user(
             "'{algorithm}', to_jsonb(CAST(:bad_value AS text))) WHERE id = :id "
             "RETURNING id, kdf_configuration ->> 'algorithm'",
             "argon2i",
-            _USER_FINDERS["find_by_id"],
+            _USER_FINDERS["find_by_username_index"],
             id="kdf-algorithm-of-another-variant",
         ),
     ],
@@ -358,7 +359,7 @@ async def test_a_stored_kdf_parameter_of_the_wrong_type_is_reported_and_not_conv
 
     with pytest.raises(CorruptedRecordError) as error_info:
         async with uow:
-            await uow.users.find_by_id(user.id)
+            await uow.users.find_by_username_index(user.username_index)
 
     assert isinstance(error_info.value.__cause__, KdfConfigurationValidationError)
     assert (
@@ -388,7 +389,7 @@ async def test_a_stored_kdf_configuration_of_the_wrong_shape_is_reported(
 
     with pytest.raises(CorruptedRecordError) as error_info:
         async with uow:
-            await uow.users.find_by_id(user.id)
+            await uow.users.find_by_username_index(user.username_index)
 
     assert (
         str(error_info.value)
@@ -406,10 +407,10 @@ async def test_an_update_of_a_user_changed_since_it_was_loaded_is_a_conflict(
     uow_b = SqlAlchemyUnitOfWork(session_factory=session_factory)
 
     async with uow_a:
-        user_a = await uow_a.users.find_by_id(user.id)
+        user_a = await uow_a.users.find_by_username_index(user.username_index)
 
     async with uow_b:
-        user_b = await uow_b.users.find_by_id(user.id)
+        user_b = await uow_b.users.find_by_username_index(user.username_index)
 
     assert user_a is not None
     assert user_b is not None
@@ -449,9 +450,9 @@ async def test_a_stale_update_is_a_conflict_however_many_times_it_bumped_the_ver
     uow_winner = SqlAlchemyUnitOfWork(session_factory=session_factory)
     uow_stale = SqlAlchemyUnitOfWork(session_factory=session_factory)
     async with uow_winner:
-        winner = await uow_winner.users.find_by_id(user.id)
+        winner = await uow_winner.users.find_by_username_index(user.username_index)
     async with uow_stale:
-        stale = await uow_stale.users.find_by_id(user.id)
+        stale = await uow_stale.users.find_by_username_index(user.username_index)
     assert winner is not None
     assert stale is not None
 
@@ -477,7 +478,7 @@ async def test_a_stale_update_is_a_conflict_however_many_times_it_bumped_the_ver
             await uow_stale.users.update(stale)
 
     async with uow_winner:
-        stored_user = await uow_winner.users.find_by_id(user.id)
+        stored_user = await uow_winner.users.find_by_username_index(user.username_index)
     assert stored_user is not None
     assert stored_user.version == AggregateVersion(2)
     assert stored_user.authentication_verifier == winner.authentication_verifier
@@ -495,7 +496,7 @@ async def test_updating_a_user_that_no_longer_exists_is_a_conflict(
         )
         await db_session.commit()
     async with uow:
-        assert await uow.users.find_by_id(user.id) is None
+        assert await uow.users.find_by_username_index(user.username_index) is None
 
     user.rotate_credentials(
         current_authentication_verifier=user.authentication_verifier,

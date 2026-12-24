@@ -2,15 +2,15 @@ import base64
 
 import pytest
 
-from babylon.auth.application.authenticate import (
-    AuthenticateUserCommandDTO,
-    AuthenticateUserResponseDTO,
-)
 from babylon.auth.application.authenticate_session import (
     AuthenticateSessionQueryDTO,
 )
+from babylon.auth.application.authenticate_user import (
+    AuthenticateUserCommandDTO,
+    AuthenticateUserResponseDTO,
+)
 from babylon.auth.application.get_login_options import GetLoginOptionsQueryDTO
-from babylon.auth.application.register import RegisterUserCommandDTO
+from babylon.auth.application.register_user import RegisterUserCommandDTO
 from babylon.auth.application.rotate_credentials import RotateCredentialsCommandDTO
 
 from .conftest import AUTHENTICATION_KEY, OTHER_AUTHENTICATION_KEY, USERNAME_HASH

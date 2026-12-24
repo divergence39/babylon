@@ -35,7 +35,10 @@ class IUnitOfWork(ABC):
         exc_val: BaseException | None,
         exc_tb: types.TracebackType | None,
     ) -> None:
-        """Exits the Unit of Work context, committing or rolling back as necessary."""
+        """Exit the context, rolling back whatever was not committed.
+
+        Leaving the context never commits: only ``commit()`` does.
+        """
         raise NotImplementedError
 
     @abstractmethod

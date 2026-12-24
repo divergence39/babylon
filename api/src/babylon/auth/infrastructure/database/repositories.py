@@ -98,14 +98,6 @@ class SqlAlchemyUserRepository(IUserRepository):
                 raise UserAlreadyExistsError() from None
             raise
 
-    async def find_by_id(self, id: UserId) -> User | None:
-        """Find a single user by their unique identity."""
-        async with bounded_database_operation():
-            model = await self._session.get(UserModel, id.value)
-        if model is None:
-            return None
-        return _model_to_domain(model)
-
     async def find_by_id_for_update(self, id: UserId) -> User | None:
         """Find a single user by their unique identity, reserving their row.
 
@@ -140,48 +132,33 @@ class SqlAlchemyUserRepository(IUserRepository):
     ) -> User | None:
         """Run a user query that locks the row it returns until the transaction ends.
 
-        The lock is ``SELECT ... FOR NO KEY UPDATE``. It is released only by the
-        commit or the rollback of the transaction, which is what the port calls the
-        end of the unit of work, and an unknown user locks nothing.
+        ``IUserRepository`` states what a reservation guarantees and the lock
+        order. The lock is ``SELECT ... FOR NO KEY UPDATE``.
 
         Why this mode:
             ``FOR NO KEY UPDATE`` conflicts with itself, so two reservations of a
-            user are serialized, and with every update of the row: the ``UPDATE``
-            of ``update`` takes it implicitly, and, since it sets the unique
-            ``username_index`` and the table has a ``BEFORE UPDATE`` trigger,
-            PostgreSQL takes the stronger ``FOR UPDATE`` mode for it. It is the
-            weakest mode that does both. ``FOR UPDATE`` is left to what removes
-            the row or changes its id, which no caller does. ``FOR SHARE`` is too
-            weak: two units of work can hold it together, both decide on the same
-            read, and each then waits for the other to release it before its
-            update, which is a deadlock.
+            user are serialized, and with every update of the row, and it is the
+            weakest mode that does both. ``FOR UPDATE`` is stronger than needed:
+            it guards against the row being removed or its key changed, which no
+            caller does. ``FOR SHARE`` is too weak: two units of work can hold it
+            together, both decide on the same read, and each then waits for the
+            other to release it before its update, which is a deadlock.
 
         Why the foreign key does not protect by itself:
-            Inserting a session takes ``FOR KEY SHARE`` on the user row. That
-            happens at the insert, after the login has already decided on the
-            credentials it read, and when it has to wait for a rotation it simply
-            succeeds once the rotation commits, because the user still exists. The
-            session would then outlive the rotation. Only reserving the user at
-            the read makes the login wait before deciding.
+            The foreign key check of an insert takes ``FOR KEY SHARE`` on the user
+            row. It is compatible with this lock, but not with the ``UPDATE`` of
+            ``update``: that sets the unique ``username_index`` on a table with a
+            ``BEFORE UPDATE`` trigger, so PostgreSQL takes ``FOR UPDATE`` for it.
+            A login that did not reserve the user would wait only at the insert,
+            after deciding on the credentials it read, and would then succeed: its
+            session would outlive the rotation.
 
-        Visibility:
-            Under READ COMMITTED every statement takes a new snapshot, so the
-            statements after the wait see what the other transaction committed,
-            such as the session a login inserted, which a rotation then deletes.
-            The locked row itself is re-read after the wait, never returned stale.
-
-        Lock order, to stay deadlock-free:
-            Every transaction that locks a user row does it as its first
-            statement, and the locks on ``sessions`` rows come after it, never
-            before. Transactions that touch only sessions (recording a use,
-            logout) never lock a user row. So no transaction holds a session row
-            while waiting for a user row. Inserting any row that references a
-            user locks the user row too, through the foreign key check, and the
-            ``UPDATE`` of a rotation conflicts with that lock: such an insert
-            belongs after the reservation, never after a lock on ``sessions``.
-
-        Each unit of work has its own database session, so no stale object of the
-        identity map can be returned in place of the locked row.
+        Why READ COMMITTED matters:
+            The locked row is re-read after the wait, and every later statement
+            takes a new snapshot, so a rotation also deletes the session inserted
+            by the login it waited for. Each unit of work has its own database
+            session, so no stale object of the identity map takes the place of the
+            locked row.
         """
         return await self._find_one(statement.with_for_update(key_share=True))
 

@@ -79,10 +79,6 @@ class FakeUserRepository(IUserRepository):
                 raise UserAlreadyExistsError()
         self._users[user.id.value] = _copy_user(user)
 
-    async def find_by_id(self, id: UserId) -> User | None:
-        user = self._users.get(id.value)
-        return None if user is None else _copy_user(user)
-
     async def find_by_username_index(
         self, username_index: UsernameIndex
     ) -> User | None:
@@ -99,7 +95,8 @@ class FakeUserRepository(IUserRepository):
 
     async def find_by_id_for_update(self, id: UserId) -> User | None:
         # A fake has no concurrent transactions, hence nothing to reserve.
-        return await self.find_by_id(id)
+        user = self._users.get(id.value)
+        return None if user is None else _copy_user(user)
 
     def commit(self) -> None:
         self._committed = dict(self._users)

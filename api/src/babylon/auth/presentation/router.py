@@ -4,16 +4,16 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends, Response, status
 
-from babylon.auth.application.authenticate import (
+from babylon.auth.application.authenticate_session import AuthenticatedSessionDTO
+from babylon.auth.application.authenticate_user import (
     AuthenticateUser,
     AuthenticateUserCommandDTO,
 )
-from babylon.auth.application.authenticate_session import AuthenticatedSessionDTO
 from babylon.auth.application.get_login_options import (
     GetLoginOptions,
     GetLoginOptionsQueryDTO,
 )
-from babylon.auth.application.register import (
+from babylon.auth.application.register_user import (
     RegisterUser,
     RegisterUserCommandDTO,
 )

@@ -32,14 +32,14 @@ import pytest
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from babylon.auth.application.authenticate import (
-    AuthenticateUser,
-    AuthenticateUserCommandDTO,
-)
 from babylon.auth.application.authenticate_session import (
     AuthenticatedSessionDTO,
     AuthenticateSession,
     AuthenticateSessionQueryDTO,
+)
+from babylon.auth.application.authenticate_user import (
+    AuthenticateUser,
+    AuthenticateUserCommandDTO,
 )
 from babylon.auth.application.ports import IClock
 from babylon.auth.application.rotate_credentials import (
@@ -335,7 +335,7 @@ async def _stored_verifier_of(
     session_factory: async_sessionmaker[AsyncSession], user: User
 ) -> str:
     async with _build_unit_of_work(session_factory) as uow:
-        stored = await uow.users.find_by_id(user.id)
+        stored = await uow.users.find_by_username_index(user.username_index)
     assert stored is not None
     return stored.authentication_verifier.value
 

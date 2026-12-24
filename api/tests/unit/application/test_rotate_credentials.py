@@ -68,7 +68,7 @@ class TestRotateCredentials:
         await use_case(_session_of(existing_user.id.value), _command())
 
         assert uow.committed
-        user = await uow.users.find_by_id(existing_user.id)
+        user = await uow.users.find_by_id_for_update(existing_user.id)
         assert user is not None
         assert user.salt.value == NEW_SALT
         assert user.authentication_verifier == verifier_deriver.derive_verifier(
