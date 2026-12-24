@@ -2,7 +2,7 @@ from datetime import timedelta
 
 import pytest
 
-from babylon.auth.application.authenticate import (
+from babylon.auth.application.authenticate_user import (
     AuthenticateUser,
     AuthenticateUserCommandDTO,
 )

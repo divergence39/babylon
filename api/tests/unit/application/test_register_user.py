@@ -3,7 +3,7 @@ from typing import Any
 
 import pytest
 
-from babylon.auth.application.register import (
+from babylon.auth.application.register_user import (
     RegisterUser,
     RegisterUserCommandDTO,
 )

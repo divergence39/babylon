@@ -5,14 +5,14 @@ from typing import Annotated
 from fastapi import Depends, Request
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 
-from babylon.auth.application.authenticate import AuthenticateUser
 from babylon.auth.application.authenticate_session import (
     AuthenticatedSessionDTO,
     AuthenticateSession,
     AuthenticateSessionQueryDTO,
 )
+from babylon.auth.application.authenticate_user import AuthenticateUser
 from babylon.auth.application.get_login_options import GetLoginOptions
-from babylon.auth.application.register import RegisterUser
+from babylon.auth.application.register_user import RegisterUser
 from babylon.auth.application.revoke_session import RevokeSession
 from babylon.auth.application.rotate_credentials import RotateCredentials
 from babylon.auth.infrastructure.crypto.hmac_authentication_verifier_deriver import (

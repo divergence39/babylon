@@ -32,14 +32,14 @@ import pytest
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 
-from babylon.auth.application.authenticate import (
-    AuthenticateUser,
-    AuthenticateUserCommandDTO,
-)
 from babylon.auth.application.authenticate_session import (
     AuthenticatedSessionDTO,
     AuthenticateSession,
     AuthenticateSessionQueryDTO,
+)
+from babylon.auth.application.authenticate_user import (
+    AuthenticateUser,
+    AuthenticateUserCommandDTO,
 )
 from babylon.auth.application.ports import IClock
 from babylon.auth.application.rotate_credentials import (
