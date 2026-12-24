@@ -5,6 +5,8 @@
 
 This document is the Cryptographic Specification registry announced by ADR-006. The ADRs record *why* a decision was taken. This document records *exactly what* the client and the server compute: algorithms, parameters, encodings, and what crosses the network or is stored. Any change to it bumps the version and needs an ADR.
 
+The [test vectors](test-vectors.md) check a client against it, and the [HTTP contract](http-contract.md) says how the client uses the API.
+
 ## 1. Conventions
 
 - **Binary values** on the wire and at rest use standard Base64 (RFC 4648 §4) with padding. A 32-byte value is 44 characters ending in a single `=`, with its unused bits set to zero, so each value has exactly one encoding.

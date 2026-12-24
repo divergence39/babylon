@@ -1,0 +1,709 @@
+{
+  "specification_version": 3,
+  "usernames": [
+    {
+      "id": "ascii",
+      "why": "Baseline.",
+      "input": "alice",
+      "normalized": "alice",
+      "username_hash": "3trhRDG1P2BNG/a9bLajwT9U0cU2ajGUyCkdh9D3qg0="
+    },
+    {
+      "id": "uppercase",
+      "why": "Usernames are case-insensitive: same hash as ascii.",
+      "input": "Alice",
+      "normalized": "alice",
+      "username_hash": "3trhRDG1P2BNG/a9bLajwT9U0cU2ajGUyCkdh9D3qg0="
+    },
+    {
+      "id": "fullwidth",
+      "why": "Fullwidth letters are mapped to ordinary ones: same hash as ascii.",
+      "input": "\uff21\uff4c\uff49\uff43\uff45",
+      "normalized": "alice",
+      "username_hash": "3trhRDG1P2BNG/a9bLajwT9U0cU2ajGUyCkdh9D3qg0="
+    },
+    {
+      "id": "accent-composed",
+      "why": "e with acute accent as one code point.",
+      "input": "jos\u00e9",
+      "normalized": "jos\u00e9",
+      "username_hash": "hrQLkeMtfJmzMz43wk8dr3hNhb5+u21aZSJqAJYlhAw="
+    },
+    {
+      "id": "accent-decomposed",
+      "why": "e followed by a combining accent: NFC gives the same hash as accent-composed.",
+      "input": "jose\u0301",
+      "normalized": "jos\u00e9",
+      "username_hash": "hrQLkeMtfJmzMz43wk8dr3hNhb5+u21aZSJqAJYlhAw="
+    },
+    {
+      "id": "accent-decomposed-uppercase",
+      "why": "Lowercase, then NFC: same hash as accent-composed.",
+      "input": "JOSE\u0301",
+      "normalized": "jos\u00e9",
+      "username_hash": "hrQLkeMtfJmzMz43wk8dr3hNhb5+u21aZSJqAJYlhAw="
+    },
+    {
+      "id": "final-sigma",
+      "why": "The last capital sigma becomes U+03C2, not U+03C3.",
+      "input": "\u039f\u0394\u039f\u03a3",
+      "normalized": "\u03bf\u03b4\u03bf\u03c2",
+      "username_hash": "4ansiHM0TsS/igJze4ujgYpIIYor/qP5u0Z0QFQL3Jw="
+    },
+    {
+      "id": "dotted-capital-i",
+      "why": "The mapping of U+0130 that ignores the locale gives two code points. A Turkish or Azeri mapping would give one.",
+      "input": "\u0130da",
+      "normalized": "i\u0307da",
+      "username_hash": "FTIYwWc1n2I1Jc1O2undY2xWGTR8wjdhRulBX4lEchw="
+    },
+    {
+      "id": "sharp-s",
+      "why": "Lowercase is not case folding: not the same account as double-s.",
+      "input": "fu\u00dfball",
+      "normalized": "fu\u00dfball",
+      "username_hash": "vSw2kGHWysEa6UxpnXWwuY4nMXN6w9HNpbWTVXKZmdo="
+    },
+    {
+      "id": "double-s",
+      "why": "Not the same account as sharp-s.",
+      "input": "fussball",
+      "normalized": "fussball",
+      "username_hash": "ueBDd2zyH/ivOK7ipnUiAvIKHCYsSIGMqcoXE1uHD6g="
+    },
+    {
+      "id": "cyrillic-lookalike",
+      "why": "The first letter is the Cyrillic U+0430: a different account from ascii.",
+      "input": "\u0430lice",
+      "normalized": "\u0430lice",
+      "username_hash": "G6in6+9+qWAV+2HeT2sUYsH41p17QVOBtKED+8buwzM="
+    },
+    {
+      "id": "leading-digit",
+      "why": "Allowed: the bidi rule applies only with a character of class R, AL or AN.",
+      "input": "1alice",
+      "normalized": "1alice",
+      "username_hash": "qJDnV4RKXZMefvyujS10zm0LBsVl8aFCIYC9AKgiOjg="
+    },
+    {
+      "id": "email-like",
+      "why": "The at sign and the full stop are allowed.",
+      "input": "juliet@example.com",
+      "normalized": "juliet@example.com",
+      "username_hash": "Z3sm0lOrcNdN8IRkjnQIvEgLlIhkFdSygcFH/8JaXhI="
+    },
+    {
+      "id": "hebrew",
+      "why": "Right-to-left text that satisfies the bidi rule.",
+      "input": "\u05e9\u05dc\u05d5\u05dd",
+      "normalized": "\u05e9\u05dc\u05d5\u05dd",
+      "username_hash": "T5mqh0H1CJhb1WrqFdad/3vXdSc3TPh/51/ZzVT6sHg="
+    },
+    {
+      "id": "hangul-composed",
+      "why": "One precomposed syllable: compare with hangul-conjoining-jamo.",
+      "input": "\ud55c",
+      "normalized": "\ud55c",
+      "username_hash": "L2b5eiVo4N68xSpqQkg/pmxkOvivEoxFHOjppTb2Log="
+    },
+    {
+      "id": "middle-dot-in-context",
+      "why": "U+00B7 is allowed between two letters l (RFC 5892, Appendix A.3).",
+      "input": "col\u00b7lega",
+      "normalized": "col\u00b7lega",
+      "username_hash": "DICzEPvXsulCkOiFEfI17G10DbuCpng2tKlT25XXhwU="
+    },
+    {
+      "id": "empty",
+      "why": "A username cannot be empty.",
+      "input": "",
+      "reason": "empty"
+    },
+    {
+      "id": "space-inside",
+      "why": "Spaces are not allowed.",
+      "input": "foo bar",
+      "reason": "disallowed_character"
+    },
+    {
+      "id": "space-trailing",
+      "why": "The client reports the space and never removes it.",
+      "input": "alice ",
+      "reason": "disallowed_character"
+    },
+    {
+      "id": "roman-numeral",
+      "why": "U+2163 has a compatibility form (RFC 8265, table 2).",
+      "input": "henry\u2163",
+      "reason": "disallowed_character"
+    },
+    {
+      "id": "infinity",
+      "why": "Symbols are not allowed (RFC 8265, table 2).",
+      "input": "\u221e",
+      "reason": "disallowed_character"
+    },
+    {
+      "id": "kelvin-sign",
+      "why": "U+212A is checked before lowercase, so it never becomes k.",
+      "input": "\u212aelvin",
+      "reason": "disallowed_character"
+    },
+    {
+      "id": "hangul-conjoining-jamo",
+      "why": "Separate jamo are checked before NFC, so they are never composed.",
+      "input": "\u1112\u1161\u11ab",
+      "reason": "disallowed_character"
+    },
+    {
+      "id": "soft-hyphen",
+      "why": "U+00AD is invisible.",
+      "input": "ali\u00adce",
+      "reason": "disallowed_character"
+    },
+    {
+      "id": "middle-dot-out-of-context",
+      "why": "U+00B7 is allowed only between two letters l.",
+      "input": "a\u00b7b",
+      "reason": "disallowed_character"
+    },
+    {
+      "id": "middle-dot-uppercase",
+      "why": "The context is checked before lowercase, and it requires a lowercase l.",
+      "input": "COL\u00b7LEGA",
+      "reason": "disallowed_character"
+    },
+    {
+      "id": "bidi-mixed",
+      "why": "A Hebrew letter followed by a Latin one.",
+      "input": "\u05d0a",
+      "reason": "bidi"
+    },
+    {
+      "id": "bidi-arabic-digit",
+      "why": "An Arabic-Indic digit (class AN) is enough to apply the bidi rule, which a Latin start then fails.",
+      "input": "abc\u0661",
+      "reason": "bidi"
+    }
+  ],
+  "passwords": [
+    {
+      "id": "ascii",
+      "why": "Baseline: six words.",
+      "username": "alice",
+      "input": "velvet tundra orbit pickle lantern mosaic",
+      "normalized": "velvet tundra orbit pickle lantern mosaic",
+      "length": 41,
+      "login_reason": null,
+      "choice_reason": null
+    },
+    {
+      "id": "capitals",
+      "why": "Case is kept: a different key from ascii.",
+      "username": "alice",
+      "input": "Velvet Tundra Orbit Pickle Lantern Mosaic",
+      "normalized": "Velvet Tundra Orbit Pickle Lantern Mosaic",
+      "length": 41,
+      "login_reason": null,
+      "choice_reason": null
+    },
+    {
+      "id": "non-ascii-spaces",
+      "why": "U+00A0 and U+3000 become ordinary spaces: same key as ascii.",
+      "username": "alice",
+      "input": "velvet\u00a0tundra orbit pickle\u3000lantern mosaic",
+      "normalized": "velvet tundra orbit pickle lantern mosaic",
+      "length": 41,
+      "login_reason": null,
+      "choice_reason": null
+    },
+    {
+      "id": "trailing-space",
+      "why": "The space is kept: a different key from ascii.",
+      "username": "alice",
+      "input": "velvet tundra orbit pickle lantern mosaic ",
+      "normalized": "velvet tundra orbit pickle lantern mosaic ",
+      "length": 42,
+      "login_reason": null,
+      "choice_reason": null
+    },
+    {
+      "id": "accents-composed",
+      "why": "Accented letters as single code points.",
+      "username": "alice",
+      "input": "perch\u00e9 citt\u00e0 virt\u00f9 caff\u00e8 luned\u00ec per\u00f2",
+      "normalized": "perch\u00e9 citt\u00e0 virt\u00f9 caff\u00e8 luned\u00ec per\u00f2",
+      "length": 36,
+      "login_reason": null,
+      "choice_reason": null
+    },
+    {
+      "id": "accents-decomposed",
+      "why": "Letters followed by combining accents: same key as accents-composed.",
+      "username": "alice",
+      "input": "perche\u0301 citta\u0300 virtu\u0300 caffe\u0300 lunedi\u0300 pero\u0300",
+      "normalized": "perch\u00e9 citt\u00e0 virt\u00f9 caff\u00e8 luned\u00ec per\u00f2",
+      "length": 36,
+      "login_reason": null,
+      "choice_reason": null
+    },
+    {
+      "id": "fullwidth",
+      "why": "Width is not mapped, unlike in usernames.",
+      "username": "alice",
+      "input": "\uff31\uff56\uff17\uff4b\uff32\uff5a\uff12\uff4d\uff38\uff57\uff19\uff54\uff2c\uff50\uff14\uff53",
+      "normalized": "\uff31\uff56\uff17\uff4b\uff32\uff5a\uff12\uff4d\uff38\uff57\uff19\uff54\uff2c\uff50\uff14\uff53",
+      "length": 16,
+      "login_reason": null,
+      "choice_reason": null
+    },
+    {
+      "id": "angstrom-sign",
+      "why": "NFC turns U+212B into U+00C5.",
+      "username": "alice",
+      "input": "velvet tundra orbit pickle lantern mosaic \u212b",
+      "normalized": "velvet tundra orbit pickle lantern mosaic \u00c5",
+      "length": 43,
+      "login_reason": null,
+      "choice_reason": null
+    },
+    {
+      "id": "hangul-composed",
+      "why": "Precomposed syllables: compare with hangul-conjoining-jamo.",
+      "username": "alice",
+      "input": "\ud55c\uae00 \ubc14\ub2e4 \ub098\ubb34 \uad6c\ub984 \uc0ac\uacfc \uc5ec\ud589",
+      "normalized": "\ud55c\uae00 \ubc14\ub2e4 \ub098\ubb34 \uad6c\ub984 \uc0ac\uacfc \uc5ec\ud589",
+      "length": 17,
+      "login_reason": null,
+      "choice_reason": null
+    },
+    {
+      "id": "joiner-in-context",
+      "why": "U+200D is allowed after a virama, here U+094D (RFC 5892, Appendix A.2).",
+      "username": "alice",
+      "input": "velvet tundra orbit pickle lantern mosaic \u0915\u094d\u200d\u0937",
+      "normalized": "velvet tundra orbit pickle lantern mosaic \u0915\u094d\u200d\u0937",
+      "length": 46,
+      "login_reason": null,
+      "choice_reason": null
+    },
+    {
+      "id": "length-15",
+      "why": "The minimum length.",
+      "username": "alice",
+      "input": "q7VxR2mLd9KsT4w",
+      "normalized": "q7VxR2mLd9KsT4w",
+      "length": 15,
+      "login_reason": null,
+      "choice_reason": null
+    },
+    {
+      "id": "length-14",
+      "why": "One character below the minimum. Still valid at login.",
+      "username": "alice",
+      "input": "q7VxR2mLd9KsT4",
+      "normalized": "q7VxR2mLd9KsT4",
+      "length": 14,
+      "login_reason": null,
+      "choice_reason": "too_short"
+    },
+    {
+      "id": "length-code-points",
+      "why": "8 code points, although they are 16 UTF-16 units.",
+      "username": "alice",
+      "input": "\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11",
+      "normalized": "\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11\ud83d\udd11",
+      "length": 8,
+      "login_reason": null,
+      "choice_reason": "too_short"
+    },
+    {
+      "id": "length-after-nfc",
+      "why": "16 code points before NFC, 8 after.",
+      "username": "alice",
+      "input": "e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301e\u0301",
+      "normalized": "\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9\u00e9",
+      "length": 8,
+      "login_reason": null,
+      "choice_reason": "too_short"
+    },
+    {
+      "id": "length-200",
+      "why": "Every character counts: never truncated.",
+      "username": "alice",
+      "input": "KeYpLRRxvhKEYBNHxhwVMcg5vZq5FaGS2hCwvXxyfyFDfGrHRMbTYQvWfTMECotvmZDKWP9vTX2Bj4xrL6iqjrBqu3mZB5zdHsAAwywQbuehQPZ4R7ymmPyxKgFk6DZ4mKhoEM5nugvNH5JUdSeyRNtSSRMGCoShA2HyAvbuwtVwvYWa5kT4VizUV3JXyTyKKw98QjGw",
+      "normalized": "KeYpLRRxvhKEYBNHxhwVMcg5vZq5FaGS2hCwvXxyfyFDfGrHRMbTYQvWfTMECotvmZDKWP9vTX2Bj4xrL6iqjrBqu3mZB5zdHsAAwywQbuehQPZ4R7ymmPyxKgFk6DZ4mKhoEM5nugvNH5JUdSeyRNtSSRMGCoShA2HyAvbuwtVwvYWa5kT4VizUV3JXyTyKKw98QjGw",
+      "length": 200,
+      "login_reason": null,
+      "choice_reason": null
+    },
+    {
+      "id": "common-word-repeated",
+      "why": "A common password, repeated.",
+      "username": "alice",
+      "input": "passwordpassword",
+      "normalized": "passwordpassword",
+      "length": 16,
+      "login_reason": null,
+      "choice_reason": "too_predictable"
+    },
+    {
+      "id": "common-word-capitals",
+      "why": "Capital letters do not make it less predictable.",
+      "username": "alice",
+      "input": "PasswordPassword",
+      "normalized": "PasswordPassword",
+      "length": 16,
+      "login_reason": null,
+      "choice_reason": "too_predictable"
+    },
+    {
+      "id": "repetition",
+      "why": "One character repeated.",
+      "username": "alice",
+      "input": "aaaaaaaaaaaaaaa",
+      "normalized": "aaaaaaaaaaaaaaa",
+      "length": 15,
+      "login_reason": null,
+      "choice_reason": "too_predictable"
+    },
+    {
+      "id": "digit-sequence",
+      "why": "Consecutive digits.",
+      "username": "alice",
+      "input": "123456789012345",
+      "normalized": "123456789012345",
+      "length": 15,
+      "login_reason": null,
+      "choice_reason": "too_predictable"
+    },
+    {
+      "id": "keyboard-sequence",
+      "why": "Consecutive keys.",
+      "username": "alice",
+      "input": "qwertyuiopasdfgh",
+      "normalized": "qwertyuiopasdfgh",
+      "length": 16,
+      "login_reason": null,
+      "choice_reason": "too_predictable"
+    },
+    {
+      "id": "service-name",
+      "why": "The name of the service is a known word.",
+      "username": "alice",
+      "input": "babylonbabylon1",
+      "normalized": "babylonbabylon1",
+      "length": 15,
+      "login_reason": null,
+      "choice_reason": "too_predictable"
+    },
+    {
+      "id": "username",
+      "why": "The username is a known word.",
+      "username": "giovanni.montefiori",
+      "input": "giovanni.montefiori",
+      "normalized": "giovanni.montefiori",
+      "length": 19,
+      "login_reason": null,
+      "choice_reason": "too_predictable"
+    },
+    {
+      "id": "empty",
+      "why": "A password cannot be empty.",
+      "username": "alice",
+      "input": "",
+      "login_reason": "empty",
+      "choice_reason": "empty"
+    },
+    {
+      "id": "tab",
+      "why": "Control characters are not allowed.",
+      "username": "alice",
+      "input": "velvet\ttundra orbit pickle lantern mosaic",
+      "login_reason": "disallowed_character",
+      "choice_reason": "disallowed_character"
+    },
+    {
+      "id": "hangul-conjoining-jamo",
+      "why": "The text of hangul-composed as separate jamo: checked before NFC, so never composed.",
+      "username": "alice",
+      "input": "\u1112\u1161\u11ab\u1100\u1173\u11af \u1107\u1161\u1103\u1161 \u1102\u1161\u1106\u116e \u1100\u116e\u1105\u1173\u11b7 \u1109\u1161\u1100\u116a \u110b\u1167\u1112\u1162\u11bc",
+      "login_reason": "disallowed_character",
+      "choice_reason": "disallowed_character"
+    },
+    {
+      "id": "emoji-variation-selector",
+      "why": "U+FE0F is invisible, and phone keyboards add it to some emoji.",
+      "username": "alice",
+      "input": "velvet tundra orbit pickle lantern mosaic \u2764\ufe0f",
+      "login_reason": "disallowed_character",
+      "choice_reason": "disallowed_character"
+    },
+    {
+      "id": "emoji-joined",
+      "why": "U+200D joins two emoji into one. It is not allowed there: compare with joiner-in-context.",
+      "username": "alice",
+      "input": "velvet tundra orbit pickle lantern mosaic \ud83d\udc69\u200d\ud83d\udcbb",
+      "login_reason": "disallowed_character",
+      "choice_reason": "disallowed_character"
+    }
+  ],
+  "derivations": [
+    {
+      "id": "defaults-ascii",
+      "why": "Default parameters.",
+      "slow": false,
+      "password_id": "ascii",
+      "salt": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+      "salt_base64": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+      "kdf_memory_kb": 65536,
+      "kdf_iterations": 3,
+      "kdf_parallelism": 4,
+      "master_key": "b9f83510f94f2d5df5c1bc535c9a3adfd482abe25412a7eb8184d5ae2673c36b",
+      "encryption_key": "35e6e3b0b87288f51e725192f48bca44397b02051e555a9e7f63bbbfb5e3c4d5",
+      "authentication_key": "de5855b6564672e60faffb35ec896c959baa3e9447133ae79be586d88312d3ff",
+      "authentication_key_base64": "3lhVtlZGcuYPr/s17IlslZuqPpRHEzrnm+WG2IMS0/8="
+    },
+    {
+      "id": "defaults-non-ascii",
+      "why": "The password is encoded as UTF-8 after normalization.",
+      "slow": false,
+      "password_id": "accents-decomposed",
+      "salt": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+      "salt_base64": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+      "kdf_memory_kb": 65536,
+      "kdf_iterations": 3,
+      "kdf_parallelism": 4,
+      "master_key": "9b68324c5254fcb8d7133a9168585cc2623515195f58513f5cb32a06c511843e",
+      "encryption_key": "8bfb3561ec023dc44532f74d40bf6ed7b0875575523ef1d61668496626d8b1f6",
+      "authentication_key": "c312a021d74e1fd4befa26d63cf03d214efb42c853cd366e56eecbfc11b147ba",
+      "authentication_key_base64": "wxKgIddOH9S++ibWPPA9IU77QshTzTZuVu7L/BGxR7o="
+    },
+    {
+      "id": "defaults-long",
+      "why": "A password longer than one 128-byte block of BLAKE2b.",
+      "slow": false,
+      "password_id": "length-200",
+      "salt": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+      "salt_base64": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+      "kdf_memory_kb": 65536,
+      "kdf_iterations": 3,
+      "kdf_parallelism": 4,
+      "master_key": "01414630deac05fa00177233faa5b339bb0ac5f8a9aa12928403feac3712c10d",
+      "encryption_key": "e8d0cf9966088c5d5b406386e6ad070269c80ba2d0ed40dc9c78139af1efa8dc",
+      "authentication_key": "38de7fce14e6320504c0166e5bf3e2a20857a684cafbc6b7803d9e755865dda4",
+      "authentication_key_base64": "ON5/zhTmMgUEwBZuW/PioghXpoTK+8a3gD2edVhl3aQ="
+    },
+    {
+      "id": "another-salt",
+      "why": "Only the salt differs from defaults-ascii.",
+      "slow": false,
+      "password_id": "ascii",
+      "salt": "202122232425262728292a2b2c2d2e2f303132333435363738393a3b3c3d3e3f",
+      "salt_base64": "ICEiIyQlJicoKSorLC0uLzAxMjM0NTY3ODk6Ozw9Pj8=",
+      "kdf_memory_kb": 65536,
+      "kdf_iterations": 3,
+      "kdf_parallelism": 4,
+      "master_key": "77043918e436d6f2d6386d95c314432bd0b9d5bc7e7d6e7d72e467d5beee28d4",
+      "encryption_key": "fc0cb6affbb6697ec102f216b399ffd068b0befd942c9a2f353a1c7c2e850235",
+      "authentication_key": "50410d630c46551cefd8b5a45ceb32d899e1d8cbc21f3e962da280407a0822d3",
+      "authentication_key_base64": "UEENYwxGVRzv2LWkXOsy2Jnh2MvCHz6WLaKAQHoIItM="
+    },
+    {
+      "id": "more-memory",
+      "why": "Only the memory differs from defaults-ascii.",
+      "slow": false,
+      "password_id": "ascii",
+      "salt": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+      "salt_base64": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+      "kdf_memory_kb": 131072,
+      "kdf_iterations": 3,
+      "kdf_parallelism": 4,
+      "master_key": "906434fcb7c39160da2463f35f82bcf36f7c7b090472bc0cc6c93ccf84b4f8db",
+      "encryption_key": "0bda229bf76940d379c3cf3d14601b08c64019e63c2febf395175707b5d5d55d",
+      "authentication_key": "14c53288002551d3017d42bc95067b531e0ab9ba47119e935145149efd5010b4",
+      "authentication_key_base64": "FMUyiAAlUdMBfUK8lQZ7Ux4KubpHEZ6TUUUUnv1QELQ="
+    },
+    {
+      "id": "more-iterations",
+      "why": "Only the iterations differ from defaults-ascii.",
+      "slow": false,
+      "password_id": "ascii",
+      "salt": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+      "salt_base64": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+      "kdf_memory_kb": 65536,
+      "kdf_iterations": 4,
+      "kdf_parallelism": 4,
+      "master_key": "8e5c7a7c321c4d53b4c5e5a5490879fca37a80954d9a71863f099d0c90e1de03",
+      "encryption_key": "0a6c77b6ea195adb65d06ef4e98b4f4521d1f88caad2ed137daee6991ed0ce78",
+      "authentication_key": "fc1dccf3cf03dad7ac6268efc9bf3be78eb6110275af8b9f7bd9ccc2d3bb0f91",
+      "authentication_key_base64": "/B3M888D2tesYmjvyb875462EQJ1r4ufe9nMwtO7D5E="
+    },
+    {
+      "id": "less-parallelism",
+      "why": "Only the parallelism differs from defaults-ascii.",
+      "slow": false,
+      "password_id": "ascii",
+      "salt": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+      "salt_base64": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+      "kdf_memory_kb": 65536,
+      "kdf_iterations": 3,
+      "kdf_parallelism": 1,
+      "master_key": "1a37afffaf3a6f782442edea394b33c7547a51ab1e03cc3cde8dc6923675dfab",
+      "encryption_key": "e2d9f165a7db9eb7e2009dc093809f49a1d5a8fb45d0307f68bc0dec65a4d91b",
+      "authentication_key": "d6cf7cd09ed0281329aec5f26923395f567ee42494e9dc742a523ffec88d2dc2",
+      "authentication_key_base64": "1s980J7QKBMprsXyaSM5X1Z+5CSU6dx0KlI//siNLcI="
+    },
+    {
+      "id": "maximum-memory",
+      "why": "The maximum memory, 1 GiB.",
+      "slow": true,
+      "password_id": "ascii",
+      "salt": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+      "salt_base64": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+      "kdf_memory_kb": 1048576,
+      "kdf_iterations": 3,
+      "kdf_parallelism": 4,
+      "master_key": "ee38faea3d96ffdbaa8581cd53e45531f126cc4da09c4de7e2e04607309cbef1",
+      "encryption_key": "260b985ade7d8db67849a6f020fe205f0e379a8c4a57977b9025cb28fc3152b9",
+      "authentication_key": "f7514c29deae19f1a9145cc176dfa1c15b6f71c88c02b33bf3efb8c073cbcba8",
+      "authentication_key_base64": "91FMKd6uGfGpFFzBdt+hwVtvcciMArM78++4wHPLy6g="
+    }
+  ],
+  "login_options": [
+    {
+      "id": "defaults",
+      "why": "Accepted.",
+      "response": {
+        "salt": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+        "kdf_memory_kb": 65536,
+        "kdf_iterations": 3,
+        "kdf_parallelism": 4
+      },
+      "reason": null
+    },
+    {
+      "id": "salt-31-bytes",
+      "why": "The salt must be 32 bytes.",
+      "response": {
+        "salt": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHg==",
+        "kdf_memory_kb": 65536,
+        "kdf_iterations": 3,
+        "kdf_parallelism": 4
+      },
+      "reason": "salt_length"
+    },
+    {
+      "id": "salt-33-bytes",
+      "why": "The salt must be 32 bytes.",
+      "response": {
+        "salt": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8g",
+        "kdf_memory_kb": 65536,
+        "kdf_iterations": 3,
+        "kdf_parallelism": 4
+      },
+      "reason": "salt_length"
+    },
+    {
+      "id": "salt-non-canonical",
+      "why": "The unused bits of the last character are not zero.",
+      "response": {
+        "salt": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh9=",
+        "kdf_memory_kb": 65536,
+        "kdf_iterations": 3,
+        "kdf_parallelism": 4
+      },
+      "reason": "salt_encoding"
+    },
+    {
+      "id": "memory-below-minimum",
+      "why": "A malicious server could make guessing cheap.",
+      "response": {
+        "salt": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+        "kdf_memory_kb": 65535,
+        "kdf_iterations": 3,
+        "kdf_parallelism": 4
+      },
+      "reason": "memory_out_of_bounds"
+    },
+    {
+      "id": "memory-above-maximum",
+      "why": "A malicious server could exhaust the client.",
+      "response": {
+        "salt": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+        "kdf_memory_kb": 1048577,
+        "kdf_iterations": 3,
+        "kdf_parallelism": 4
+      },
+      "reason": "memory_out_of_bounds"
+    },
+    {
+      "id": "iterations-below-minimum",
+      "why": "As for the memory.",
+      "response": {
+        "salt": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+        "kdf_memory_kb": 65536,
+        "kdf_iterations": 2,
+        "kdf_parallelism": 4
+      },
+      "reason": "iterations_out_of_bounds"
+    },
+    {
+      "id": "iterations-above-maximum",
+      "why": "As for the memory.",
+      "response": {
+        "salt": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+        "kdf_memory_kb": 65536,
+        "kdf_iterations": 11,
+        "kdf_parallelism": 4
+      },
+      "reason": "iterations_out_of_bounds"
+    },
+    {
+      "id": "parallelism-below-minimum",
+      "why": "The minimum is 1.",
+      "response": {
+        "salt": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+        "kdf_memory_kb": 65536,
+        "kdf_iterations": 3,
+        "kdf_parallelism": 0
+      },
+      "reason": "parallelism_out_of_bounds"
+    },
+    {
+      "id": "parallelism-above-maximum",
+      "why": "The maximum is 16.",
+      "response": {
+        "salt": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+        "kdf_memory_kb": 65536,
+        "kdf_iterations": 3,
+        "kdf_parallelism": 17
+      },
+      "reason": "parallelism_out_of_bounds"
+    }
+  ],
+  "end_to_end": [
+    {
+      "id": "register-and-login",
+      "why": "From what the user types to the exact request bodies.",
+      "username": "JOSE\u0301",
+      "password": "perche\u0301 citta\u0300 virtu\u0300 caffe\u0300 lunedi\u0300 pero\u0300",
+      "salt": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+      "registration_body": {
+        "username_hash": "hrQLkeMtfJmzMz43wk8dr3hNhb5+u21aZSJqAJYlhAw=",
+        "authentication_key": "wxKgIddOH9S++ibWPPA9IU77QshTzTZuVu7L/BGxR7o=",
+        "salt": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+        "kdf_memory_kb": 65536,
+        "kdf_iterations": 3,
+        "kdf_parallelism": 4
+      },
+      "login_options_body": {
+        "username_hash": "hrQLkeMtfJmzMz43wk8dr3hNhb5+u21aZSJqAJYlhAw="
+      },
+      "login_body": {
+        "username_hash": "hrQLkeMtfJmzMz43wk8dr3hNhb5+u21aZSJqAJYlhAw=",
+        "authentication_key": "wxKgIddOH9S++ibWPPA9IU77QshTzTZuVu7L/BGxR7o="
+      }
+    }
+  ]
+}

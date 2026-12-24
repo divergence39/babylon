@@ -49,6 +49,7 @@ class TestOpenApiSchema:
             for method, operation in operations.items()
         }
 
+        # Documented for client authors in docs/http-contract.md: update both.
         assert listed_codes == {
             ("post", "/auth/login-options"): {
                 400: {"MALFORMED_BODY"},
