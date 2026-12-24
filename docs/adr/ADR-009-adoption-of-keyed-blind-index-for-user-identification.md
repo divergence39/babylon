@@ -1,7 +1,7 @@
 # ADR-009: User Identification - Keyed Blind Index
 
 ## Status
-Accepted. Supersedes **ADR-008**.
+Accepted. Supersedes **ADR-008**. Amended: two points of the username normalization that the profile leaves open, or that libraries implement differently, are fixed.
 
 ## Context
 ADR-008 replaced plaintext usernames with a SHA-256 hash computed by the client, so that the username never leaves the client, and claimed that no PII is collected. The claim does not hold:
@@ -19,7 +19,9 @@ Making the stored value unusable for a dictionary attack requires a secret. A se
 
 ## Decision
 Babylon will identify users through a keyed blind index computed by the server. The exact algorithms and labels are fixed in the [Cryptographic Specification](../cryptographic-specification.md).
-- The client normalizes the username with the RFC 8265 `UsernameCaseMapped` profile, so usernames are case-insensitive and independent of the Unicode form produced by the device.
+- The client normalizes the username with the RFC 8265 `UsernameCaseMapped` profile, so usernames are case-insensitive and independent of the Unicode form produced by the device. Two clients that normalize differently would compute different lookup values, and the user could not log in from one of them. Two points are therefore fixed:
+  - *Lowercase* is the full Unicode mapping, independent of the locale and including the final sigma: `ΟΔΟΣ` becomes `οδος`, not `οδοσ`. RFC 8265 only recommends the Unicode operation, and some PRECIS libraries leave the final sigma out. This choice matches the native lowercase functions of common languages, such as Python and JavaScript.
+  - *Allowed characters* are checked before the lowercase mapping, in the order of the profile. A character that is not allowed is rejected, even if its lowercase form would be allowed.
 - The client sends a domain-separated SHA-256 of the normalized username (the *lookup value*). The plaintext username never leaves the client.
 - The server computes `HMAC-SHA256(username_pepper, lookup value)` (the *blind index*) and uses it as the only stored and queried username-derived value. The lookup value itself is never stored or logged.
 - `username_pepper` is a dedicated server secret of at least 32 characters from a cryptographically secure random source, read from the environment, generated independently of every other server secret, never stored in the database.

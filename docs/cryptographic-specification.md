@@ -1,6 +1,6 @@
 # Babylon Cryptographic Specification
 
-**Version:** 2
+**Version:** 3
 **Decisions:** ADR-001 (zero knowledge), ADR-006 (key splitting), ADR-009 (keyed blind index), ADR-010 (peppered verifier), ADR-011 (session tokens)
 
 This document is the Cryptographic Specification registry announced by ADR-006. The ADRs record *why* a decision was taken. This document records *exactly what* the client and the server compute: algorithms, parameters, encodings, and what crosses the network or is stored. Any change to it bumps the version and needs an ADR.
@@ -47,7 +47,20 @@ Every request travels over TLS.
 
 ### 3.1 Normalization (client)
 
-The client applies the *enforcement* operation (RFC 8264 §7) of the RFC 8265 **`UsernameCaseMapped`** profile: width mapping, mapping to lowercase, Unicode NFC, the bidi rule, and the `IdentifierClass` repertoire, which excludes spaces. The *preparation* operation alone is not enough: it skips the case and NFC mappings. A username that the profile rejects, or that is empty, cannot be registered.
+The client applies the *enforcement* operation of the RFC 8265 **`UsernameCaseMapped`** profile (§3.3.3), in this order:
+
+1. **Width mapping**: fullwidth and halfwidth characters become their ordinary form.
+2. **Allowed characters**: every character must belong to the PRECIS `IdentifierClass` (RFC 8264 §4.2), which excludes spaces.
+3. **Lowercase**: the full Unicode mapping, independent of the locale and including the final sigma. `ΟΔΟΣ` becomes `οδος`, ending in U+03C2.
+4. **Unicode NFC.**
+5. **Bidi rule** (RFC 5893), only if the username contains right-to-left characters.
+6. **Not empty.**
+
+The *preparation* operation alone is not enough: it stops after step 2. Because of the order, a character that is not allowed is rejected even if a later step would turn it into an allowed one: the Kelvin sign (U+212A) is rejected, not turned into `k`.
+
+A username that fails a step cannot be used. The client reports the error and never corrects the input, for example by removing a trailing space.
+
+The set of allowed characters grows with the Unicode version, so an older client may reject a username that a newer one accepts.
 
 Usernames are therefore case-insensitive: `Alice` and `alice` are the same account, on any device or keyboard.
 
