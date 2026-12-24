@@ -9,7 +9,7 @@ from sqlalchemy import pool
 from sqlalchemy.engine import Connection
 from sqlalchemy.ext.asyncio.engine import async_engine_from_config
 
-from babylon.shared.infrastructure.database.base import Base
+from babylon.auth.infrastructure.database.models import UserModel
 
 
 class MissingDatabaseUrlError(ValueError):
@@ -35,8 +35,9 @@ if not db_url:
 
 config.set_main_option("sqlalchemy.url", db_url)
 
-# Load the aggregator metadata
-target_metadata = Base.metadata
+# Read from a model, not from Base: a table is in the metadata only once the module
+# that defines it is imported.
+target_metadata = UserModel.metadata
 
 
 def run_migrations_offline() -> None:

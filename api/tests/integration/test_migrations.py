@@ -1,4 +1,6 @@
 import asyncio
+import os
+import sys
 from collections.abc import Generator
 from typing import Any
 
@@ -58,9 +60,28 @@ def test_an_explicit_database_url_takes_precedence_over_the_environment(
     command.upgrade(config, "head")
 
 
-def test_the_migrated_database_matches_the_models(alembic_config: Config) -> None:
+async def test_the_migrated_database_matches_the_models(test_database_url: str) -> None:
     """A model changed without its migration would only fail once deployed."""
-    command.check(alembic_config)
+    # In its own process: here the tests have already imported the models, which
+    # would hide an env.py that does not load them.
+    process = await asyncio.create_subprocess_exec(
+        sys.executable,
+        "-m",
+        "alembic",
+        "-c",
+        str(ALEMBIC_INI_PATH),
+        "check",
+        env={
+            **os.environ,
+            "DATABASE_URL": test_database_url,
+            "PYTHONPATH": str(ALEMBIC_INI_PATH.parent / "src"),
+        },
+        stdout=asyncio.subprocess.PIPE,
+        stderr=asyncio.subprocess.STDOUT,
+    )
+    output, _ = await process.communicate()
+
+    assert process.returncode == 0, output.decode()
 
 
 # The parts of the current schema, as PostgreSQL itself writes them, that
