@@ -24,5 +24,3 @@ Babylon will adopt the hashed usernames. The user will still be completely able 
 
 ### Negative / Risks
 * **Zero Account Recovery**: As for the standard username, this option will completely discard the possibility of account recovery if usernames or master password are forgotten.
-
-

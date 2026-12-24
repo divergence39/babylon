@@ -19,7 +19,7 @@ The choice made was to strictly adhere to Clean Architecture principles for the 
 ## Consequences
 ### Positive
 * **High Testability:** Core business logic can be unit-tested completely in isolation without mocking HTTP requests or spinning up a test database.
-* **Framework Independence:** The web framework or the database engine can be swapped with minimal impact on the `Application` and `Domain` layers. 
+* **Framework Independence:** The web framework or the database engine can be swapped with minimal impact on the `Application` and `Domain` layers.
 * **Complete Decoupling:** The Clean Architecture allows to work on the database side, the web framework or the domain logic independently from the implementation of the other parts, as long as their contracts are defined through Dependency Injection.
 
 ### Negative / Risks

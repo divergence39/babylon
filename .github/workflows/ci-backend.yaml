@@ -1,25 +1,50 @@
 name: Backend CI
 
+# No paths filter: a skipped job satisfies a required check, while a workflow
+# filtered out by paths never reports and blocks the merge.
 on:
   push:
     branches: [ "main" ]
-    paths:
-      - 'api/**'
-      - '.github/workflows/ci-backend.yaml'
   pull_request:
     branches: [ "main" ]
-    paths:
-      - 'api/**'
-      - '.github/workflows/ci-backend.yaml'
 
 defaults:
   run:
     working-directory: ./api
 
 jobs:
-  # Job 1
+  detect-changes:
+    name: Detect Changes
+    runs-on: ubuntu-latest
+    outputs:
+      api: ${{ steps.diff.outputs.api }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+
+      - name: Detect API changes
+        id: diff
+        working-directory: .
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+        # A pull request is checked out as its merge commit: HEAD^1 is the base.
+        # The diff is a plain assignment so that a git failure fails the job.
+        run: |
+          api=true
+          if [ "$EVENT_NAME" = "pull_request" ]; then
+            changed=$(git diff --name-only HEAD^1 HEAD -- api .github/workflows/ci-backend.yaml)
+            if [ -z "$changed" ]; then
+              api=false
+            fi
+          fi
+          echo "api=$api" >> "$GITHUB_OUTPUT"
+
   static-analysis:
     name: Lint, Format & Security
+    needs: detect-changes
+    if: needs.detect-changes.outputs.api == 'true'
     runs-on: ubuntu-latest
     steps:
       - name: Checkout repository
@@ -45,7 +70,19 @@ jobs:
       - name: Run Bandit (Security Scanning)
         run: uv run bandit -r src
 
-  # Job 2: Runs only if static-analysis passes. 
+  docker-build:
+    name: Build Docker Image
+    needs: detect-changes
+    if: needs.detect-changes.outputs.api == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Build image
+        run: docker build .
+
+  # Runs only if static-analysis passes.
   unit-tests:
     name: Run Unit Tests
     needs: static-analysis
@@ -66,7 +103,7 @@ jobs:
       - name: Run Pytest (Unit)
         run: uv run pytest tests/unit
 
-  # Job 3: Runs integration tests only if unit-tests pass.
+  # Runs integration tests only if unit-tests pass.
   integration-tests:
     name: Run Integration Tests
     needs: unit-tests
