@@ -22,7 +22,7 @@ The reasons are labels of this file, not codes of the API. For a password they f
 
 ## Limits
 
-- **Predictable passwords**: the expected results follow from ADR-012, but no strength estimator has been chosen yet, so they have not been run against one. The cases show that a client has the check, not that the check is strong.
+- **Predictable passwords**: the expected results follow from ADR-012, but they have not yet been run against the estimator proposed by [ADR-013](adr/ADR-013-adoption-of-client-stack.md). The cases show that a client has the check, not that the check is strong.
 - **Slow cases**: a case with `slow` set to `true` needs 1 GiB of memory.
 - **Unicode version**: the cases use only characters that have been in Unicode for years. They do not cover characters added recently.
 
