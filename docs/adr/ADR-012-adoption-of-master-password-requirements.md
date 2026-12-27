@@ -1,7 +1,7 @@
 # ADR-012: Authentication - Master Password Requirements
 
 ## Status
-Accepted.
+Accepted. Amended by **ADR-013**: the set of allowed characters is fixed.
 
 ## Context
 Every key of a user derives from the master password (ADR-006). The Cryptographic Specification fixes how the password is normalized and stretched, but only an empty password is rejected: a client that accepts `a` conforms to it.
@@ -80,6 +80,6 @@ At login the client applies the normalization alone, so that a later change of t
 ### Negative / Risks
 * **Not enforceable**: a modified or faulty client can register any password, and the server cannot detect it.
 * **The estimate can be wrong**: a predictable password that the estimator does not recognize, such as a quotation in a language missing from its dictionaries, may be accepted.
-* **Characters added recently to Unicode**: a password that contains one may be rejected at login by a client built on an older Unicode version.
+* **Characters added after Unicode 6.3 (2013)**, including many emoji, are rejected when the password is chosen. Because the set is fixed (ADR-013), a password accepted once stays accepted by later clients.
 * **A new dependency handles the master password**: its version must be pinned and its updates reviewed.
 * **More friction**: a long password is typed again after every reload and every timeout (ADR-011).

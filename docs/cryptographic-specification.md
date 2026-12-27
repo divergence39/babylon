@@ -1,7 +1,7 @@
 # Babylon Cryptographic Specification
 
-**Version:** 3
-**Decisions:** ADR-001 (zero knowledge), ADR-006 (key splitting), ADR-009 (keyed blind index), ADR-010 (peppered verifier), ADR-011 (session tokens), ADR-012 (master password requirements)
+**Version:** 4
+**Decisions:** ADR-001 (zero knowledge), ADR-006 (key splitting), ADR-009 (keyed blind index), ADR-010 (peppered verifier), ADR-011 (session tokens), ADR-012 (master password requirements), ADR-013 (client stack and normalization)
 
 This document is the Cryptographic Specification registry announced by ADR-006. The ADRs record *why* a decision was taken. This document records *exactly what* the client and the server compute: algorithms, parameters, encodings, and what crosses the network or is stored. Any change to it bumps the version and needs an ADR.
 
@@ -14,6 +14,22 @@ The [test vectors](test-vectors.md) check a client against it, and the [HTTP con
 - **`||`** is byte concatenation; `0x00` is a single zero byte.
 - **Labels** such as `"babylon/username/v1"` are ASCII strings. They separate domains: the same input never yields the same output in two roles. The `v1` suffix lets a later scheme coexist with this one.
 - **Randomness** comes from a cryptographically secure random number generator, on both the client and the server.
+
+### 1.1 Relation to the RFCs
+
+Argon2id, HKDF, SHA-256, HMAC and Base64 follow their standards without exceptions: any difference is a defect.
+
+The normalization of usernames (§3.1) and passwords (§4.1) is **based on** RFC 8264, RFC 8265 and RFC 5893, but not determined by them alone. Those RFCs leave some points open, and libraries that implement them differ. **Where this document and an RFC differ, this document prevails.** A library that conforms to the RFCs is therefore not enough: its result must be the one stated here. The choices are:
+
+| Point | Rule of this document | In the RFCs |
+|---|---|---|
+| Allowed characters | those of Unicode 6.3, including the properties used by the contextual rules (script, joining type, combining class). The set does not grow. | the set follows the Unicode version of the implementation; 6.3 is the version of the IANA registry |
+| Order of the checks | characters are checked before the mappings and again after NFC | RFC 8265 checks them before; RFC 8264 §7 checks them after, and recommends reapplying the rules until the result is stable |
+| Lowercase | full Unicode mapping, with the final sigma | recommended, not required |
+
+Lowercase and NFC use the tables of Unicode 18.0; width mapping, spaces and Bidi classes those of Unicode 17.0. A client may use another version only if it gives the same results for every allowed character. For example, U+0295 counts as a cased letter up to Unicode 16, which changes the sigma that follows it.
+
+Once accounts exist, changing any of these rules can lock users out.
 
 ## 2. Overview
 
@@ -43,26 +59,25 @@ session token (client memory only) ◄──────────────
 | Session token hash | server | no | yes |
 | `username_pepper`, `auth_pepper`, `fallback_salt_key` | operator | no | server environment only, never in the database |
 
-Every request travels over TLS.
+Every request travels over TLS. Plain HTTP is allowed only for development, when the host is `localhost`, an address in 127.0.0.0/8 or `::1`.
 
 ## 3. Username
 
 ### 3.1 Normalization (client)
 
-The client applies the *enforcement* operation of the RFC 8265 **`UsernameCaseMapped`** profile (§3.3.3), in this order:
+The rules are based on the **`UsernameCaseMapped`** profile of RFC 8265 (§3.3), but the RFC does not determine them alone: where the two differ, this document prevails (§1.1). The client applies these steps, in this order:
 
-1. **Width mapping**: fullwidth and halfwidth characters become their ordinary form.
-2. **Allowed characters**: every character must belong to the PRECIS `IdentifierClass` (RFC 8264 §4.2), which excludes spaces. A character that needs a contextual rule (RFC 8264 §4.2.2, RFC 5892 Appendix A) is allowed only where the rule is met. Unassigned code points are not allowed.
+1. **Width mapping**: fullwidth and halfwidth characters (Decomposition_Type Wide or Narrow) become their decomposition mapping.
+2. **Allowed characters**: every character must belong to the PRECIS `IdentifierClass` (RFC 8264 §4.2), which excludes spaces. A character that needs a contextual rule (RFC 8264 §4.2.2, RFC 5892 Appendix A) is allowed only where the rule is met. Both use the properties of **Unicode 6.3**, so a character added later is not allowed.
 3. **Lowercase**: the full Unicode mapping, independent of the locale and including the final sigma. `ΟΔΟΣ` becomes `οδος`, ending in U+03C2.
 4. **Unicode NFC.**
-5. **Bidi rule** (RFC 5893), only if the username contains a character of Bidi class R, AL or AN.
-6. **Not empty.**
+5. **Allowed characters, again**: the result of step 4 must satisfy step 2 as well.
+6. **Bidi rule** (RFC 5893 §2), only if the username contains a character of Bidi class R, AL or AN. Combining marks (class NSM) are allowed inside right-to-left text, not only at its end.
+7. **Not empty.**
 
-The *preparation* operation alone is not enough: it stops after step 2. Because of the order, a character that is not allowed is rejected even if a later step would turn it into an allowed one: the Kelvin sign (U+212A) is rejected, not turned into `k`.
+The *preparation* operation of the RFC alone is not enough: it stops after step 2. Because of the order, a character that is not allowed is rejected even if a later step would turn it into an allowed one: the Kelvin sign (U+212A) is rejected, not turned into `k`.
 
 A username that fails a step cannot be used. The client reports the error and never corrects the input, for example by removing a trailing space.
-
-The set of allowed characters grows with the Unicode version, so an older client may reject a username that a newer one accepts.
 
 Usernames are therefore case-insensitive: `Alice` and `alice` are the same account, on any device or keyboard. Lowercase is not case folding, so a few spellings stay distinct, such as `STRASSE` and `straße` (ADR-009).
 
@@ -86,16 +101,15 @@ The input is the 32 decoded bytes of the lookup value; the output is stored Base
 
 ### 4.1 Master password
 
-**Normalization.** The client applies the *enforcement* operation of the RFC 8265 **`OpaqueString`** profile (§4.2.2), in this order:
+**Normalization.** The rules are based on the **`OpaqueString`** profile of RFC 8265 (§4.2). As for usernames, where the two differ, this document prevails (§1.1). The client applies these steps, in this order:
 
-1. **Allowed characters**: every character must belong to the PRECIS `FreeformClass` (RFC 8264 §4.3). A character that needs a contextual rule (RFC 8264 §4.3.2, RFC 5892 Appendix A) is allowed only where the rule is met. Unassigned code points are not allowed.
-2. **Spaces**: every non-ASCII space becomes the ASCII space (U+0020).
+1. **Allowed characters**: every character must belong to the PRECIS `FreeformClass` (RFC 8264 §4.3). A character that needs a contextual rule (RFC 8264 §4.3.2, RFC 5892 Appendix A) is allowed only where the rule is met. Both use the properties of **Unicode 6.3**, so a character added later is not allowed, including many emoji.
+2. **Spaces**: every other space (general category Zs) becomes the ASCII space (U+0020).
 3. **Unicode NFC.**
-4. **Not empty.**
+4. **Allowed characters, again**: the result of step 3 must satisfy step 1 as well.
+5. **Not empty.**
 
 Case and width are preserved, and so are leading and trailing spaces. Because of the order, a Korean password typed as separate conjoining jamo is rejected, not composed. An emoji sequence joined by U+200D is rejected too. The client reports the error and never corrects the input. Without normalization, the same password typed on two devices could produce two different keys, with no way to recover the account.
-
-As for usernames, the set of allowed characters grows with the Unicode version, so an older client may reject at login a password that a newer one accepted.
 
 **Requirements.** Where a password is chosen, at registration and at credential rotation, the client also applies ADR-012 to the normalized password:
 
