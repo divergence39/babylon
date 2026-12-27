@@ -13,7 +13,7 @@ This repository serves as a personal sandbox to explore client-side cryptography
 The codebase is organized as a monorepo to manage both the backend API and the frontend application in a single unified workflow.
 
 - `/api`: The backend service (FastAPI). Responsible solely for storing and serving encrypted payloads with zero knowledge of the keys.
-- `/client`: The frontend application (Stack TBD). Responsible for user interactions and all client-side cryptographic operations.
+- `/client`: The client, not implemented yet: a shared core in Rust and a terminal interface in Python are proposed ([ADR-013](docs/adr/ADR-013-adoption-of-client-stack.md)). Responsible for user interactions and all client-side cryptographic operations.
 - `/docs`: Project documentation, including Architecture Decision Records (ADRs), the [cryptographic specification](docs/cryptographic-specification.md) and, for client authors, the [HTTP contract](docs/http-contract.md) and the [test vectors](docs/test-vectors.md).
 
 ## 🚦 Quickstart
