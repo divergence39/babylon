@@ -1,0 +1,3 @@
+__all__ = ["core_version"]
+
+def core_version() -> str: ...

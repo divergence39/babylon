@@ -1,0 +1,71 @@
+[project]
+name = "babylon-terminal"
+version = "0.1.0"
+description = "Terminal client of the Babylon zero-knowledge password manager."
+requires-python = ">=3.14"
+dependencies = ["babylon-bridge"]
+
+[dependency-groups]
+dev = [
+    "mypy>=1.19.1",
+    "pytest>=9.0.2",
+    "ruff>=0.15.8",
+]
+
+[tool.uv.sources]
+babylon-bridge = { path = "../bridge" }
+
+[tool.ruff]
+target-version = "py314"
+line-length = 88
+src = ["src"]
+
+[tool.ruff.format]
+preview = true
+quote-style = "double"
+indent-style = "space"
+skip-magic-trailing-comma = false
+line-ending = "auto"
+
+[tool.ruff.lint]
+select = [
+    "E", "F", "W",  # Base and Warning Errors
+    "I",            # isort (Sort the import)
+    "B",            # flake8-bugbear (Finds code smells e logic bug)
+    "UP",           # pyupgrade (Modern Python syntax)
+    "ASYNC",        # async safety
+    "S",            # Security
+    "BLE",          # no blind exception
+    "N",            # pep8-naming
+    "C4", "SIM",    # flake8-comprehension, flake8-simplify
+    "T20",          # flake8-print (Disallow print statements)
+    "RUF",          # Ruff-specific rules
+    "ERA",          # eradicate (no commented-out code)
+    "RET",          # flake8-return
+    "PT",           # flake8-pytest-style
+    "ARG",          # flake8-unused-arguments
+    "D",            # pydocstyle (Docstring enforcement)
+    "C90",          # mccabe (Complexity limits)
+    "TRY",          # tryceratops (Exception handling anti-patterns)
+]
+ignore = ["D105", "D107"]   # Avoid docstring in __init__ and __post_init__ methods
+
+fixable = ["ALL"]
+unfixable = ["B"]
+
+[tool.ruff.lint.pydocstyle]
+convention = "google"
+
+[tool.ruff.lint.per-file-ignores]
+"**/*tests/**/*.py" = ["S101", "D"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["babylon_terminal", "tests"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]
+
+[tool.mypy]
+python_version = "3.14"
+strict = true
