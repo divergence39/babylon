@@ -1,5 +1,5 @@
 {
-  "specification_version": 3,
+  "specification_version": 4,
   "usernames": [
     {
       "id": "ascii",
@@ -51,6 +51,13 @@
       "username_hash": "4ansiHM0TsS/igJze4ujgYpIIYor/qP5u0Z0QFQL3Jw="
     },
     {
+      "id": "final-sigma-unicode-17",
+      "why": "U+0295 is not a cased letter since Unicode 17, so the sigma after it is not final. Older tables give U+03C2.",
+      "input": "\u0295\u03a3",
+      "normalized": "\u0295\u03c3",
+      "username_hash": "imwvA4Ofz0bUE4nd0IgLx20r7ptPi9+Oyck+cNXLdHQ="
+    },
+    {
       "id": "dotted-capital-i",
       "why": "The mapping of U+0130 that ignores the locale gives two code points. A Turkish or Azeri mapping would give one.",
       "input": "\u0130da",
@@ -100,6 +107,27 @@
       "username_hash": "T5mqh0H1CJhb1WrqFdad/3vXdSc3TPh/51/ZzVT6sHg="
     },
     {
+      "id": "hebrew-vowel-points",
+      "why": "Marks inside right-to-left text satisfy the bidi rule. NFC also reorders the first two.",
+      "input": "\u05d3\u05bc\u05b8\u05d5\u05b4\u05d3",
+      "normalized": "\u05d3\u05b8\u05bc\u05d5\u05b4\u05d3",
+      "username_hash": "AzzTzA2RRgzKiHAtHPVjqxb1mmIDtV1vTlQTQD47OJY="
+    },
+    {
+      "id": "arabic-shadda",
+      "why": "As for hebrew-vowel-points, in Arabic.",
+      "input": "\u0645\u062d\u0645\u0651\u062f",
+      "normalized": "\u0645\u062d\u0645\u0651\u062f",
+      "username_hash": "YpbcUIikaHSf0+KG+o6scZmgIFkBaFs7IzhdWuFByLM="
+    },
+    {
+      "id": "thaana",
+      "why": "Thaana always writes its vowels as marks.",
+      "input": "\u0787\u07a6\u0799\u07aa\u0789\u07a6\u078b\u07aa",
+      "normalized": "\u0787\u07a6\u0799\u07aa\u0789\u07a6\u078b\u07aa",
+      "username_hash": "uMYcikAU+c7E4ubrJV939tp+RWRbTBO0wSPl3B5bScY="
+    },
+    {
       "id": "hangul-composed",
       "why": "One precomposed syllable: compare with hangul-conjoining-jamo.",
       "input": "\ud55c",
@@ -112,6 +140,20 @@
       "input": "col\u00b7lega",
       "normalized": "col\u00b7lega",
       "username_hash": "DICzEPvXsulCkOiFEfI17G10DbuCpng2tKlT25XXhwU="
+    },
+    {
+      "id": "non-joiner-in-context",
+      "why": "U+200C is allowed between two letters that join (RFC 5892, Appendix A.1).",
+      "input": "\u0645\u06cc\u200c\u062e\u0648\u0627\u0647\u0645",
+      "normalized": "\u0645\u06cc\u200c\u062e\u0648\u0627\u0647\u0645",
+      "username_hash": "DiX95YWsNbIv3Vpv0fgaryiFIYpFJ/5lP1SfUr2HLs4="
+    },
+    {
+      "id": "non-joiner-unicode-6.3",
+      "why": "The joining type of U+0847 is the one of Unicode 6.3. Later versions changed it, and the rule would then fail.",
+      "input": "\u0847\u200c\u0847",
+      "normalized": "\u0847\u200c\u0847",
+      "username_hash": "neYK2tG9fkR/BJ3Ens14ZinDDjSG/LIof9moOQsjdmM="
     },
     {
       "id": "empty",
@@ -174,9 +216,45 @@
       "reason": "disallowed_character"
     },
     {
+      "id": "middle-dot-after-nfc",
+      "why": "NFC turns the second l into U+013A, so the middle dot is no longer between two letters l: the characters are checked again after NFC.",
+      "input": "l\u00b7l\u0301",
+      "reason": "disallowed_character"
+    },
+    {
+      "id": "letter-after-unicode-6.3",
+      "why": "U+9FD5 was added in Unicode 8.",
+      "input": "\u9fd5",
+      "reason": "disallowed_character"
+    },
+    {
+      "id": "cherokee-capital",
+      "why": "The lowercase form, U+AB70, was added in Unicode 8: the characters are checked again after the lowercase mapping.",
+      "input": "\u13a0",
+      "reason": "disallowed_character"
+    },
+    {
+      "id": "cherokee-small",
+      "why": "U+AB70 was added in Unicode 8.",
+      "input": "\uab70",
+      "reason": "disallowed_character"
+    },
+    {
       "id": "bidi-mixed",
       "why": "A Hebrew letter followed by a Latin one.",
       "input": "\u05d0a",
+      "reason": "bidi"
+    },
+    {
+      "id": "bidi-mixed-after-mark",
+      "why": "A mark between the two letters does not hide the Latin one.",
+      "input": "\u05d0\u05b8a",
+      "reason": "bidi"
+    },
+    {
+      "id": "bidi-final-hyphen",
+      "why": "Right-to-left text must end with a letter or a digit, optionally followed by marks.",
+      "input": "\u05d0-",
       "reason": "bidi"
     },
     {
@@ -284,6 +362,16 @@
       "input": "velvet tundra orbit pickle lantern mosaic \u0915\u094d\u200d\u0937",
       "normalized": "velvet tundra orbit pickle lantern mosaic \u0915\u094d\u200d\u0937",
       "length": 46,
+      "login_reason": null,
+      "choice_reason": null
+    },
+    {
+      "id": "emoji-unicode-6.1",
+      "why": "U+1F600 was added in Unicode 6.1.",
+      "username": "alice",
+      "input": "velvet tundra orbit pickle lantern mosaic \ud83d\ude00",
+      "normalized": "velvet tundra orbit pickle lantern mosaic \ud83d\ude00",
+      "length": 43,
       "login_reason": null,
       "choice_reason": null
     },
@@ -446,6 +534,30 @@
       "input": "velvet tundra orbit pickle lantern mosaic \ud83d\udc69\u200d\ud83d\udcbb",
       "login_reason": "disallowed_character",
       "choice_reason": "disallowed_character"
+    },
+    {
+      "id": "emoji-after-unicode-6.3",
+      "why": "U+1F642 was added in Unicode 7.",
+      "username": "alice",
+      "input": "velvet tundra orbit pickle lantern mosaic \ud83d\ude42",
+      "login_reason": "disallowed_character",
+      "choice_reason": "disallowed_character"
+    },
+    {
+      "id": "greek-ano-teleia",
+      "why": "NFC turns U+0387 into the middle dot U+00B7, which is not allowed here: the characters are checked again after NFC.",
+      "username": "alice",
+      "input": "velvet tundra orbit pickle lantern mosaic \u03ba\u03b1\u03b9\u0387",
+      "login_reason": "disallowed_character",
+      "choice_reason": "disallowed_character"
+    },
+    {
+      "id": "middle-dot-out-of-context",
+      "why": "The same visible password as greek-ano-teleia, typed with U+00B7.",
+      "username": "alice",
+      "input": "velvet tundra orbit pickle lantern mosaic \u03ba\u03b1\u03b9\u00b7",
+      "login_reason": "disallowed_character",
+      "choice_reason": "disallowed_character"
     }
   ],
   "derivations": [
@@ -555,6 +667,51 @@
       "authentication_key_base64": "1s980J7QKBMprsXyaSM5X1Z+5CSU6dx0KlI//siNLcI="
     },
     {
+      "id": "maximum-iterations",
+      "why": "The largest accepted number of iterations.",
+      "slow": false,
+      "password_id": "ascii",
+      "salt": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+      "salt_base64": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+      "kdf_memory_kb": 65536,
+      "kdf_iterations": 10,
+      "kdf_parallelism": 4,
+      "master_key": "9633982834c7fbd3f89808ad40c41247997b72566e634e2d814d00c0e8059103",
+      "encryption_key": "fced0e27bd903abc06e6b3782d37746ed3a4389472dea054d4e6ade1bf9a6258",
+      "authentication_key": "e1f08b7eef43388f7f7578d9e8eb41d91e92c7f71acca2d47225e5536842559b",
+      "authentication_key_base64": "4fCLfu9DOI9/dXjZ6OtB2R6Sx/cazKLUciXlU2hCVZs="
+    },
+    {
+      "id": "maximum-parallelism",
+      "why": "The largest accepted number of lanes.",
+      "slow": false,
+      "password_id": "ascii",
+      "salt": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+      "salt_base64": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+      "kdf_memory_kb": 65536,
+      "kdf_iterations": 3,
+      "kdf_parallelism": 16,
+      "master_key": "c8525b77de7a7fdef01a2b9a4868136bdd9cea8c492bf515ad5ff7c18d0db464",
+      "encryption_key": "1bc639c557e805aecea21fb8903e8bb41f8c6625e4a70736aacc142993f00297",
+      "authentication_key": "c8cefcf16b989204951eb456037a580163d3a211b1feb0cdbc7cf774d67c7db0",
+      "authentication_key_base64": "yM788WuYkgSVHrRWA3pYAWPTohGx/rDNvHz3dNZ8fbA="
+    },
+    {
+      "id": "memory-not-multiple-of-lanes",
+      "why": "65537 KiB is rounded down to a multiple of 16 KiB, but the exact value enters the hash.",
+      "slow": false,
+      "password_id": "ascii",
+      "salt": "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+      "salt_base64": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+      "kdf_memory_kb": 65537,
+      "kdf_iterations": 3,
+      "kdf_parallelism": 4,
+      "master_key": "3000bb598aab21ff62479bfcd48bc25a5d2bdc259329b6412681bdfd42754f81",
+      "encryption_key": "a8b5331221ae6ac83f2f4200d43b2198d07538faa75ef8d476f67b624fb5d7b8",
+      "authentication_key": "145acf79792b27c38726e1214215916a86e52fce317eef99f99a6c7e60e7140b",
+      "authentication_key_base64": "FFrPeXkrJ8OHJuEhQhWRaoblL84xfu+Z+ZpsfmDnFAs="
+    },
+    {
       "id": "maximum-memory",
       "why": "The maximum memory, 1 GiB.",
       "slow": true,
@@ -577,6 +734,39 @@
       "response": {
         "salt": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
         "kdf_memory_kb": 65536,
+        "kdf_iterations": 3,
+        "kdf_parallelism": 4
+      },
+      "reason": null
+    },
+    {
+      "id": "maximums",
+      "why": "Accepted: every parameter is at its maximum.",
+      "response": {
+        "salt": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+        "kdf_memory_kb": 1048576,
+        "kdf_iterations": 10,
+        "kdf_parallelism": 16
+      },
+      "reason": null
+    },
+    {
+      "id": "parallelism-minimum",
+      "why": "Accepted: one lane.",
+      "response": {
+        "salt": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+        "kdf_memory_kb": 65536,
+        "kdf_iterations": 3,
+        "kdf_parallelism": 1
+      },
+      "reason": null
+    },
+    {
+      "id": "memory-not-multiple-of-lanes",
+      "why": "Accepted: Argon2 rounds the memory down by itself, but the exact value enters the hash.",
+      "response": {
+        "salt": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+        "kdf_memory_kb": 65537,
         "kdf_iterations": 3,
         "kdf_parallelism": 4
       },
@@ -632,6 +822,17 @@
       "response": {
         "salt": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
         "kdf_memory_kb": 1048577,
+        "kdf_iterations": 3,
+        "kdf_parallelism": 4
+      },
+      "reason": "memory_out_of_bounds"
+    },
+    {
+      "id": "memory-above-32-bits",
+      "why": "2^32 + 65536: a client that keeps only 32 bits would read an accepted value.",
+      "response": {
+        "salt": "AAECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=",
+        "kdf_memory_kb": 4295032832,
         "kdf_iterations": 3,
         "kdf_parallelism": 4
       },

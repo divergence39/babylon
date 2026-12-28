@@ -1,7 +1,7 @@
 # ADR-013: Client - Shared Rust Core and Python Terminal Interface
 
 ## Status
-Proposed. The behaviour of `precis-profiles`, `zxcvbn` and the other libraries of the core is known only from their source code. This ADR is accepted once they have been run against the test vectors, and the documents they contradict have been updated (see "Conditions for acceptance").
+Accepted. Amends **ADR-009** and **ADR-012**: the rules that normalize usernames and passwords are based on the RFCs but not determined by them alone.
 
 ## Context
 All the cryptography of Babylon happens in the client (ADR-001), and no client exists yet. The first one covers authentication only: registration, login, credential rotation and logout. The vault follows later, but the choices made here will carry it.
@@ -91,7 +91,7 @@ For a desktop client, the shell is a further choice:
 | PySide6 | Python only; no web page, so no injected scripts | large packages; more work for a modern look |
 
 ### C. Libraries
-Versions and releases checked on 2026-12-24. **No library has been run against the test vectors yet**: what follows comes from documentation and source code.
+Versions and releases checked on 2026-12-24. The libraries of the core, and `precis-i18n`, have been run against the test vectors (see "Verification"). What follows about the others comes from documentation and source code.
 
 **C1. Argon2id**
 
@@ -107,9 +107,9 @@ Versions and releases checked on 2026-12-24. **No library has been run against t
 
 **C2. HKDF** is available everywhere: Web Crypto, `cryptography`, the `hkdf` crate and the Go modules. So is authenticated encryption, which the vault will need, although in Rust it is a separate library. Neither affects the choice.
 
-**C3. RFC 8265 normalization.** This is where the ecosystems differ most. From their source code, none of the libraries follows the specification exactly:
+**C3. RFC 8265 normalization.** This is where the ecosystems differ most. None of the libraries follows version 3 of the specification exactly:
 
-| Library | Difference from §3.1 and §4.1 | Vectors expected to fail without adaptation |
+| Library | Difference from §3.1 and §4.1 | Vectors of version 3 that fail without adaptation (expected, for the libraries not run) |
 |---|---|---|
 | `precis-i18n` (Python), released in December 2026 | checks the allowed characters last, by explicit choice of its author | `kelvin-sign`, `middle-dot-uppercase`, `hangul-conjoining-jamo` (username and password) |
 | `precis-profiles` (Rust), released in September 2026 | converts to lowercase one character at a time, so it ignores the final sigma; rejects right-to-left usernames in which a combining mark is followed by any other character; allows only the characters of Unicode 6.3 (2013), the version of the official PRECIS registry | `final-sigma` |
@@ -117,7 +117,7 @@ Versions and releases checked on 2026-12-24. **No library has been run against t
 | `@tynor/precis` (npm), last release in 2021, few users, no public repository declared | same order as the specification, but accepts an empty password; defects in the bidi check of text ending with a combining mark and in the rules of U+0375 and U+30FB; Unicode 13 tables | `empty` (password) |
 | `golang.org/x/text/secure/precis` (Go) | checks the allowed characters last; ignores the final sigma; accepts an empty username; applies the bidi rule to every non-ASCII username, so it rejects `1josé` | the four of Python, `final-sigma`, `empty` (username) |
 
-The vectors do not cover the defects on right-to-left text, U+0375, U+30FB and `1josé`: a library can pass all of them and still differ from the specification.
+The vectors of version 3 did not cover the defects on right-to-left text. Those on U+0375, U+30FB and `1josé` are still not covered: a library can pass all the vectors and still differ from the specification.
 
 How to close the gap:
 1. **Adapt a library**: call its public functions in the order of the specification, for example checking the allowed characters first.
@@ -183,7 +183,7 @@ English dictionaries leave the risk, already stated by ADR-012, of accepting pre
 2. **A worker started for each derivation** (a Web Worker, or a thread): the interface stays responsive and the memory of Argon2id is released at the end. Some message passing.
 3. **A long-lived worker or process that also holds the keys** (H2): as option 2, and the keys never reach the interface. More design work.
 
-The time of a login has not been measured on any stack. The browser libraries of C1 use one thread, so 4 lanes give no speedup.
+With `argon2` on one thread, the derivation took about 0.1 seconds with the default parameters and 2 seconds with 1 GiB, on a desktop computer. The browser libraries of C1 use one thread, so 4 lanes give no speedup.
 
 **D2. When the memory cannot be allocated.** Every client creates accounts with parameters it chooses, so values above the defaults appear only if a client offers them. A native client on a desktop can normally allocate 1 GiB. In mobile browsers, reported limits vary with the device and the free memory, often below 1 GiB, and Safari has been reported to close the page instead of returning an error.
 1. **Always create accounts with the defaults**, accept any valid parameters at login, and explain the failure when the memory is missing.
@@ -333,71 +333,80 @@ The reasons:
 
 The three parts live in `client/core`, `client/bridge` and `client/terminal`. The client supports the Python version of the API (3.14).
 
-* **The core performs no input or output.** It says which request to send and interprets the answer; the interface sends it. The core can then be tested without a network, and does not have to change for a browser, where requests are made differently. It takes the current time as an argument. Its only links with the system are the random number generator and the clock that `zxcvbn` reads to time itself.
+* **The core performs no input or output.** It says which request to send and interprets the answer; the interface sends it. The core can then be tested without a network, and does not have to change for a browser, where requests are made differently. It takes the current time as an argument. Its only links with the system are the random number generator and the clock, which `zxcvbn` reads to time itself and to know the current year.
 * **Dependencies point toward the core**: it knows neither Python nor the browser.
 * **The client shares no code with `api/`**, although both use Python. The specification and the HTTP contract are their only common ground.
 
 ### The other choices
-* **Libraries of the core** (C): `argon2`, `hkdf` and `sha2` for the cryptography; `getrandom` for the random numbers; `zeroize` to erase the secrets; `precis-profiles` 0.2.0 for the normalization; `zxcvbn` 3.1.2 for the strength, with a list of Italian words and common passwords added; the large EFF list for the passphrases, with its attribution.
-* **Normalization** (C3, option 4): `precis-profiles` is used as it is, and the specification changes to match it (see "Departures from the specification").
-* **HTTP** (C6): `httpx`. By default it neither follows redirects nor repeats a request, as the HTTP contract requires, and it can be tested without a network. The client sets timeouts, verifies certificates, ignores the proxy settings of the environment and logs no request. The address of the API is configurable, and plain HTTP is refused except on the loopback address.
+* **Libraries of the core** (C): `argon2` 0.6.0, `hkdf` 0.13.0 and `sha2` 0.11.3 for the cryptography; `getrandom` for the random numbers; `zeroize` to erase the secrets; `precis-profiles` 0.2.0, with `precis-core` 0.2.0 and `unicode-normalization` 0.1.26, for the normalization; `zxcvbn` 3.1.2 for the strength, with its own dictionaries only; the large EFF list for the passphrases, with its attribution.
+* **Normalization** (C3, options 1 and 4): the core corrects the two defects of `precis-profiles`, with a few lines around its public functions. It accepts the character set of the library, and the specification changes to match it (see "Normalization").
+* **Versions**: `Cargo.lock` is committed and the Rust toolchain is pinned, because both contain Unicode tables. A test compares the normalization of every code point with a stored digest, so that an update cannot change it unnoticed.
+* **Strength** (C4): the core compares the integer number of guesses with the threshold, and gives the username and the name of the service as known words. `zxcvbn` explains only its lowest scores, so the core derives the reason required by ADR-012 from the patterns that the library reports.
+  * *No Italian words are added.* A published list of 62,000 was tried, whole and reduced to its first 1,000 and 10,000 words. It rejected few more real passwords, because `zxcvbn` already rejected 35 of the 43 found among a million leaked ones. The whole list also rejected more random passwords, and the license of part of the data is not stated. A list can be added later without affecting existing accounts, because the estimate is not used at login.
+* **HTTP** (C6): `httpx`. By default it neither follows redirects nor repeats a request, as the HTTP contract requires, and it can be tested without a network. The client sets timeouts, verifies certificates, ignores the proxy settings of the environment and logs no request. The address of the API is configurable, and plain HTTP is refused except toward the local computer, as §2 defines it.
 * **Terminal interface** (C7): Textual. It already has the widgets that the vault will need, and a driver for tests. Its version is pinned, because major versions are frequent.
 * **Bridge** (C8): PyO3 with maturin. Rust types become Python classes, so the session object keeps the keys in Rust. The type declarations are written by hand, so that mypy checks the calls.
-* **Derivation** (D1, option 2): in a thread, with the lock of the Python interpreter released, so that the interface stays responsive. Lanes are computed one after the other; parallel lanes are added only if the measured time requires them.
-* **Memory** (D2, option 1): accounts are always created with the default parameters, and any valid parameters are accepted at login. The core supplies the working memory of Argon2id, so that it can erase it, and reports a failed allocation as an error instead of stopping the program.
+* **Derivation and strength estimate** (D1, option 2): in a thread, with the lock of the Python interpreter released, so that the interface stays responsive. The estimate is normally immediate, but some passwords full of symbols take about half a second. Lanes are computed one after the other; parallel lanes are added only if the measured time requires them.
+* **Memory** (D2, option 1): accounts are always created with the default parameters, and any valid parameters are accepted at login. The core supplies the working memory of Argon2id, so that it can erase it, and reserves it with a function that reports a failure instead of stopping the program. On Linux the system may still grant more memory than it has and stop the process later.
 * **Delivery** (E): built from source. Publishing packages is a separate decision. The API needs no CORS until the web client exists.
 * **Keys** (H, option 1): in a session object of the core. The Master Key and the Encryption Key never leave the core, which overwrites its buffers when §4.3 and §5.3 require it. The same object holds the Authentication Key and the session token, and gives them to Python only inside a request. Errors and text representations that cross the bridge never contain the input or a secret: a rejected character is reported by its position, and the interface shows it.
-* **Limit of the erasure**: it covers only the buffers that the core owns. Its libraries also make copies: `precis-profiles` and `zxcvbn` free theirs without overwriting them. Outside the core, Textual receives the master password as it is typed, and `httpx` handles the Authentication Key in the requests and the session token, first in the login answer and then in the requests. Their copies, and those of the Python interpreter and of the TLS library, are not under the control of the client. The terminal client keeps no reference to them longer than needed, but cannot erase them.
+* **Limit of the erasure**: it covers only the buffers that the core owns. Its libraries also make copies: `precis-profiles` and `zxcvbn` free theirs without overwriting them, while `argon2` and `hkdf` leave key material on the stack, including the Master Key, even with the `zeroize` options of the crates involved. Outside the core, Textual receives the master password as it is typed, and `httpx` handles the Authentication Key in the requests and the session token, first in the login answer and then in the requests. Their copies, and those of the Python interpreter and of the TLS library, are not under the control of the client. The terminal client keeps no reference to them longer than needed, but cannot erase them.
 * **Tests** (I): the core runs all the test vectors with `cargo test`, including the registration, whose salt is fixed in the vectors. The bridge never accepts a salt for a new account, so pytest covers the login through it, and drives the terminal client against a fake server and against the real API (option 3).
 
 ### Left to the web client
 Its technology (J), framework, delivery and CORS (E), the Content Security Policy (F) and the use of non-extractable keys (H, option 3) are decided when it starts.
 
-### Departures from the specification
-**Once this ADR is accepted, the specification and the test vectors will depart from RFC 8265 and follow `precis-profiles`**, which differs from the current text in three points:
+### Normalization
+**The specification and the test vectors are based on RFC 8264, RFC 8265 and RFC 5893, but no longer determined by them alone.** From version 4, where they differ, the specification prevails. It describes the behaviour, not the library, so that a client without `precis-profiles` can reproduce it.
 
-| Behaviour of the library | Effect on the user | Relation with the standards |
+These are all the known differences between `precis-profiles` 0.2.0 and version 3 of the specification:
+
+| Behaviour of the library | Decision | Effect on the user |
 |---|---|---|
-| ignores the final sigma | a Greek username typed in capitals can be a different account from the same name in lowercase | allowed: RFC 8265 only recommends the Unicode lowercase operation. The final sigma is a rule of ADR-009 |
-| rejects right-to-left usernames in which a combining mark is followed by any other character | Hebrew and Arabic names with vowel marks, and ordinary names in scripts that always write them, such as Thaana, cannot be registered | **departs from RFC 8265**, which requires the Bidi Rule of RFC 5893: that rule accepts them |
-| allows only the characters of Unicode 6.3 | usernames with later letters, and passwords with later characters, including many emoji, are rejected when they are chosen | allowed: 6.3 is the version of the official PRECIS registry. The specification expects the set to grow with Unicode instead |
+| converts to lowercase one letter at a time, so it ignores the final sigma | **corrected**: the core applies the lowercase operation of the Rust standard library to the whole text | none. Without the correction, `ΓΙΩΡΓΟΣ` and `γιωργος` would be two accounts, and the error at login would look like a wrong password |
+| rejects right-to-left usernames in which a combining mark is followed by any other character, against RFC 5893 | **corrected**: the core leaves out the marks after the first character when it asks the library to check the direction | none. Without the correction, Hebrew and Arabic names with vowel marks, and ordinary names in Thaana, would be rejected |
+| allows only the characters of Unicode 6.3 (2013) | **accepted**, and written in the specification | usernames with later letters, and passwords with later characters, including many emoji, are rejected when they are chosen |
+| uses the joining types of Unicode 6.3 in the rule of U+200C | **accepted**, and written in the specification | practically none: 11 rare characters |
+| accepts Cherokee capitals, whose lowercase was added after Unicode 6.3 and is rejected by the library itself | **always rejected**: the core checks the characters again after the mappings | Cherokee usernames in capitals are rejected, like those in lowercase |
+| accepts a few texts that NFC turns into a disallowed one, as version 3 does | **rejected**: the core checks the characters again after NFC | a text that NFC turns into a disallowed one is rejected, like the same text typed in its composed form |
 
-These departures are acceptable because we expect them to affect few users, and because correcting them would need code of our own around the library. Argon2id, HKDF and SHA-256 must follow their standards without exceptions.
+**Why the characters stay those of 2013.** It is the version of the official PRECIS registry and of the tables in the library. A later set would need tables of our own, to generate and maintain. A fixed set also has an advantage: a username or password accepted once is not rejected by a client with other tables. The price is paid when the username or password is chosen, with an explicit error, never at login.
 
-A second change is unrelated to the libraries: §2 requires TLS on every request, and will allow plain HTTP on the loopback address.
+**A limit that comes from the RFCs**: usernames cannot contain letters that some form of Unicode normalization always replaces, such as the Bengali U+09DF and the Thai U+0E33, even where a keyboard produces them. RFC 8264 requires it, and the specification keeps the rule. The interface reports the position of the character.
+
+A second change is unrelated to the libraries: §2 requires TLS on every request, and now allows plain HTTP toward the local computer.
+
+### Verification
+The libraries, in the versions listed under "The other choices" and compiled with Rust 1.101.0, gave these results:
+
+* **Keys and hashes**: `argon2`, `hkdf` and `sha2` reproduce every key and hash of the test vectors, computed with OpenSSL.
+* **Normalization**: `precis-profiles` with the corrections passes every vector of version 4. On its own it fails seven of them.
+  * On every Unicode code point and on 300,000 random texts, it was compared with a separate implementation of the rules and with `precis-i18n` 1.1.3, by another author. Every difference is explained by the table above, or by the different order of the checks in `precis-i18n`.
+  * On the 770 right-to-left names usable for this purpose in the conformance tests that Unicode publishes for IDNA (version 16.0), the corrected direction check gives the expected result every time. The library alone fails six.
+* **Strength**: `zxcvbn` rejects every `too_predictable` case without any addition. These cases are therefore easy, and do not measure how well it recognizes other passwords.
 
 ### Role of the test vectors
 * **Keys and hashes** are binding. A difference is a defect of our code and is corrected.
-* **Normalization** is not binding until this ADR is accepted: the vectors will follow the departures listed above, with a note on the reason.
-* **Strength estimates** may differ on borderline passwords. The `too_predictable` cases and the blocklist are rules of ADR-012: if the library accepts one, the client adds entries or checks, and the vector does not change.
-
-Once accounts exist, the normalization must not change: the vectors then reveal, for the cases they contain, a new version of a library or of the Rust toolchain that would lock users out.
-
-### Conditions for acceptance
-1. `argon2`, `hkdf` and `sha2` reproduce every key and hash of the test vectors.
-2. `precis-profiles` 0.2.0 has been run against the normalization vectors, and against new cases for right-to-left usernames and characters added after Unicode 6.3. Every difference is in the table above; a new one is added only by an explicit decision.
-3. `zxcvbn`, with the added entries and checks, rejects every `too_predictable` case.
-4. The specification moves to version 4, with the listed departures and the loopback exception of §2. The test vectors follow it, and all of them pass.
-5. ADR-009 is amended for the final sigma and the bidi check, and ADR-012 for the fixed set of characters.
-
-If a library proves unsuitable, this ADR changes before it is accepted.
+* **Normalization** is binding from version 4 of the specification. It cannot change once accounts exist, because users would be locked out.
+* **Strength estimates** may differ on borderline passwords, even between two runs of `zxcvbn` on the same password, so no expected result depends on a password close to the threshold. This affects only the choice of a password, never the login. The `too_predictable` cases and the blocklist are rules of ADR-012: if the library accepts one, the client adds entries or checks, and the vector does not change.
 
 ## Consequences
 ### Positive
 * **One implementation of the critical logic**: a correction reaches every client that uses the core.
 * **The condition of §8 holds** for the terminal client.
 * **The Master Key and the Encryption Key never reach Python**, whose copies could not be erased.
-* **The specification will be tested**: the core is the first independent check of the keys in the test vectors and of the HTTP contract.
+* **The specification will be tested**: the core is the first implementation of the client side of the specification and of the HTTP contract.
 * **The API stays independent of the client**: bearer tokens and JSON work for both clients.
 
 ### Negative / Risks
-* **An error in the core reaches every client that uses it**, and no second implementation would reveal it. The test vectors, computed with OpenSSL, are the only independent check.
+* **An error in the core reaches every client that uses it**, and no second implementation would reveal it. Only the test vectors, and the comparisons described under "Verification", check it independently.
 * **The most delicate code is written in the least known language.** The compiler prevents memory errors, not errors of logic.
 * **More tools**: a Rust toolchain for every developer, native modules to compile, and two sets of checks in the CI.
 * **Not every secret can be erased**: the master password, the Authentication Key and the session token are copied by Textual, `httpx`, the Python interpreter, the TLS library or the libraries of the core, and those copies may stay in memory until the process ends.
 * **Crash reports can show secrets**: by default Textual prints the values of local variables when it crashes. The client must disable this, and a test must prove it, because it relies on an internal method that a new version may change.
-* **Clients that follow RFC 8265 to the letter are not compatible** on the usernames and passwords listed under "Departures from the specification". A client that does not use the core must reproduce the behaviour of `precis-profiles`.
-* **The estimator knows English best**: the added Italian entries reduce the risk of ADR-012 but do not remove it.
+* **A client that only follows the RFCs is not compatible** on the cases listed under "Normalization". A client that does not use the core must follow the specification and pass the test vectors.
+* **The corrections are our code**, and so is their maintenance. They rely on the public functions of `precis-profiles`, and are tested again at each update.
+* **The estimator knows English best**: it accepts some predictable Italian passwords, such as two common words joined together or a very long single word. It also accepts famous quotations, even in English. This is the risk already stated by ADR-012; the passphrase offered by default is the main protection against it.
 * **Libraries that see the master password**: their versions must be pinned and their updates reviewed, including their transitive dependencies.
 * **The interface may be replaced**: a terminal is less comfortable for a vault than a page. The core is not affected.
 * **The web client will depend on the server that delivers it**, which can change its code, unless it runs on the user's computer (E4 or J4). The shared core does not reduce this risk.
