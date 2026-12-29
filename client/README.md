@@ -7,10 +7,10 @@ The client of the Babylon zero-knowledge password manager: all cryptography happ
 | Folder | Language | Role |
 | --- | --- | --- |
 | `core` | Rust | Logic shared by every interface. No input or output, no knowledge of Python. |
-| `bridge` | Rust (PyO3, maturin) | Exposes the core to Python as `babylon_bridge`. Converts types and errors, holds no logic. |
+| `bridge-python` | Rust (PyO3, maturin) | Exposes the core to Python as `babylon_bridge`. Converts types and errors, holds no logic. |
 | `terminal` | Python 3.14 | Terminal interface. |
 
-Dependencies point toward the core: `terminal` → `bridge` → `core`. See [ADR-013](../docs/adr/ADR-013-adoption-of-client-stack.md).
+Dependencies point toward the core: `terminal` → `bridge-python` → `core`. See [ADR-013](../docs/adr/ADR-013-adoption-of-client-stack.md).
 
 ## 🚦 Build
 Requires:
@@ -66,4 +66,4 @@ uv run --project terminal --no-sync cargo clippy --workspace --all-targets --loc
 ## 💡 Good to Know
 - **Run Cargo through `uv run` when it compiles the bridge.** PyO3 needs a Python interpreter at build time. `uv run` gives it the one of `terminal/`, on every system. Without it, PyO3 takes the Python on the `PATH`, and the build fails if there is none, or if `cargo test` cannot link to its shared library.
 - **No manual rebuild after a Rust change.** `uv run` and `uv sync` rebuild the bridge when the Rust sources change. `--no-sync` skips that step for Cargo commands, so that a compile error is reported by Cargo itself.
-- **The type stub is written by hand.** Update `bridge/babylon_bridge.pyi` together with the Rust functions. `stubtest` reports missing names and wrong parameters, but not a wrong return type.
+- **The type stub is written by hand.** Update `bridge-python/babylon_bridge.pyi` together with the Rust functions. `stubtest` reports missing names and wrong parameters, but not a wrong return type.

@@ -13,7 +13,7 @@ dev = [
 ]
 
 [tool.uv.sources]
-babylon-bridge = { path = "../bridge" }
+babylon-bridge = { path = "../bridge-python" }
 
 [tool.ruff]
 target-version = "py314"

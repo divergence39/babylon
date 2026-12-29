@@ -3,7 +3,7 @@
 version = 4
 
 [[package]]
-name = "babylon-bridge"
+name = "babylon-bridge-python"
 version = "0.1.0"
 dependencies = [
  "babylon-core",

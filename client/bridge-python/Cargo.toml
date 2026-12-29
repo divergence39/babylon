@@ -1,5 +1,5 @@
 [package]
-name = "babylon-bridge"
+name = "babylon-bridge-python"
 description = "Python bindings of the Babylon core"
 version.workspace = true
 edition.workspace = true
