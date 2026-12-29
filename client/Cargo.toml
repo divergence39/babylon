@@ -8,3 +8,22 @@ edition = "2024"
 rust-version = "1.101"
 license = "MIT"
 publish = false
+
+[workspace.lints.rust]
+missing_docs = "warn"
+unsafe_code = "forbid"
+
+[workspace.lints.clippy]
+# A panic message can contain the value that caused it, such as a password.
+expect_used = "warn"
+indexing_slicing = "warn"
+panic = "warn"
+string_slice = "warn"
+todo = "warn"
+unimplemented = "warn"
+unreachable = "warn"
+unwrap_used = "warn"
+# The core performs no output, and the terminal belongs to the Python interface.
+dbg_macro = "warn"
+print_stderr = "warn"
+print_stdout = "warn"
