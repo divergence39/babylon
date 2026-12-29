@@ -1,0 +1,194 @@
+name: Client CI
+
+# No paths filter: a skipped job satisfies a required check, while a workflow
+# filtered out by paths never reports and blocks the merge.
+on:
+  push:
+    branches: [ "main" ]
+  pull_request:
+    branches: [ "main" ]
+  # New vulnerabilities are published without any change in the repository.
+  schedule:
+    - cron: "0 6 * * 1"
+
+permissions:
+  contents: read
+
+env:
+  UV_VERSION: "0.14.0"
+
+defaults:
+  run:
+    working-directory: ./client
+
+jobs:
+  detect-changes:
+    name: Detect Client Changes
+    runs-on: ubuntu-latest
+    outputs:
+      client: ${{ steps.diff.outputs.client }}
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+
+      - name: Detect client changes
+        id: diff
+        working-directory: .
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+        # A pull request is checked out as its merge commit: HEAD^1 is the base.
+        # The diff is a plain assignment so that a git failure fails the job.
+        run: |
+          client=true
+          if [ "$EVENT_NAME" = "pull_request" ]; then
+            changed=$(git diff --name-only HEAD^1 HEAD -- client docs/test-vectors.json .github/workflows/ci-client.yaml)
+            if [ -z "$changed" ]; then
+              client=false
+            fi
+          fi
+          echo "client=$client" >> "$GITHUB_OUTPUT"
+
+  rust-analysis:
+    name: Rust Lint & Format
+    needs: detect-changes
+    if: needs.detect-changes.outputs.client == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: ${{ env.UV_VERSION }}
+          enable-cache: false
+
+      - name: Install the Rust toolchain
+        run: rustup install
+
+      - name: Run rustfmt
+        run: cargo fmt --all --check
+
+      # PyO3 needs a Python interpreter at build time: uv provides it.
+      - name: Run Clippy
+        run: uv run --project terminal --no-sync cargo clippy --workspace --all-targets --locked -- -D warnings
+
+  python-analysis:
+    name: Python Lint, Format & Types
+    needs: detect-changes
+    if: needs.detect-changes.outputs.client == 'true'
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: ./client/terminal
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: ${{ env.UV_VERSION }}
+          enable-cache: true
+          cache-dependency-glob: "client/terminal/uv.lock"
+
+      - name: Install the Rust toolchain
+        run: rustup install
+
+      - name: Install dependencies and build the bridge
+        run: uv sync --locked
+
+      - name: Run Ruff (Lint & Format)
+        run: |
+          uv run ruff check src tests
+          uv run ruff format --check src tests
+
+      - name: Run Mypy (Type Checking)
+        run: uv run mypy src tests
+
+      - name: Compare the type stub with the bridge
+        run: uv run python -m mypy.stubtest babylon_bridge --allowlist stubtest-allowlist.txt
+
+  dependencies:
+    name: Audit Client Dependencies
+    needs: detect-changes
+    if: needs.detect-changes.outputs.client == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: ${{ env.UV_VERSION }}
+          enable-cache: false
+
+      - name: Audit the Python dependencies
+        working-directory: ./client/terminal
+        run: uv audit --frozen
+
+      # Reported even when the Python audit fails.
+      - name: Audit the Rust dependencies
+        if: ${{ !cancelled() }}
+        uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2.1.5
+        with:
+          manifest-path: client/Cargo.toml
+
+  tests:
+    name: Run Client Tests (${{ matrix.os }})
+    needs: detect-changes
+    if: needs.detect-changes.outputs.client == 'true'
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ ubuntu-latest, windows-latest ]
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
+        with:
+          version: ${{ env.UV_VERSION }}
+          enable-cache: true
+          cache-dependency-glob: "client/terminal/uv.lock"
+
+      - name: Install the Rust toolchain
+        run: rustup install
+
+      - name: Install dependencies and build the bridge
+        working-directory: ./client/terminal
+        run: uv sync --locked
+
+      - name: Run Cargo tests
+        run: cargo test --workspace --locked
+
+      - name: Run Pytest
+        working-directory: ./client/terminal
+        run: uv run pytest
+
+  # The only required check of this workflow: a skipped matrix job does not
+  # report the names of its combinations, so they cannot be required. Add every
+  # new job to `needs`: the failure of a missing one does not block the merge.
+  client-checks:
+    name: Client Checks
+    needs: [ detect-changes, rust-analysis, python-analysis, dependencies, tests ]
+    # Skipped, and so satisfied, only when the client is known to be unchanged.
+    if: always() && (needs.detect-changes.result != 'success' || needs.detect-changes.outputs.client != 'false')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Require the success of every job
+        working-directory: .
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+        run: |
+          echo "Results: $RESULTS"
+          for result in $RESULTS; do
+            if [ "$result" != "success" ]; then
+              exit 1
+            fi
+          done
