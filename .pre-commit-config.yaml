@@ -7,6 +7,8 @@ repos:
         args: [ --markdown-linebreak-ext=md ]
       - id: end-of-file-fixer
       - id: check-yaml
+      - id: check-toml
+      - id: check-json
       - id: check-added-large-files
 
   - repo: https://github.com/astral-sh/ruff-pre-commit
@@ -29,3 +31,45 @@ repos:
         types: [ python ]
         files: ^api/
         require_serial: true
+
+      - id: ruff-client
+        name: ruff (client, via uv)
+        entry: uv run --project client/terminal --locked ruff check --fix
+        language: system
+        types: [ python ]
+        files: ^client/terminal/
+        require_serial: true
+
+      - id: ruff-format-client
+        name: ruff format (client, via uv)
+        entry: uv run --project client/terminal --locked ruff format
+        language: system
+        types: [ python ]
+        files: ^client/terminal/
+        require_serial: true
+
+      - id: mypy-client
+        name: mypy (client, via uv)
+        entry: uv run --project client/terminal --locked mypy --config-file=client/terminal/pyproject.toml client/terminal/src client/terminal/tests
+        language: system
+        types_or: [ python, pyi ]
+        files: ^client/
+        pass_filenames: false
+
+      # Rustup looks for rust-toolchain.toml from the current folder upwards, so
+      # Cargo must start in client/ to use the pinned toolchain.
+      - id: cargo-fmt
+        name: cargo fmt
+        entry: uv --directory client run --project terminal --no-sync cargo fmt --all
+        language: system
+        types: [ rust ]
+        files: ^client/
+        pass_filenames: false
+
+      - id: cargo-clippy
+        name: cargo clippy
+        entry: uv --directory client run --project terminal --no-sync cargo clippy --workspace --all-targets --locked -- -D warnings
+        language: system
+        types_or: [ rust, toml ]
+        files: ^client/
+        pass_filenames: false
