@@ -10,7 +10,14 @@ publish.workspace = true
 [lib]
 name = "babylon_bridge"
 crate-type = ["cdylib"]
+# The bridge is tested from Python: a Rust test that calls Python would not find
+# its shared library at run time.
+test = false
+doctest = false
 
 [dependencies]
 babylon-core = { path = "../core" }
 pyo3 = "0.30.1"
+
+[lints]
+workspace = true
