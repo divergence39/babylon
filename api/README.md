@@ -33,6 +33,9 @@ uv run ruff check src tests
 uv run ruff format --check src tests
 uv run mypy src tests
 uv run bandit -r src
+uv audit --frozen  # known vulnerabilities in the dependencies
 ```
+
+The audit needs uv 0.14.0 or later: version 0.11.1 succeeds even when it finds vulnerabilities.
 
 Configuration is read from environment variables, or from `.env` in this folder (template: `.env.example`). `DATABASE_URL`, `FALLBACK_SALT_KEY`, `AUTH_PEPPER` and `USERNAME_PEPPER` are required.
