@@ -1,0 +1,16 @@
+[package]
+name = "babylon-bridge-python"
+description = "Python bindings of the Babylon core"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[lib]
+name = "babylon_bridge"
+crate-type = ["cdylib"]
+
+[dependencies]
+babylon-core = { path = "../core" }
+pyo3 = "0.30.1"

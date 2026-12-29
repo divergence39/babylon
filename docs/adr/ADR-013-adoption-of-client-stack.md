@@ -331,7 +331,7 @@ The reasons:
 | Bridge | Rust, with PyO3 and maturin | converts types and errors; no logic |
 | Terminal client | Python, with Textual and `httpx` | screens, HTTP, timers, clipboard |
 
-The three parts live in `client/core`, `client/bridge` and `client/terminal`. The client supports the Python version of the API (3.14).
+The three parts are separate packages under `client/`, whose README lists the folders. The client supports the Python version of the API (3.14).
 
 * **The core performs no input or output.** It says which request to send and interprets the answer; the interface sends it. The core can then be tested without a network, and does not have to change for a browser, where requests are made differently. It takes the current time as an argument. Its only links with the system are the random number generator and the clock, which `zxcvbn` reads to time itself and to know the current year.
 * **Dependencies point toward the core**: it knows neither Python nor the browser.

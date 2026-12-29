@@ -1,0 +1,23 @@
+[build-system]
+# uv.lock does not cover build requirements, so the version is pinned here.
+requires = ["maturin==1.16.0"]
+build-backend = "maturin"
+
+[project]
+name = "babylon-bridge"
+requires-python = ">=3.14"
+dynamic = ["version"]
+
+[tool.maturin]
+locked = true
+
+[tool.uv]
+# By default uv watches only pyproject.toml, and would keep using an old binary
+# after a change in the Rust code.
+cache-keys = [
+    { file = "**/*" },
+    { file = "../core/**/*" },
+    { file = "../Cargo.toml" },
+    { file = "../Cargo.lock" },
+    { file = "../rust-toolchain.toml" },
+]

@@ -13,7 +13,7 @@ This repository serves as a personal sandbox to explore client-side cryptography
 The codebase is organized as a monorepo to manage both the backend API and the frontend application in a single unified workflow.
 
 - `/api`: The backend service (FastAPI). Responsible solely for storing and serving encrypted payloads with zero knowledge of the keys.
-- `/client`: The client, not implemented yet: it will have a shared core in Rust and a terminal interface in Python ([ADR-013](docs/adr/ADR-013-adoption-of-client-stack.md)). Responsible for user interactions and all client-side cryptographic operations.
+- `/client`: The client: a shared core in Rust and a terminal interface in Python ([ADR-013](docs/adr/ADR-013-adoption-of-client-stack.md)). Responsible for user interactions and all client-side cryptographic operations. The packages are set up, but there is no user feature yet.
 - `/docs`: Project documentation, including Architecture Decision Records (ADRs), the [cryptographic specification](docs/cryptographic-specification.md) and, for client authors, the [HTTP contract](docs/http-contract.md) and the [test vectors](docs/test-vectors.md).
 
 ## 🚦 Quickstart
@@ -37,7 +37,7 @@ Requires Docker with Compose v2.
 
 Postgres reads its credentials only when its volume is first created. To apply new ones, recreate the volume with `docker compose down -v`, which deletes the stored data.
 
-For backend development and tests, see [`api/README.md`](api/README.md).
+For backend development and tests, see [`api/README.md`](api/README.md). To build and test the client, see [`client/README.md`](client/README.md).
 
 ## ⚠️ Security Disclaimer & Liability
 
