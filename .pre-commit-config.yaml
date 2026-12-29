@@ -1,7 +1,7 @@
 # .pre-commit-config.yaml
 repos:
   - repo: https://github.com/pre-commit/pre-commit-hooks
-    rev: v4.5.0
+    rev: v6.0.0
     hooks:
       - id: trailing-whitespace
         args: [ --markdown-linebreak-ext=md ]
@@ -11,22 +11,27 @@ repos:
       - id: check-json
       - id: check-added-large-files
 
-  - repo: https://github.com/astral-sh/ruff-pre-commit
-    rev: v0.15.9
-    hooks:
-      - id: ruff
-        args: [ --config=api/pyproject.toml, --fix ]
-        files: ^api/
-      - id: ruff-format
-        args: [ --config=api/pyproject.toml ]
-        files: ^api/
-
   - repo: local
     hooks:
-      - id: mypy-local
-        name: mypy (via uv)
-        entry: env VIRTUAL_ENV=api/.venv uv run mypy
-        args: [ --config-file=api/pyproject.toml ]
+      - id: ruff-api
+        name: ruff (api, via uv)
+        entry: uv run --project api --locked ruff check --fix
+        language: system
+        types: [ python ]
+        files: ^api/
+        require_serial: true
+
+      - id: ruff-format-api
+        name: ruff format (api, via uv)
+        entry: uv run --project api --locked ruff format
+        language: system
+        types: [ python ]
+        files: ^api/
+        require_serial: true
+
+      - id: mypy-api
+        name: mypy (api, via uv)
+        entry: uv run --project api --locked mypy --config-file=api/pyproject.toml
         language: system
         types: [ python ]
         files: ^api/
