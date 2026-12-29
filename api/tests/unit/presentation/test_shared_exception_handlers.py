@@ -208,7 +208,7 @@ class TestSharedExceptionHandlers:
         assert record.getMessage() == (
             "Unhandled exception occurred: GET /test/unexpected-error"
         )
-        assert record.exc_info is not None
+        assert record.exc_info
         assert isinstance(record.exc_info[1], _UnexpectedError)
 
     async def test_a_rejected_request_body_is_never_logged(
