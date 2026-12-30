@@ -29,7 +29,7 @@ Babylon will identify users through a keyed blind index computed by the server. 
 ### Mitigations carried over from ADR-005
 * **Decoy responses**: for an unknown user, the login-options endpoint returns a deterministic decoy salt and the default KDF parameters, and login fails with the same error as a wrong password.
 * **Uniform responses**: responses for unknown and existing users have the same shape, and the server does comparable work for both, computing the index whether or not the account exists. ADR-005 asked for constant-time responses; this is relaxed to comparable work, because registration already reveals whether a username is taken, so strict timing parity on the other endpoints would not prevent enumeration.
-* **Rate limiting**: the registration, login-options and login endpoints must be rate limited.
+* **Rate limiting**: the registration, login-options and login endpoints must be rate limited. ADR-014 defines how.
 
 ## Consequences
 ### Positive

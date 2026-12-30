@@ -1,7 +1,7 @@
 # ADR-011: Authentication - Session Tokens for Authenticated Requests
 
 ## Status
-Accepted. Amended during implementation: a login cleans up the expired sessions of its own user (G2) instead of those of every user (G1); the uniform failures constraint gives its own reason instead of relying on ADR-009; the risk of serialized logins and rotations is added, as both reserve the user row; the Authentication Key is discarded once the outcome of its request is known, not once it is sent.
+Accepted. Amended during implementation: a login cleans up the expired sessions of its own user (G2) instead of those of every user (G1); the uniform failures constraint gives its own reason instead of relying on ADR-009; the risk of serialized logins and rotations is added, as both reserve the user row; the Authentication Key is discarded once the outcome of its request is known, not once it is sent. Amended by **ADR-014**: the API runs one worker process, not several, which does not change the choice of the session store.
 
 ## Context
 ADR-006 states that the Authentication Key is sent to the server "to generate session tokens", but no ADR defines what a session token is. Today the login endpoint verifies the Authentication Key (ADR-010) and returns only the user id. Nothing ties a later request to that login:
@@ -43,7 +43,7 @@ Constraints that apply to every option:
    * Cons: a new service in the stack, a client dependency and its configuration; revocation cannot share a transaction with the credential rotation; durability depends on its persistence settings.
 3. **Memory of the API process**:
    * Pros: no infrastructure; sessions disappear when the process stops.
-   * Cons: the API runs several workers that share no memory, so a session created by one is unknown to the others; every restart or deployment logs everyone out.
+   * Cons: several workers would share no memory, so a session created by one would be unknown to the others; every restart or deployment logs everyone out.
 
 ### C. Expiry
 The two limits complement each other; the question is their values.
@@ -102,7 +102,7 @@ Expired sessions are rejected whether or not their rows still exist, so cleanup 
 
 ## Decision
 - **Opaque server-side sessions** (A2). After a reload the user types the master password again anyway (see Context), so the long sessions of option A3 bring nothing. The stateless verification of A1 and A3 saves a lookup on requests that will query the database for vault data anyway, while it costs a library, a signing key, readable claims and, for revocation, extra state. A2 revokes at once, reveals nothing and needs neither a library nor a key. Had a signed token been chosen, HS256 would have sufficed: the same service issues and verifies the tokens, and no third party verifies them.
-- **PostgreSQL** stores the sessions (B1). It is already deployed, and only it lets credential rotation revoke sessions atomically. At Babylon's scale an indexed lookup is not a bottleneck, so the latency and native expiry of Redis do not justify a new service; the session store sits behind a port, so moving to Redis later touches the infrastructure layer only. Process memory is excluded because the workers share none.
+- **PostgreSQL** stores the sessions (B1). It is already deployed, and only it lets credential rotation revoke sessions atomically. At Babylon's scale an indexed lookup is not a bottleneck, so the latency and native expiry of Redis do not justify a new service; the session store sits behind a port, so moving to Redis later touches the infrastructure layer only. Process memory is excluded because every restart would log everyone out, a rotation could not revoke sessions in its transaction, and several workers would not share it.
 - The server generates the token from a cryptographically secure random source and stores only a hash of it, never the token itself: a database dump yields nothing that can be replayed, as for the verifier of ADR-010. The token has at least 256 bits of entropy, so the hash needs no pepper, and finding a session by the hash of the presented token is not exposed to timing attacks: the caller cannot choose the hash it makes the server look up.
 - **Idle timeout of 15 minutes and absolute lifetime of 4 hours** (C). A password manager is opened for short tasks, so a short idle timeout costs little; 4 hours caps how long a stolen token can be kept alive without cutting off a long working session.
 - **No token rotation** (D1). The idle timeout and the absolute lifetime already bound a stolen token. Rotation would log users out on parallel requests and retries, and a tolerance window would bring back the complexity that opaque sessions avoid.
@@ -130,5 +130,5 @@ The token length, the hash, the lifetimes and the API fields are fixed in the Cr
 * **Orphan sessions**: the server cannot tell that a page was reloaded or closed, so the abandoned session stays valid until its idle timeout.
 * **Frequent logins**: users type the master password again after every reload and every timeout. This is intended for a password manager.
 * **Breaking API change**: the login response and the credential rotation request change shape. Acceptable while no client exists.
-* **Serialized logins and rotations**: logins and credential rotations of the same user are serialized, as each reserves the user row for its transaction, so concurrent logins of one user, failed attempts included, may wait for each other. Negligible at the scale of a PoC; rate limiting is the remedy if login attempts on one username ever become an availability problem.
+* **Serialized logins and rotations**: logins and credential rotations of the same user are serialized, as each reserves the user row for its transaction, so concurrent logins of one user, failed attempts included, may wait for each other. Negligible at the scale of a PoC; the limit per address of ADR-014 bounds the login attempts of a single source.
 * **Logging discipline**: the token and the header that carries it must be kept out of logs, exception messages and tracebacks, like the Authentication Key.

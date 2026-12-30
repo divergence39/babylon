@@ -1,6 +1,6 @@
 # Babylon Test Vectors
 
-[`test-vectors.json`](test-vectors.json) holds inputs and expected results for the client side of the [Cryptographic Specification](cryptographic-specification.md), version 4. A client loads it in its tests, to prove that it derives the same values as every other client. References such as §4.2 point to the specification.
+[`test-vectors.json`](test-vectors.json) holds inputs and expected results for the client side of the [Cryptographic Specification](cryptographic-specification.md), version 5, which changes no value of version 4. A client loads it in its tests, to prove that it derives the same values as every other client. References such as §4.2 point to the specification.
 
 All credentials are made up. They must never be used for a real account.
 
