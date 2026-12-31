@@ -274,5 +274,5 @@ No standard sets a rate per address: NIST only caps the failures of an account, 
 * **Eviction forgets counts**: whoever has enough addresses to fill the memory can push out the buckets of others. They gain little, because each new address already starts with a full bucket.
 * **The limits are matched on paths, away from the endpoints**: renaming a path without updating its limit silently moves it to the general one, so a test must check that every limit matches an existing endpoint.
 * **Legitimate users can be rejected**: those who share an address, behind the same NAT, VPN or Tor exit, also share its limit.
-* **Clients must handle a new answer**: the HTTP contract already describes the 429, which the API does not send yet; the OpenAPI schema and the client still need it. A repeated write answered with a 429 still has an unknown outcome, because the first copy may have been applied.
+* **Clients must handle a new answer**: the HTTP contract and the OpenAPI schema describe the 429; the client still has to handle it. A repeated write answered with a 429 still has an unknown outcome, because the first copy may have been applied.
 * **The values are estimates**: no real traffic exists to calibrate them.
