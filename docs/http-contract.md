@@ -40,6 +40,7 @@ Every error of the API has this body:
 | 422 `VALIDATION_ERROR` | broken JSON, another content type, or a missing or invalid field | as above |
 | 401 `INVALID_SESSION` | the session is missing, expired or revoked | must discard the token and the Encryption Key, and asks for a login. During a rotation, [section 3.5](#35-put-usersmecredentials-rotation) comes first |
 | 404 `PATH_NOT_FOUND`, 405 `METHOD_NOT_ALLOWED` | wrong address or incompatible version | configuration error: must not repeat the request |
+| 429 `TOO_MANY_REQUESTS` | too many requests from the network address of the client ([section 2.4](#24-rate-limits)) | must wait at least the seconds in `Retry-After` before it sends the same kind of request again. Must not present it as a wrong password. May then repeat login options and login, with a limit |
 | 500 `INTERNAL_SERVER_ERROR` | defect of the server | must treat a write as unknown; should not repeat other requests on its own |
 | 503 `DATABASE_UNAVAILABLE` | temporary failure | must treat a write as unknown; may repeat login options and login, with increasing waits and a limit |
 | no answer | network failure or timeout | as 503 |
@@ -54,9 +55,22 @@ Any other answer does not come from the documented API: it may come from a proxy
 
 ### 2.3 Order of the checks
 On an authenticated endpoint with a body, the API answers in this order:
-1. 400 or 422 if the body cannot be decoded or is not valid JSON, whether or not the session is valid.
-2. 401 `INVALID_SESSION` if the session is not valid.
-3. 422 if a field is missing or invalid.
+1. 429 if the address of the client is over the limit. Nothing else is checked.
+2. 400 or 422 if the body cannot be decoded or is not valid JSON, whether or not the session is valid.
+3. 401 `INVALID_SESSION` if the session is not valid.
+4. 422 if a field is missing or invalid.
+
+### 2.4 Rate limits
+Every request counts toward a limit, valid or not. Limits are per network address of the client and differ between endpoints ([ADR-014](adr/ADR-014-adoption-of-rate-limiting-for-authentication-endpoints.md)).
+
+**Guaranteed**
+- A 429 carries `Retry-After`, in whole seconds.
+- It is the same whether or not the account exists.
+- The request it answers was not processed: it created nothing, changed nothing and did not extend the session.
+
+**Client**
+- Must follow `Retry-After` and not rely on the values of the limits, which may change.
+- Should tell the user how long to wait. The limit may have been used up by someone else behind the same address.
 
 ## 3. Endpoints
 
@@ -154,13 +168,14 @@ On an authenticated endpoint with a body, the API answers in this order:
 
 The client must send the request once and must not repeat it, not even after a network failure.
 
-After a 401 or a 409, the client must compare the salt ([section 5.2](#52-rotation)) before it discards anything or says that the rotation failed. If the request was sent twice, the first copy may have been applied while the answer belongs to the second. The table applies when the salt is still the old one.
+After a 401, a 409 or a 429, the client must compare the salt ([section 5.2](#52-rotation)) before it discards anything or says that the rotation failed. If the request was sent twice, the first copy may have been applied while the answer belongs to the second. The table applies when the salt is still the old one.
 
 | Answer | Client |
 |---|---|
 | 204 | must discard the token and the old keys, then logs in with the new credentials |
 | 401 `INVALID_CREDENTIALS` | the current password is wrong: must keep the session, and asks for the password again |
 | 401 `INVALID_SESSION` | the session had already ended: applies the common rule, and the password has not changed |
+| 429 `TOO_MANY_REQUESTS` | nothing was checked: must keep the session, and may start again from the beginning after the wait |
 | 404 `USER_NOT_FOUND` | the account no longer exists: must discard the token and all keys |
 | 409 `USER_CONCURRENT_MODIFICATION` | another change came first: starts again from a login |
 
@@ -173,7 +188,7 @@ A session ends at the first of these events:
 - between 14 and 15 minutes after the last accepted request (§5.3);
 - a logout, or a rotation from any device.
 
-An accepted request is one that presents a valid session, even if it then fails for another reason. Typing or reading in the client does not extend a session. No answer carries the expiry time.
+An accepted request is one that passes the session check ([section 2.3](#23-order-of-the-checks)), even if it then fails for another reason. A 429, or a body that is not valid JSON, is answered before that check and does not extend the session. Typing or reading in the client does not extend a session. No answer carries the expiry time.
 
 The client
 - must lock, discarding the token and the Encryption Key, when it receives `INVALID_SESSION`. During a rotation it must first keep the new credentials and compare the salt ([section 5.2](#52-rotation));
@@ -191,7 +206,7 @@ When the outcome of a write is unknown, the client must not say that the operati
    - The login succeeds: the first request had worked.
    - 401 `INVALID_CREDENTIALS`: the username belongs to someone else.
    - Any other answer proves nothing: try the login again later.
-4. **Any other answer** to the repeated request: still unknown. Repeat it with increasing waits and a limit.
+4. **Any other answer** to the repeated request, a 429 included: still unknown. Repeat it with increasing waits, never shorter than `Retry-After`, and a limit.
 
 As long as the outcome is unknown, the client must tell the user to try to log in with this password before registering again.
 

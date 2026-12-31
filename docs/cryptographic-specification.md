@@ -1,7 +1,7 @@
 # Babylon Cryptographic Specification
 
-**Version:** 4
-**Decisions:** ADR-001 (zero knowledge), ADR-006 (key splitting), ADR-009 (keyed blind index), ADR-010 (peppered verifier), ADR-011 (session tokens), ADR-012 (master password requirements), ADR-013 (client stack and normalization)
+**Version:** 5
+**Decisions:** ADR-001 (zero knowledge), ADR-006 (key splitting), ADR-009 (keyed blind index), ADR-010 (peppered verifier), ADR-011 (session tokens), ADR-012 (master password requirements), ADR-013 (client stack and normalization), ADR-014 (rate limiting)
 
 This document is the Cryptographic Specification registry announced by ADR-006. The ADRs record *why* a decision was taken. This document records *exactly what* the client and the server compute: algorithms, parameters, encodings, and what crosses the network or is stored. Any change to it bumps the version and needs an ADR.
 
@@ -262,5 +262,5 @@ Sessions (§5.3) need no server secret: their security rests on the randomness o
 | Database dump and server secrets | Usernames can be tested with a dictionary. Each master password guess costs one full Argon2id run with the user's salt and parameters. Vaults stay encrypted. |
 | Running server | Sees the lookup values and Authentication Keys of users who log in, so it can impersonate them toward the API and test master password guesses offline against an observed key, at one Argon2id run per guess with parameters the client accepted (§4.2). It cannot decrypt a vault without guessing the master password, provided the client code is not delivered by the compromised server. |
 | Broken TLS on a request | Same as a running server, limited to the observed requests. |
-| A session token (from client memory or an observed request) | Acts as the user toward the API until the session expires (§5.3: at most 15 minutes after the last use and 4 hours after login) or is revoked by logout or credential rotation. Cannot rotate the credentials without the current Authentication Key, cannot decrypt a vault and cannot test master password guesses. |
-| Access to the API only | Login options and login do not reveal whether an account exists (§5.2). Registration does, so enumeration through it is limited only by rate limiting (ADR-009). |
+| A session token (from client memory or an observed request) | Acts as the user toward the API until the session expires (§5.3: at most 15 minutes after the last use and 4 hours after login) or is revoked by logout or credential rotation. Cannot rotate the credentials without the current Authentication Key, cannot decrypt a vault and cannot test master password guesses offline. Whoever also knows the username, which gives the salt, can test guesses online through a credential rotation, as through a login, at one Argon2id run per guess and within the rate limit of ADR-014. |
+| Access to the API only | Login options and login do not reveal whether an account exists (§5.2). Registration does, so enumeration through it is limited only by rate limiting (ADR-009, ADR-014). |
