@@ -1,7 +1,9 @@
-# For Stage 0 (Local Development), we bind to localhost.
-# In production, you would simply change this to your actual domain (e.g., api.yourdomain.com),
-# and Caddy would automatically provision SSL/TLS certificates for you.
-localhost:80 {
+# These addresses only match the Host header, which any client can set: the port binding
+# in docker-compose.yaml is what keeps other computers out. They are listed instead of
+# ":80" against DNS rebinding: a web page cannot forge the Host that its browser sends.
+# In production, use the domain without "http://" and publish port 443: Caddy then
+# obtains the TLS certificate on its own.
+http://localhost, http://127.0.0.1, http://[::1] {
     # Route all incoming requests to the 'api' container on its exposed Granian port (8000)
     reverse_proxy api:8000
 }
