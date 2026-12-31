@@ -4,6 +4,11 @@
 # In production, use the domain without "http://" and publish port 443: Caddy then
 # obtains the TLS certificate on its own.
 http://localhost, http://127.0.0.1, http://[::1] {
+    # The API limits how many requests a client sends, not how large they are.
+    request_body {
+        max_size 16KB
+    }
+
     # Route all incoming requests to the 'api' container on its exposed Granian port (8000)
     reverse_proxy api:8000
 }
