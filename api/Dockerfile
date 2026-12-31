@@ -35,4 +35,6 @@ RUN useradd -m appuser && chown -R appuser:appuser /app
 USER appuser
 
 # Startup
-CMD ["granian", "--interface", "asgi", "--host", "0.0.0.0", "--port", "8000", "babylon.main:app"]
+# One worker: each would count the rate limits on its own.
+CMD ["granian", "--interface", "asgi", "--host", "0.0.0.0", "--port", "8000", \
+     "--workers", "1", "--factory", "babylon.main:create_app_behind_proxy"]

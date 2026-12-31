@@ -92,7 +92,29 @@ def test_no_secret_setting_escapes_the_tests_of_the_server_secrets() -> None:
     Every field is compared, since a secret may be declared with any type: a setting
     that is not a secret goes next to ``database_url``.
     """
-    assert set(Settings.model_fields) == {"database_url", *SECRETS}
+    assert set(Settings.model_fields) == {
+        "database_url",
+        "trusted_proxy_network",
+        *SECRETS,
+    }
+
+
+# Granian accepts the name of a service, but then silently trusts nobody.
+@pytest.mark.parametrize("value", [None, "proxy"], ids=["missing", "service-name"])
+def test_a_missing_or_invalid_trusted_proxy_network_is_rejected(
+    monkeypatch: pytest.MonkeyPatch, value: str | None
+) -> None:
+    if value is None:
+        monkeypatch.delenv("TRUSTED_PROXY_NETWORK")
+    else:
+        monkeypatch.setenv("TRUSTED_PROXY_NETWORK", value)
+
+    with pytest.raises(ValidationError) as error_info:
+        Settings(_env_file=None)
+
+    assert [error["loc"] for error in error_info.value.errors()] == [
+        ("trusted_proxy_network",)
+    ]
 
 
 @pytest.mark.parametrize("secret", SECRETS)

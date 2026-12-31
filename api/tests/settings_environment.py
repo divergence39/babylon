@@ -9,6 +9,8 @@ DATABASE_URL = f"postgresql+asyncpg://user:{DATABASE_CREDENTIAL}@localhost/dbnam
 FALLBACK_SALT_KEY = "fallback-salt-key-" + "k" * 30
 AUTH_PEPPER = "auth-pepper-" + "p" * 30
 USERNAME_PEPPER = "username-pepper-" + "u" * 30
+# Not the network of Compose: a value written in the code must not pass for it.
+TRUSTED_PROXY_NETWORK = "10.20.30.0/24"
 
 
 def set_settings_environment(
@@ -19,3 +21,4 @@ def set_settings_environment(
     monkeypatch.setenv("FALLBACK_SALT_KEY", FALLBACK_SALT_KEY)
     monkeypatch.setenv("AUTH_PEPPER", AUTH_PEPPER)
     monkeypatch.setenv("USERNAME_PEPPER", USERNAME_PEPPER)
+    monkeypatch.setenv("TRUSTED_PROXY_NETWORK", TRUSTED_PROXY_NETWORK)

@@ -38,4 +38,4 @@ uv audit --frozen  # known vulnerabilities in the dependencies
 
 The audit needs uv 0.14.0 or later: version 0.11.1 succeeds even when it finds vulnerabilities.
 
-Configuration is read from environment variables, or from `.env` in this folder (template: `.env.example`). `DATABASE_URL`, `FALLBACK_SALT_KEY`, `AUTH_PEPPER` and `USERNAME_PEPPER` are required.
+Configuration is read from environment variables, or from `.env` in this folder (template: `.env.example`). `DATABASE_URL`, `FALLBACK_SALT_KEY`, `AUTH_PEPPER`, `USERNAME_PEPPER` and `TRUSTED_PROXY_NETWORK` are required; Docker Compose sets `DATABASE_URL` and `TRUSTED_PROXY_NETWORK` itself.
