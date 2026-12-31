@@ -33,6 +33,28 @@ async def test_the_application_serves_a_request_with_its_own_dependencies(
     assert response.status_code == HTTPStatus.OK
 
 
+async def test_the_application_limits_requests_with_its_own_rate_limiter(
+    test_database_url: str, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    set_settings_environment(monkeypatch, database_url=test_database_url)
+    # The application is shared by the whole process: leave its state as it was.
+    monkeypatch.setattr(app, "state", State())
+
+    async with (
+        app.router.lifespan_context(app),
+        AsyncClient(
+            transport=ASGITransport(app=app), base_url="http://testserver"
+        ) as client,
+    ):
+        # Registration recovers so slowly that real time cannot interfere.
+        for _ in range(10):
+            served = await client.post("/users", json={})
+            assert served.status_code == HTTPStatus.UNPROCESSABLE_CONTENT
+        rejected = await client.post("/users", json={})
+
+    assert rejected.status_code == HTTPStatus.TOO_MANY_REQUESTS
+
+
 async def test_database_errors_do_not_expose_bound_parameters(
     test_database_url: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:

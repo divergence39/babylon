@@ -1,8 +1,10 @@
+from http import HTTPStatus
 from typing import Any
 
 import pytest
 from fastapi import FastAPI
 from httpx import ASGITransport, AsyncClient
+from starlette.datastructures import State
 from starlette.exceptions import HTTPException
 
 from babylon.auth.application.exceptions import UserNotFoundError
@@ -15,7 +17,11 @@ from babylon.auth.domain.exceptions import (
 from babylon.auth.presentation.error_details import AUTH_ERROR_DETAILS
 from babylon.main import app
 from babylon.shared.infrastructure.database.exceptions import DatabaseUnavailableError
+from babylon.shared.infrastructure.rate_limiter import RateLimiter
 from babylon.shared.presentation.exception_handlers import register_exception_handlers
+from tests.fake_clock import FakeMonotonicClock
+
+_GENERAL_CAPACITY = 60
 
 
 @pytest.fixture
@@ -54,6 +60,7 @@ class TestOpenApiSchema:
             ("post", "/auth/login-options"): {
                 400: {"MALFORMED_BODY"},
                 422: {"VALIDATION_ERROR"},
+                429: {"TOO_MANY_REQUESTS"},
                 500: {"INTERNAL_SERVER_ERROR"},
                 503: {"DATABASE_UNAVAILABLE"},
             },
@@ -61,11 +68,13 @@ class TestOpenApiSchema:
                 400: {"MALFORMED_BODY"},
                 401: {"INVALID_CREDENTIALS"},
                 422: {"VALIDATION_ERROR"},
+                429: {"TOO_MANY_REQUESTS"},
                 500: {"INTERNAL_SERVER_ERROR"},
                 503: {"DATABASE_UNAVAILABLE"},
             },
             ("delete", "/auth/session"): {
                 401: {"INVALID_SESSION"},
+                429: {"TOO_MANY_REQUESTS"},
                 500: {"INTERNAL_SERVER_ERROR"},
                 503: {"DATABASE_UNAVAILABLE"},
             },
@@ -73,6 +82,7 @@ class TestOpenApiSchema:
                 400: {"MALFORMED_BODY"},
                 409: {"USER_ALREADY_EXISTS"},
                 422: {"VALIDATION_ERROR"},
+                429: {"TOO_MANY_REQUESTS"},
                 500: {"INTERNAL_SERVER_ERROR"},
                 503: {"DATABASE_UNAVAILABLE"},
             },
@@ -82,6 +92,7 @@ class TestOpenApiSchema:
                 404: {"USER_NOT_FOUND"},
                 409: {"USER_CONCURRENT_MODIFICATION"},
                 422: {"VALIDATION_ERROR"},
+                429: {"TOO_MANY_REQUESTS"},
                 500: {"INTERNAL_SERVER_ERROR"},
                 503: {"DATABASE_UNAVAILABLE"},
             },
@@ -146,6 +157,51 @@ class TestOpenApiSchema:
         content = documented[str(response.status_code)]["content"]
         examples = content["application/json"]["examples"]
         assert examples[response.json()["code"]]["value"] == response.json()
+
+    def test_every_429_documents_the_wait_in_a_retry_after_header(
+        self, schema: dict[str, Any]
+    ) -> None:
+        header_types = {
+            (method, path): operation["responses"]
+            .get("429", {})
+            .get("headers", {})
+            .get("Retry-After", {})
+            .get("schema", {})
+            .get("type")
+            for path, operations in schema["paths"].items()
+            for method, operation in operations.items()
+        }
+
+        assert header_types == dict.fromkeys(header_types, "integer")
+
+    async def test_the_documented_429_example_is_the_body_the_api_answers(
+        self, schema: dict[str, Any], monkeypatch: pytest.MonkeyPatch
+    ) -> None:
+        # The application is shared by the whole process: leave its state as it was.
+        monkeypatch.setattr(app, "state", State())
+        app.state.rate_limiter = RateLimiter(FakeMonotonicClock())
+
+        async with AsyncClient(
+            transport=ASGITransport(app=app), base_url="http://testserver"
+        ) as client:
+            # An unknown path falls under the general limit and needs no database.
+            for _ in range(_GENERAL_CAPACITY):
+                await client.get("/unknown")
+            response = await client.get("/unknown")
+
+        documented_bodies = {
+            (method, path): operation["responses"]
+            .get("429", {})
+            .get("content", {})
+            .get("application/json", {})
+            .get("examples", {})
+            .get("TOO_MANY_REQUESTS", {})
+            .get("value")
+            for path, operations in schema["paths"].items()
+            for method, operation in operations.items()
+        }
+        assert response.status_code == HTTPStatus.TOO_MANY_REQUESTS
+        assert documented_bodies == dict.fromkeys(documented_bodies, response.json())
 
     def test_every_error_response_has_the_common_body(
         self, schema: dict[str, Any]

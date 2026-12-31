@@ -25,7 +25,8 @@ from babylon.auth.presentation.dependencies import (
     get_username_indexer,
 )
 from babylon.main import app
-from tests.fake_clock import FakeClock
+from babylon.shared.infrastructure.rate_limiter import RateLimiter
+from tests.fake_clock import FakeClock, FakeMonotonicClock
 from tests.integration.factories import (
     DEFAULT_AUTHENTICATION_KEY,
     EXISTING_USER_LOOKUP_VALUE,
@@ -43,13 +44,20 @@ TEST_FALLBACK_SALT_KEY = b"k" * 32
 
 @asynccontextmanager
 async def api_client(
-    session_factory: Callable[[], AsyncSession], *, raise_app_exceptions: bool = True
+    session_factory: Callable[[], AsyncSession],
+    *,
+    raise_app_exceptions: bool = True,
+    rate_limit_clock: FakeMonotonicClock | None = None,
 ) -> AsyncGenerator[AsyncClient]:
     """Open a client of the application, storing through the given sessions.
 
     The dependencies that need the lifespan, which ASGITransport skips, are
-    replaced while the client is open.
+    replaced while the client is open. Each client has a rate limiter of its own,
+    so that no request counts toward the limits of another client. Its time moves
+    only when a test advances ``rate_limit_clock``. The limiter lives in the state
+    shared by the application, so only one client can be open at a time.
     """
+    app.state.rate_limiter = RateLimiter(rate_limit_clock or FakeMonotonicClock())
     app.dependency_overrides[get_uow] = lambda: SqlAlchemyUnitOfWork(
         session_factory=session_factory
     )
@@ -70,14 +78,24 @@ async def api_client(
             yield opened_client
     finally:
         app.dependency_overrides.clear()
+        del app.state.rate_limiter
+
+
+@pytest.fixture
+def rate_limit_clock() -> FakeMonotonicClock:
+    """Provide the clock of the rate limits of ``client``."""
+    return FakeMonotonicClock()
 
 
 @pytest.fixture
 async def client(
     session_factory: async_sessionmaker[AsyncSession],
+    rate_limit_clock: FakeMonotonicClock,
 ) -> AsyncGenerator[AsyncClient]:
     """Provide a client of the application, storing in the test database."""
-    async with api_client(session_factory) as test_client:
+    async with api_client(
+        session_factory, rate_limit_clock=rate_limit_clock
+    ) as test_client:
         yield test_client
 
 
