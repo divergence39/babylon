@@ -206,6 +206,7 @@ Three profiles, to compare orders of magnitude. All are per address.
 - Learning how a middleware works is a goal of the project, which makes its extra cost acceptable.
 
 The consequences for the code:
+- The middleware belongs to the presentation layer.
 - It sends the 429 itself: an exception raised in a middleware does not reach the handlers of the API and would become a 500.
 - The address comes from `X-Forwarded-For` through `wrap_asgi_with_proxy_headers` of Granian, which runs first and trusts only the network of the proxy.
 - The Compose file gives that network a fixed subnet, and passes the same value to the API as a setting, so the two cannot differ. The API refuses to start if the value is missing or is not a valid network, because Granian ignores a malformed one silently.
@@ -234,7 +235,7 @@ The algorithm is small, and a library would leave the rest of the work to us. `t
 - **429 `TOO_MANY_REQUESTS` with `Retry-After`**, the seconds until the next token (F, option 1 of both). An address recovers by itself. A growing delay needs more state and rules; the `RateLimit` fields are not a standard yet.
 - **A rejection is logged with the name of its limit only**, never with the address, which can be personal data. This is enough to see which limits are reached and to adjust the values.
 - **Every path is limited** (G2 and G3). The endpoints that create users or handle credentials have a limit of their own. The rotation does not share the bucket of the login, so failed logins by others behind the same address cannot block a user who needs to change the password. Every other path, unknown ones included, uses a general one, so a new endpoint is never left without a limit.
-- **Caddy limits the size of a body** to 16 KB, with its `request_body` directive, because the buckets count requests and not their size. The bodies of today are well below 1 KB; the vault will need a limit of its own. The directive is still marked experimental.
+- **Caddy limits the size of a body** to 16 KB, with its `request_body` directive, because the buckets count requests and not their size. The bodies of today are well below 1 KB; the vault will need a limit of its own.
 
 ### Values
 No standard sets a rate per address: NIST only caps the failures of an account, and OWASP leaves the numbers to the application. These follow the medium profile, except the two operations that check the password, login and rotation, which take the default login limit of Vaultwarden:
@@ -268,7 +269,7 @@ No standard sets a rate per address: NIST only caps the failures of an account, 
   * those of a client that ignores ADR-012, since the server cannot verify it;
   * those who reuse a password leaked elsewhere: a single guess is enough, so no limit would protect them.
 * **A flood from many addresses is not stopped**: accepted; each address gets its own allowance.
-* **The limit on the size of a body is in the proxy only**: the API alone, and its tests, do not have it. Its 413 comes from Caddy, so it does not have the error format of the API.
+* **The limit on the size of a body is in the proxy only**: the API alone, and its tests, do not have it. Its 413 comes from Caddy, so it does not have the error format of the API, and a client treats a write as unknown. A correct client never sends such a body.
 * **The API is tied to one process**: several workers or replicas would multiply the limits. A restart resets every counter.
 * **Eviction forgets counts**: whoever has enough addresses to fill the memory can push out the buckets of others. They gain little, because each new address already starts with a full bucket.
 * **The limits are matched on paths, away from the endpoints**: renaming a path without updating its limit silently moves it to the general one, so a test must check that every limit matches an existing endpoint.

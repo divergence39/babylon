@@ -188,7 +188,7 @@ A session ends at the first of these events:
 - between 14 and 15 minutes after the last accepted request (§5.3);
 - a logout, or a rotation from any device.
 
-An accepted request is one that presents a valid session, even if it then fails for another reason. Typing or reading in the client does not extend a session. No answer carries the expiry time.
+An accepted request is one that passes the session check ([section 2.3](#23-order-of-the-checks)), even if it then fails for another reason. A 429, or a body that is not valid JSON, is answered before that check and does not extend the session. Typing or reading in the client does not extend a session. No answer carries the expiry time.
 
 The client
 - must lock, discarding the token and the Encryption Key, when it receives `INVALID_SESSION`. During a rotation it must first keep the new credentials and compare the salt ([section 5.2](#52-rotation));
