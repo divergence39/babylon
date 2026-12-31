@@ -60,8 +60,9 @@ services:
     container_name: babylon_proxy
     restart: unless-stopped
     ports:
-      - "80:80"
-      - "443:443" # For SSL/TLS
+      # Plain HTTP is allowed only in development, toward the local computer (specification, section 2).
+      - "127.0.0.1:80:80"
+      - "[::1]:80:80"
     volumes:
       - ./Caddyfile:/etc/caddy/Caddyfile
     depends_on:
