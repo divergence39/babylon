@@ -99,15 +99,24 @@ def test_no_secret_setting_escapes_the_tests_of_the_server_secrets() -> None:
     }
 
 
-# Granian accepts the name of a service, but then silently trusts nobody.
-@pytest.mark.parametrize("value", [None, "proxy"], ids=["missing", "service-name"])
-def test_a_missing_or_invalid_trusted_proxy_network_is_rejected(
-    monkeypatch: pytest.MonkeyPatch, value: str | None
+def test_a_missing_trusted_proxy_network_is_rejected(
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    if value is None:
-        monkeypatch.delenv("TRUSTED_PROXY_NETWORK")
-    else:
-        monkeypatch.setenv("TRUSTED_PROXY_NETWORK", value)
+    monkeypatch.delenv("TRUSTED_PROXY_NETWORK")
+
+    with pytest.raises(ValidationError) as error_info:
+        Settings(_env_file=None)
+
+    assert [error["loc"] for error in error_info.value.errors()] == [
+        ("trusted_proxy_network",)
+    ]
+
+
+# Granian accepts the name of a service, but then silently trusts nobody.
+def test_an_invalid_trusted_proxy_network_is_rejected(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("TRUSTED_PROXY_NETWORK", "proxy")
 
     with pytest.raises(ValidationError) as error_info:
         Settings(_env_file=None)

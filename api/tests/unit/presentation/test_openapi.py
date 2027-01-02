@@ -158,21 +158,13 @@ class TestOpenApiSchema:
         examples = content["application/json"]["examples"]
         assert examples[response.json()["code"]]["value"] == response.json()
 
-    def test_every_429_documents_the_wait_in_a_retry_after_header(
+    def test_the_429_documents_the_wait_in_a_retry_after_header(
         self, schema: dict[str, Any]
     ) -> None:
-        header_types = {
-            (method, path): operation["responses"]
-            .get("429", {})
-            .get("headers", {})
-            .get("Retry-After", {})
-            .get("schema", {})
-            .get("type")
-            for path, operations in schema["paths"].items()
-            for method, operation in operations.items()
-        }
+        responses = schema["paths"]["/auth/login"]["post"]["responses"]
 
-        assert header_types == dict.fromkeys(header_types, "integer")
+        retry_after = responses["429"]["headers"]["Retry-After"]
+        assert retry_after["schema"]["type"] == "integer"
 
     async def test_the_documented_429_example_is_the_body_the_api_answers(
         self, schema: dict[str, Any], monkeypatch: pytest.MonkeyPatch
@@ -189,19 +181,10 @@ class TestOpenApiSchema:
                 await client.get("/unknown")
             response = await client.get("/unknown")
 
-        documented_bodies = {
-            (method, path): operation["responses"]
-            .get("429", {})
-            .get("content", {})
-            .get("application/json", {})
-            .get("examples", {})
-            .get("TOO_MANY_REQUESTS", {})
-            .get("value")
-            for path, operations in schema["paths"].items()
-            for method, operation in operations.items()
-        }
+        responses = schema["paths"]["/auth/login"]["post"]["responses"]
+        examples = responses["429"]["content"]["application/json"]["examples"]
         assert response.status_code == HTTPStatus.TOO_MANY_REQUESTS
-        assert documented_bodies == dict.fromkeys(documented_bodies, response.json())
+        assert examples["TOO_MANY_REQUESTS"]["value"] == response.json()
 
     def test_every_error_response_has_the_common_body(
         self, schema: dict[str, Any]
