@@ -35,4 +35,7 @@ RUN useradd -m appuser && chown -R appuser:appuser /app
 USER appuser
 
 # Startup
-CMD ["granian", "--interface", "asgi", "--host", "0.0.0.0", "--port", "8000", "babylon.main:app"]
+# One worker: each would count the rate limits on its own.
+# No WebSockets: the API has none, and their handshakes would escape the rate limits.
+CMD ["granian", "--interface", "asgi", "--host", "0.0.0.0", "--port", "8000", \
+     "--workers", "1", "--no-ws", "--factory", "babylon.main:create_app_behind_proxy"]

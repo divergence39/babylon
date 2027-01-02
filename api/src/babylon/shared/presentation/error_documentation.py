@@ -13,6 +13,7 @@ from babylon.shared.presentation.exception_handlers import (
     INTERNAL_SERVER_ERROR_BODY,
     STATUS_CODE_BY_ROOT,
 )
+from babylon.shared.presentation.rate_limit_middleware import TOO_MANY_REQUESTS_BODY
 
 
 def _documented_response(*bodies: ErrorResponse) -> dict[str, Any]:
@@ -23,8 +24,17 @@ def _documented_response(*bodies: ErrorResponse) -> dict[str, Any]:
     }
 
 
+_RETRY_AFTER_HEADER: Final = {
+    "description": "Seconds to wait before repeating the request.",
+    "schema": {"type": "integer"},
+}
+
 # The errors any operation can answer.
 COMMON_ERROR_RESPONSES: Final[dict[int | str, dict[str, Any]]] = {
+    status.HTTP_429_TOO_MANY_REQUESTS: {
+        **_documented_response(TOO_MANY_REQUESTS_BODY),
+        "headers": {"Retry-After": _RETRY_AFTER_HEADER},
+    },
     status.HTTP_500_INTERNAL_SERVER_ERROR: _documented_response(
         INTERNAL_SERVER_ERROR_BODY
     ),

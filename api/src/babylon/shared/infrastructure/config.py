@@ -4,7 +4,14 @@ import itertools
 import secrets
 from typing import Final, Self
 
-from pydantic import Field, PostgresDsn, Secret, SecretStr, model_validator
+from pydantic import (
+    Field,
+    IPvAnyNetwork,
+    PostgresDsn,
+    Secret,
+    SecretStr,
+    model_validator,
+)
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 # Every server secret, by field name. Each must be generated independently, or
@@ -17,6 +24,9 @@ class Settings(BaseSettings):
     """Base configuration for the Babylon application."""
 
     database_url: Secret[PostgresDsn]
+
+    # Granian silently trusts nobody when this value is malformed.
+    trusted_proxy_network: IPvAnyNetwork
 
     fallback_salt_key: SecretStr = Field(min_length=32)
 

@@ -16,3 +16,17 @@ class FakeClock(IClock):
 
     def advance(self, delta: timedelta) -> None:
         self._now += delta
+
+
+class FakeMonotonicClock:
+    """Returns a monotonic time in nanoseconds that tests move forward explicitly."""
+
+    def __init__(self) -> None:
+        # The origin of a monotonic clock is arbitrary: not zero, not a whole second.
+        self._now = 123_456_789_012_345
+
+    def __call__(self) -> int:
+        return self._now
+
+    def advance(self, *, seconds: int = 0, nanoseconds: int = 0) -> None:
+        self._now += seconds * 1_000_000_000 + nanoseconds
